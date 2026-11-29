@@ -23,6 +23,7 @@ var _server_confirmed_request:int = 0
 const LABELS := {"masters": "御主", "servants": "从者", "attacks": "攻击牌", "events": "事件牌", "situations": "局势牌"}
 @onready var tree: Tree = $Margin/Content/Entries
 @onready var status: RichTextLabel = $Margin/Content/Status
+@onready var card_problems: Label = $Margin/Content/CardProblems
 
 func _ready() -> void:
 	$Margin/Content/Actions/Apply.pressed.connect(_apply)
@@ -211,14 +212,18 @@ func _show_validation_result() -> void:
 	if not _validation.complete:
 		_fail(_validation.error)
 		return
+	_show_card_problems(_validation.report)
 	var report: Dictionary = _validation.report.get("loop_analysis", {})
-	if _needs_risk_confirmation(report):
-		_awaiting_risk_confirmation = true
-		$RiskConfirmation/Report.text = _risk_text(report)
-		if visible: $RiskConfirmation.popup_centered()
-		status.text = "内容有效性检查已通过，运行检查有提示，等待房主确认。"
-	else:
-		_apply_validated()
+	_confirm_checked_content(report)
+
+func _confirm_checked_content(report:Dictionary) -> void:
+	if _awaiting_risk_confirmation: return
+	_awaiting_risk_confirmation = true
+	var has_notes := _needs_risk_confirmation(report)
+	$RiskConfirmation/Report.text = _risk_text(report) if has_notes else "所选内容检查通过。要在本局使用这些内容吗？"
+	status.text = "检查完成，等待房主确认。"
+	if not visible: popup_centered()
+	$RiskConfirmation.popup_centered(Vector2i(800,440))
 
 func _risk_details_action(action:StringName) -> void:
 	if action != &"risk_details": return
@@ -268,10 +273,26 @@ func _risk_text(report: Dictionary, detailed:bool = false) -> String:
 		lines.append("\n无法静态确认 · " + item.reason + " · " + origins.get(item.path, item.path) + "\n" + item.pointer)
 	return "\n".join(lines)
 
+#卡牌问题单独一段显示：只列卡名/效果名/选项名/操作名与原因，不含数据内容。
+func _show_card_problems(report:Dictionary) -> void:
+	var items:Array = report.get("card_problems", []) if report is Dictionary else []
+	if items.is_empty():
+		card_problems.text = ""
+		return
+	var lines:PackedStringArray = ["卡牌问题（不参与本局，不影响开局）："]
+	for problem in items:
+		if problem is Dictionary:
+			lines.append(EffectDescriptorCheck.problem_text(problem))
+	if bool(report.get("card_problems_truncated", false)):
+		lines.append("…还有更多卡牌问题未显示")
+	card_problems.text = "\n".join(lines)
+
 func _apply_validated() -> void:
+	if not _awaiting_risk_confirmation: return
 	_awaiting_risk_confirmation = false
 	if _server_selecting:
-		if _server_owner() and _server_pending and _server_current_request > 0 and _server_confirmed_request != _server_current_request:
+		var current:Dictionary = session.server_data.get("status", {}) if session != null else {}
+		if _server_owner() and _server_pending and _server_current_request > 0 and current.get("request_id") == _server_current_request and current.get("stage") == "ready" and _server_confirmed_request != _server_current_request:
 			_server_confirmed_request = _server_current_request
 			session.request("server_data_commit", {"request_id":_server_current_request})
 		return
@@ -312,6 +333,7 @@ func cancel() -> void:
 	_preparation = preload("res://scripts/net/validation/room_data_preparation.gd").new()
 	_validation = _preparation.validation
 	if is_node_ready():
+		card_problems.text = ""
 		$RiskConfirmation.hide()
 		_set_busy(false)
 		if had_work: status.text = "已请求取消校验，等待服务端回执" if _server_selecting else "本次数据校验已取消"
@@ -327,6 +349,8 @@ func _needs_risk_confirmation(report:Dictionary) -> bool:
 func _server_rejected(reason:String) -> void:
 	if not _server_selecting or not visible: return
 	_server_pending = false
+	_awaiting_risk_confirmation = false
+	$RiskConfirmation.hide()
 	_set_busy(false)
 	status.text = reason
 
@@ -342,25 +366,24 @@ func _poll_server() -> void:
 		var terminal:Dictionary = session.server_data.get("status", {})
 		if _server_current_request > 0 and terminal.get("request_id") == _server_current_request and terminal.get("stage") in ["applied", "error", "cancelled"]:
 			status.text = terminal.text
+			_show_card_problems(terminal.get("report", {}))
 		return
 	var state:Dictionary = session.server_data.get("status", {})
 	if int(state.get("request_id", 0)) <= _server_previous_request: return
+	if _awaiting_risk_confirmation and _server_current_request != state.request_id:
+		_awaiting_risk_confirmation = false
+		$RiskConfirmation.hide()
 	_server_current_request = state.request_id
 	status.text = state.text
+	_show_card_problems(state.get("report", {}))
 	if state.stage in ["applied", "error", "cancelled"]:
 		_awaiting_risk_confirmation = false
 		_server_pending = false
 		$RiskConfirmation.hide()
 		_set_busy(false)
 		check_finished.emit()
-	elif state.stage == "ready" and _server_confirmed_request == 0 and not $RiskConfirmation.visible:
-		if _needs_risk_confirmation(state.report):
-			_awaiting_risk_confirmation = true
-			$RiskConfirmation/Report.text = _risk_text(state.report)
-			status.text = "校验完成，等待房主确认；请查看运行风险报告。"
-			if visible: $RiskConfirmation.popup_centered(Vector2i(800, 440))
-			else: status.text = "校验完成，等待确认，请打开本局内容查看运行风险报告。"
-		else: _apply_validated()
+	elif state.stage == "ready" and _server_confirmed_request == 0:
+		_confirm_checked_content(state.report)
 
 func background_status() -> String:
 	if _awaiting_risk_confirmation: return "后台校验完成，等待确认，请打开本局内容"

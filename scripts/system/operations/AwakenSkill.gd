@@ -2,6 +2,7 @@ class_name AwakenSkill
 extends RefCounted
 
 const operation_router = preload("res://scripts/system/operation_router.gd")
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 
 #觉醒既有技能：唯一状态变更入口及其生命周期通知；是否加入技能区由解锁效果声明。
 #不能创造技能或为其他玩家/模板觉醒；窗口由技能 values 声明，不写死腐蚀等具体卡名。
@@ -25,7 +26,9 @@ func exec(skill:BaseSkill, player_id:int = -1, context:Variant = null) -> bool:
 	#先验能否登记，避免留下「已觉醒但效果未生效」的半状态
 	if not RegisterObjectEffects.can_register_object(skill, id, context):
 		return false
+	var before := skill._is_awakened
 	skill._is_awakened = true
+	ReplayChanges.track(skill, "BaseSkill._is_awakened", before, skill._is_awakened, "bool")
 	operation_router.exec_registered("register_object_effects", [skill, id, context], context)
 	GameLog.record("skill_awakened", id, -1, "", skill, ["skill_awakened"], {})
 	TimePointChecker.dynamic_time_point([TimePoints.SKILL_AWAKENED], id, skill, context)

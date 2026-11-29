@@ -1,18 +1,34 @@
 extends Node
 
+const InitialStateCapture = preload("res://scripts/match/replay_initial_state.gd")
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+
 
 ## 主菜单场景路径由此统一声明；选人界面、对局暂停菜单等所有「返回主菜单」入口都引用它
 const MAIN_MENU_SCENE := "res://assets/scenes/main_menu/main_menu.tscn"
 
-var masters_can_use:Array = []
-var servants_can_use:Array = []
-var _started:bool = false
+func _init() -> void:
+	set_meta(&"replay_publication_backing", {"masters_can_use":[], "servants_can_use":[], "_started":false})
+
+func publication_backing() -> Dictionary:
+	return get_meta(&"replay_publication_backing")
+
+var masters_can_use:Array:
+	get: return publication_backing()["masters_can_use"]
+	set(value): publication_backing()["masters_can_use"] = value
+var servants_can_use:Array:
+	get: return publication_backing()["servants_can_use"]
+	set(value): publication_backing()["servants_can_use"] = value
+var _started:bool:
+	get: return publication_backing()["_started"]
+	set(value): publication_backing()["_started"] = value
 # 只保存成功开局实际使用的原回执；调试创建者读取时不签发或重建来源。
 var _startup_context:SessionContext
 
 
 #负责从主菜单进入对局，不负责御主/从者的具体效果绑定。
-func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_order:Array = [], runtime_guard:Dictionary = {}) -> bool:
+func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_order:Array = [], runtime_guard:Dictionary = {}, initial_state_capture:RefCounted = null, maintenance:Callable = Callable()) -> bool:
+	if initial_state_capture != null and (initial_state_capture.get_script() != InitialStateCapture or initial_state_capture.finished): return false
 	if _started:
 		return false
 	_startup_context = null
@@ -20,45 +36,17 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 		return false
 
 	var ids:Array = player_ids.duplicate()
-	if ids.is_empty():
-		return false
-	var unique_ids:Array = []
-	for id in ids:
-		if !unique_ids.has(id):
-			unique_ids.append(id)
-	if unique_ids.size() != ids.size():
-		return false
-	# 显式阵容必须完整合法；验证在重置对局前完成。
-	if not assignments.is_empty() and not validate_assignments(ids, assignments):
-		return false
 	var order_ids:Array = ids.duplicate() if initial_order.is_empty() else initial_order.duplicate()
-	if order_ids.size() != ids.size():
-		return false
-	var ordered_ids:Array = []
-	for id in order_ids:
-		if not ids.has(id) or ordered_ids.has(id):
-			return false
-		ordered_ids.append(id)
+	if not _valid_roster(ids, assignments, order_ids): return false
 
 	# 本地启动是随机流生产边界；已由权威/重放声明的流保持原 seed/state。
 	# 不把 unknown 的取样消费口改成自动生成，也不覆盖显式 none 声明。
 	if not declare_local_random_stream():
 		return false
-	# 配置预检全部通过后才撤旧签新；清理、角色绑定和开局共享此原始来源。
-	var generation:Dictionary = preload("res://scripts/system/session_generation.gd").begin_generation(&"GameStart.game_start")
-	if not generation.ok:
-		return false
-	var derived:Dictionary = preload("res://scripts/system/session_generation.gd").derive_context(generation.token, &"GameStart.startup")
-	if not derived.ok:
-		preload("res://scripts/system/session_generation.gd").invalidate_generation(&"GameStart.context_unavailable")
-		return false
-	var context:SessionContext = derived.context
-	_started = true
+	var context:SessionContext = _begin_session_context(ids)
+	if context == null: return false
 	masters_can_use = get_masters_can_use()
 	servants_can_use = get_servants_can_use()
-	var prepared:Dictionary = GameData.reset_game_session(ids, context)
-	if not prepared.ok or not _startup_is_current(context):
-		return _reject_startup(context)
 	# 重置会清除旧预算；新配置须在任何开局规则开始前显式应用。
 	if not runtime_guard.is_empty() and not EffectManager.configure_runtime_guard(runtime_guard):
 		return _reject_startup(context)
@@ -81,6 +69,7 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 		player_data["order"].set_num(BaseNumber.new(order_ids.find(id)))
 		#玩家名是玩家级数据：开局按号位写默认名，界面与查询 op 只读这个字段
 		player_data["player_name"] = GameData.default_player_name_pattern % (i + 1)
+		ReplayChanges.track_container(player_data)
 		var master = null
 		if id == GameData.player_id and local_master != null:
 			master = local_master
@@ -99,10 +88,12 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 		#未加载到御主/从者的测试玩家保留空归属。
 		if master != null:
 			player_data["master"] = master
+			ReplayChanges.track_container(player_data)
 			# 初始御主也是历史事实，供“第一名御主”类卡牌规则查询。
 			GameLog.record("master_assigned", id, -1, "", master, ["master_assigned"], {"effect_name": ""})
 		if servant != null:
 			player_data["servant"] = servant
+			ReplayChanges.track_container(player_data)
 			GameLog.record("servant_assigned", id, -1, "", servant, ["servant_assigned"], {"effect_name": ""})
 		if not _startup_is_current(context):
 			return _reject_startup(context)
@@ -122,8 +113,11 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 			return _reject_startup(context)
 		if not _startup_is_current(context):
 			return _reject_startup(context)
+		# 开局批次间保持传输存活：与 match_replay._tick 同一维护契约，取消即拒绝本次开局。
+		if maintenance.is_valid() and maintenance.call() == false:
+			return _reject_startup(context)
 
-	var started:Dictionary = GameProgress.start_game(context)
+	var started:Dictionary = GameProgress.start_game(context, initial_state_capture, maintenance)
 	if not started.ok or not _startup_is_current(context):
 		return _reject_startup(context)
 	_startup_context = context
@@ -133,6 +127,39 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 ## 创建层交接：只递送保存的成功启动原值；失效后返回空，不从当前局补来源。
 func startup_context() -> SessionContext:
 	return _startup_context if _startup_is_current(_startup_context) else null
+
+
+func _valid_roster(ids:Array, assignments:Dictionary, order:Array) -> bool:
+	if ids.is_empty() or order.size() != ids.size(): return false
+	if not assignments.is_empty() and not validate_assignments(ids, assignments): return false
+	var seen:Array = []
+	for id in order:
+		if not ids.has(id) or seen.has(id): return false
+		seen.append(id)
+	return true
+
+
+func _begin_session_context(ids:Array) -> SessionContext:
+	var generation:Dictionary = SessionGeneration.begin_generation(&"GameStart.game_start")
+	if not generation.ok: return null
+	var derived:Dictionary = SessionGeneration.derive_context(generation.token, &"GameStart.startup")
+	if not derived.ok:
+		SessionGeneration.invalidate_generation(&"GameStart.context_unavailable")
+		return null
+	var context:SessionContext = derived.context
+	_started = true
+	var prepared:Dictionary = GameData.reset_game_session(ids, context)
+	if not prepared.ok or not _startup_is_current(context):
+		_reject_startup(context)
+		return null
+	return context
+
+
+## 只创建安装存档所需的新会话；阵容、牌堆和进度由已重建的图提供。
+func begin_restore_session(ids:Array, assignments:Dictionary, order:Array) -> SessionContext:
+	if _started or not _valid_roster(ids, assignments, ids if order.is_empty() else order): return null
+	_startup_context = _begin_session_context(ids)
+	return _startup_context
 
 
 ## 本地选人/直接开局的可信生产边界：真实熵显式声明一次新流。

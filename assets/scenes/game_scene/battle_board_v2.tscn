@@ -2990,7 +2990,6 @@ theme_override_font_sizes/font_size = 16
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3
-max_lines_visible = 3
 
 [node name="EventDiscardMenu" type="PanelContainer" parent="." unique_id=1680324759]
 visible = false
@@ -3801,6 +3800,12 @@ theme_override_fonts/font = SubResource("CnDrawerR2")
 theme_override_font_sizes/font_size = 14
 text = "令咒 ×0"
 vertical_alignment = 1
+
+[node name="PileCounts" type="Label" parent="ModalLayer/OpponentDrawer/VBox/ResourceVisuals"]
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"Dim2"
+text = "牌库 0 张 · 弃牌 0 张"
 
 [node name="BattleMarker" type="Label" parent="ModalLayer/OpponentDrawer/VBox/ResourceVisuals" unique_id=1482555706]
 custom_minimum_size = Vector2(0, 17)
@@ -4941,6 +4946,19 @@ grow_vertical = 2
 mouse_filter = 2
 expand_mode = 1
 stretch_mode = 6
+
+[node name="EffectBreath" type="Panel" parent="Templates/PlayedCard"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("ManualEffectOutline")
+metadata/available_outline = SubResource("ManualEffectOutline")
+metadata/selected_outline = SubResource("ManualEffectSelectedOutline")
 
 [node name="CardModificationBadge" type="Button" parent="Templates/PlayedCard"]
 visible = false

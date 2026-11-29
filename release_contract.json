@@ -16,12 +16,16 @@
           "target": "libwebrtc_native.windows.template_release.x86_64.dll"
         },
         {
-          "source": "release/human-test/START-CLIENT.cmd",
-          "target": "START-CLIENT.cmd"
+          "source": "release/human-test/test-users/README.txt",
+          "target": "test-users/README.txt"
         },
         {
-          "source": "release/human-test/Launch-HumanTest.ps1",
-          "target": "Launch-HumanTest.ps1"
+          "source": "addons/fate_archive_read/bin/libfate_archive_read.windows.template_release.x86_64.dll",
+          "target": "libfate_archive_read.windows.template_release.x86_64.dll"
+        },
+        {
+          "source": "addons/fate_archive_read/LICENSE.md",
+          "target": "FateArchiveRead-LICENSE.md"
         }
       ]
     },
@@ -40,16 +44,16 @@
           "target": "libwebrtc_native.windows.template_release.x86_64.dll"
         },
         {
-          "source": "release/human-test/START-SERVER.cmd",
-          "target": "START-SERVER.cmd"
-        },
-        {
-          "source": "release/human-test/Launch-HumanTest.ps1",
-          "target": "Launch-HumanTest.ps1"
-        },
-        {
           "source": "assets/config/server.cfg",
           "target": "server.cfg"
+        },
+        {
+          "source": "addons/fate_archive_read/bin/libfate_archive_read.windows.template_release.x86_64.dll",
+          "target": "libfate_archive_read.windows.template_release.x86_64.dll"
+        },
+        {
+          "source": "addons/fate_archive_read/LICENSE.md",
+          "target": "FateArchiveRead-LICENSE.md"
         }
       ]
     },
@@ -62,14 +66,6 @@
         {
           "source": "addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll",
           "target": "libfate_server_signals.windows.template_release.x86_64.dll"
-        },
-        {
-          "source": "release/human-test/START-SIGNALING.cmd",
-          "target": "START-SIGNALING.cmd"
-        },
-        {
-          "source": "release/human-test/Launch-HumanTest.ps1",
-          "target": "Launch-HumanTest.ps1"
         },
         {
           "source": "assets/config/signaling.json",

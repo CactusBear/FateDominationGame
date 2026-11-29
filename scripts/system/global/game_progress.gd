@@ -1,5 +1,8 @@
 extends Node
 
+const InitialStateCapture = preload("res://scripts/match/replay_initial_state.gd")
+const Flow = preload("res://scripts/system/global/game_progress_flow.gd")
+
 var _model = SessionGeneration.ModelBacking.new({
 	"total_rounds":BaseNumber.new(11),
 	"current_round":0,
@@ -20,6 +23,7 @@ var _model = SessionGeneration.ModelBacking.new({
 	"_battle_broadcast_consumer":null,
 	"_battle_broadcast_confirmed":[],
 	"_deploy_time_points_dispatched":{},
+	"skipped_phases":{},
 	"climax_keep_counts":{
 	8: BaseNumber.new(4),
 	9: BaseNumber.new(3),
@@ -65,6 +69,19 @@ var _model = SessionGeneration.ModelBacking.new({
 })
 
 
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+const ReplaySchema = preload("res://scripts/match/replay_state_schema.gd")
+const PhaseSkipFact = preload("res://scripts/match/phase_skip_fact.gd")
+
+## 声明即记：运行期字段（界面接收方）不进存档也不进变化表，其余一律上报（D52.2、D58）。
+## 记录器拒绝写入时走「未记录报错」，带字段名与宿主上下文，不在这里悄悄丢掉。
+func _write_progress(key:StringName, value) -> void:
+	var before = _model.read(key, null)
+	_model.write(key, value)
+	if ReplaySchema.runtime_field("GameProgress", str(key)): return
+	if not ReplayChanges.track(self, "GameProgress." + str(key), before, value, "variant"):
+		ReplayChanges.report_unrecorded(self, "GameProgress." + str(key))
+
 #游戏回合进程推进器：回合 -> 阶段 -> 各玩家在该阶段的自己的回合。
 #只负责把时点交给TimePointChecker派发，效果的发现、询问、结算全部在EffectManager里。
 
@@ -72,96 +89,105 @@ var _model = SessionGeneration.ModelBacking.new({
 #总回合数。规则数字不写死，特殊效果可以改动
 var total_rounds:BaseNumber:
 	get: return _model.read(&"total_rounds", null)
-	set(value): _model.write(&"total_rounds", value)
+	set(value): _write_progress(&"total_rounds", value)
 
 var current_round:int:
 	get: return _model.read(&"current_round", 0)
-	set(value): _model.write(&"current_round", value)
+	set(value): _write_progress(&"current_round", value)
 #当前阶段下标，-1表示还没进入任何阶段
 var current_phase_index:int:
 	get: return _model.read(&"current_phase_index", 0)
-	set(value): _model.write(&"current_phase_index", value)
+	set(value): _write_progress(&"current_phase_index", value)
 #当前阶段里轮到第几个玩家(按顺位)
 var current_phase_player_index:int:
 	get: return _model.read(&"current_phase_player_index", 0)
-	set(value): _model.write(&"current_phase_player_index", value)
+	set(value): _write_progress(&"current_phase_player_index", value)
 #当前正在进行自己阶段的玩家
 var current_player_id:int:
 	get: return _model.read(&"current_player_id", 0)
-	set(value): _model.write(&"current_player_id", value)
+	set(value): _write_progress(&"current_player_id", value)
 var is_game_over:bool:
 	get: return _model.read(&"is_game_over", false)
-	set(value): _model.write(&"is_game_over", value)
+	set(value): _write_progress(&"is_game_over", value)
 var has_battle_resolved:bool:
 	get: return _model.read(&"has_battle_resolved", false)
-	set(value): _model.write(&"has_battle_resolved", value)
+	set(value): _write_progress(&"has_battle_resolved", value)
 #-1 是本回合尚未发起；PENDING/STOP 也表示已发起，不能再 exec 重发战果。
 #整数控制字段可由既有规则对象图捕获，不增加全局 last_result 或新引用类。
 var _battle_result_state:int:
 	get: return _model.read(&"_battle_result_state", 0)
-	set(value): _model.write(&"_battle_result_state", value)
+	set(value): _write_progress(&"_battle_result_state", value)
 #阶段收尾可跨玩家选择暂停；续行只走尚未完成的步骤，不重复玩家行动或结束时点。
 var _phase_end_pending:bool:
 	get: return _model.read(&"_phase_end_pending", false)
-	set(value): _model.write(&"_phase_end_pending", value)
+	set(value): _write_progress(&"_phase_end_pending", value)
 var _phase_end_dispatched:bool:
 	get: return _model.read(&"_phase_end_dispatched", false)
-	set(value): _model.write(&"_phase_end_dispatched", value)
+	set(value): _write_progress(&"_phase_end_dispatched", value)
 #玩家级阶段结束时点与全局阶段结束时点分开记账，避免续行重复派发。
 var _phase_player_end_dispatched:bool:
 	get: return _model.read(&"_phase_player_end_dispatched", false)
-	set(value): _model.write(&"_phase_player_end_dispatched", value)
+	set(value): _write_progress(&"_phase_player_end_dispatched", value)
 #同步结算调用尚未返回时，禁止效果或其他调用方重入阶段收尾。
 var _phase_end_running:bool:
 	get: return _model.read(&"_phase_end_running", false)
-	set(value): _model.write(&"_phase_end_running", value)
+	set(value): _write_progress(&"_phase_end_running", value)
 #本回合战斗阶段结算结果，供最终回合判定胜负时查询深山町战斗胜者
 var last_battle_result:Dictionary:
 	get: return _model.read(&"last_battle_result", {})
-	set(value): _model.write(&"last_battle_result", value)
+	set(value): _write_progress(&"last_battle_result", value)
 #战斗结算后、全部在局玩家确认播报前保持暂停：玩家逐个确认，全部确认后继续推进。
 var _battle_broadcast_pending:bool:
 	get: return _model.read(&"_battle_broadcast_pending", false)
-	set(value): _model.write(&"_battle_broadcast_pending", value)
+	set(value): _write_progress(&"_battle_broadcast_pending", value)
 #等待是调用方的显式规则声明；无界面和 AI 推演缺省不等待。
 var battle_broadcast_requires_confirm:bool:
 	get: return _model.read(&"battle_broadcast_requires_confirm", false)
-	set(value): _model.write(&"battle_broadcast_requires_confirm", value)
+	set(value): _write_progress(&"battle_broadcast_requires_confirm", value)
 #输送批次身份不属于可回滚规则状态；进程内只增不减，reset 不重置。
 var _battle_broadcast_batch_serial:int:
 	get: return _model.read(&"_battle_broadcast_batch_serial", 0)
-	set(value): _model.write(&"_battle_broadcast_batch_serial", value)
+	set(value): _write_progress(&"_battle_broadcast_batch_serial", value)
 #展示登记只标识当前消费者，不决定规则等待或回滚资格。
 var _battle_broadcast_consumer:Object:
 	get: return _model.read(&"_battle_broadcast_consumer", null)
-	set(value): _model.write(&"_battle_broadcast_consumer", value)
+	set(value): _write_progress(&"_battle_broadcast_consumer", value)
+#当时有没有接收方：接收方节点本身是运行期字段（不存不记），这一格代替它进存档与变化表。
+var _battle_broadcast_consumer_present:bool:
+	get: return _model.read(&"_battle_broadcast_consumer_present", false)
+	set(value): _write_progress(&"_battle_broadcast_consumer_present", value)
 #本次播报已确认的玩家（无重复）。全部在局玩家确认后才清位并继续推进。
 var _battle_broadcast_confirmed:Array:
 	get: return _model.read(&"_battle_broadcast_confirmed", [])
-	set(value): _model.write(&"_battle_broadcast_confirmed", value)
+	set(value): _write_progress(&"_battle_broadcast_confirmed", value)
 #部署事实的玩家级时点每回合每名玩家只派一次；普通部署后还会经过行动阶段，
 #不能用"本回合有过deploy日志"在后续阶段重复派发。
 var _deploy_time_points_dispatched:Dictionary:
 	get: return _model.read(&"_deploy_time_points_dispatched", {})
-	set(value): _model.write(&"_deploy_time_points_dispatched", value)
+	set(value): _write_progress(&"_deploy_time_points_dispatched", value)
 var climax_keep_counts:Dictionary:
 	get: return _model.read(&"climax_keep_counts", {})
-	set(value): _model.write(&"climax_keep_counts", value)
+	set(value): _write_progress(&"climax_keep_counts", value)
+#回合号 -> 本回合不发生的阶段名数组（skip_phase 登记）。要跨回合存活所以进存档；
+#写入必须整值替换（复制、改副本、再赋值），原地改会绕过 setter 导致变化表漏记。
+var skipped_phases:Dictionary:
+	get: return _model.read(&"skipped_phases", {})
+	set(value): _write_progress(&"skipped_phases", value)
 #开局时从从者的_specials发放到玩家区域的内容。
 #取不到键就当没有，以后从者多出别的卡在这里加一行即可，不写死
 var card_deal_rules:Array:
 	get: return _model.read(&"card_deal_rules", [])
-	set(value): _model.write(&"card_deal_rules", value)
+	set(value): _write_progress(&"card_deal_rules", value)
 #每回合开始时事件牌的放置计划：抽几张、放哪个战场、明置还是暗置。
 #规则数字不写死，默认是深山町一张明置、新都一张暗置，效果可以改动它
 var event_placements:Array:
 	get: return _model.read(&"event_placements", [])
-	set(value): _model.write(&"event_placements", value)
+	set(value): _write_progress(&"event_placements", value)
 
 #四个阶段：准备、前哨、行动、战斗
 var phases:Array:
 	get: return _model.read(&"phases", [])
-	set(value): _model.write(&"phases", value)
+	set(value): _write_progress(&"phases", value)
 
 
 #按order排序的玩家顺位，顺位可被ChangePlOrder改动
@@ -206,55 +232,16 @@ func effective_phase_mids(player_id:int) -> Array:
 	return mids
 
 
-#独立启动先换代；编排启动只接受已签发的原 context，不给旧来源补票。
-func start_game(startup_context:Variant = null) -> Dictionary:
-	if SessionGeneration.in_private_frame(): return _progress_failure(&"unsupported_domain_startup_services")
-	var prepared:Dictionary = reset_progress(battle_broadcast_requires_confirm, startup_context)
-	if not prepared.ok:
-		return prepared
-	var context:SessionContext = prepared.context
-	#新的一局：历史日志清空
-	GameLog.reset()
-	if not _progress_context_valid(context):
-		return _progress_failure(&"stale_session")
-	EffectManager.sync_loaded_effect_pool()
-	if not _progress_context_valid(context):
-		return _progress_failure(&"stale_session")
-	var events:Dictionary = MapData.reset_event_deck(context)
-	if not events.ok: return events
-	if not _progress_context_valid(context):
-		return _progress_failure(&"stale_session")
-	var situations:Dictionary = MapData.reset_situation_deck(context)
-	if not situations.ok: return situations
-	if not _progress_context_valid(context):
-		return _progress_failure(&"stale_session")
-	var dealt:Dictionary = deal_player_cards(-1, context)
-	if not dealt.ok: return dealt
-	if not _progress_context_valid(context):
-		return _progress_failure(&"stale_session")
-	TimePointChecker.set_phase_time_points([TimePoints.GAME], context)
-	if not _progress_context_valid(context):
-		return _progress_failure(&"stale_session")
-	if not EffectManager.defer_until_runtime_guard_complete(Callable(self, "_dispatch_game_start").bind(context), context):
-		_dispatch_game_start(context)
-	if not _progress_context_valid(context):
-		return _progress_failure(&"stale_session")
-	if not _round_start_state.get("ok", true): return _round_start_state
-	return {"ok":true, "context":context, "reason":&"current"}
+func start_game(startup_context:Variant = null, initial_state_capture:RefCounted = null, maintenance:Callable = Callable()) -> Dictionary:
+	return Flow.start_game(self, startup_context, initial_state_capture, maintenance)
 
 
-func _dispatch_game_start(context:SessionContext) -> void:
-	var idle:Dictionary = await wait_progress_state({"ok":true, "completed":true, "context":context}, context)
-	if not idle.ok: return
-	if not _progress_context_valid(context):
-		return
-	TimePointChecker.global_time_point([TimePoints.GAME_START], null, context)
-	var dispatched:Dictionary = await wait_progress_state({"ok":true, "completed":true, "context":context}, context)
-	if not dispatched.ok: return
-	if not _progress_context_valid(context):
-		return
-	if not EffectManager.defer_until_runtime_guard_complete(Callable(self, "start_round").bind(context), context):
-		start_round(context)
+func _tick_begin_maintenance(maintenance:Callable) -> bool:
+	return not maintenance.is_valid() or maintenance.call() != false
+
+
+func _dispatch_game_start(context:SessionContext, initial_state_capture:RefCounted = null, maintenance:Callable = Callable()) -> void:
+	await Flow.dispatch_game_start(self, context, initial_state_capture, maintenance)
 
 
 #公共重置用途显式声明：默认开启新域；结束编排必须用 invalidate，不可又开域。
@@ -318,7 +305,7 @@ func start_progress_operation(key:String, parameters:Array, context:SessionConte
 	var members:Array = EffectManager.get_all_players_id()
 	if members.is_empty(): return {"ok":false, "context":context, "reason":&"unknown_player", "completed":true}
 	# 锚点只承载现有 EM 等待身份；业务目标始终在 parameters 内，绝不改变规则对象归属。
-	root._remove_after_trigger = true
+	root.set_remove_after_trigger(true)
 	if not EffectManager.register_effect(root, int(members[0])): return {"ok":false, "context":context, "reason":&"operation_rejected", "completed":true}
 	EffectManager.activate_effect(root)
 	return {"ok":true, "context":context, "root":root, "completed":false}
@@ -384,10 +371,12 @@ func _clear_progress_values(requires_confirm:bool, context:SessionContext) -> bo
 	_round_start_state = {}
 	_battle_broadcast_pending = false
 	_battle_broadcast_confirmed = []
-	_deploy_time_points_dispatched.clear()
+	_deploy_time_points_dispatched = {}
+	skipped_phases = {}
 	battle_broadcast_requires_confirm = requires_confirm
 	_battle_broadcast_consumer = null
-	last_battle_result.clear()
+	_battle_broadcast_consumer_present = false
+	last_battle_result = {}
 	return _progress_context_valid(context) if context != null else not preload("res://scripts/system/session_generation.gd").current_token().ok
 
 
@@ -395,17 +384,26 @@ func _clear_progress_values(requires_confirm:bool, context:SessionContext) -> bo
 #发出去的是克隆体、模板留在从者身上：否则牌堆里的牌会改到同一组数字和效果，
 #重开一局也会带着上一局的状态。
 #player_id 传具体玩家时只发给他一个人——换从者这类效果只需重发当事玩家的牌，
-#不能顺手把其他玩家已有的牌堆也重置掉
+#不能顺手把其他玩家已有的牌堆也重置掉。
+#缺省 -1 不是“全体”：效果调用由 DealPlayerCards 先解析触发玩家，这里解析不到就拒绝；
+#全员发牌只给开局显式逐人调用。
 func deal_player_cards(player_id: int = -1, source_context:Variant = null) -> Dictionary:
 	if SessionGeneration.in_private_frame(): return {"ok":false, "context":null, "reason":&"unsupported_domain_runtime_factory"}
 	var context:SessionContext = source_context as SessionContext
 	if not _progress_context_valid(context):
 		return {"ok":false, "context":context, "reason":&"unbound_origin"}
-	var ids: Array = [player_id] if player_id != -1 else GameDataManager.get_active_player_ids()
+	if player_id < 0:
+		return {"ok":false, "context":context, "reason":&"missing_player"}
+	var ids: Array = [player_id]
+	var retired_total:int = 0
 	for id in ids:
 		if not _progress_context_valid(context): return {"ok":false, "context":context, "reason":&"stale_session"}
 		var player_data:Dictionary = GameDataManager.find_player_data(id)
 		if player_data.is_empty(): return {"ok":false, "context":context, "reason":&"unknown_player"}
+		#重发前先把该玩家各牌区里属于“他曾经持有、现已被替换的从者”的牌移出游戏（用户 2026-10-18 口径）。
+		var retired:Dictionary = ServantCardRetirement.retire(id, player_data, context)
+		if not retired.ok: return retired
+		retired_total += int(retired.get("retired", 0))
 		var servant = player_data.get("servant")
 		if servant == null or not "_specials" in servant: continue
 		var prepared:Dictionary = {}
@@ -431,7 +429,8 @@ func deal_player_cards(player_id: int = -1, source_context:Variant = null) -> Di
 				if not RegisterObjectEffects.can_register_object(card, id, context): return {"ok":false, "context":context, "reason":&"operation_rejected"}
 				preload("res://scripts/system/operation_router.gd").exec_registered("register_object_effects", [card, id, context], context)
 				if not _progress_context_valid(context): return {"ok":false, "context":context, "reason":&"stale_session"}
-	return {"ok":true, "context":context, "reason":&"current"}
+	return {"ok":true, "context":context, "reason":&"current", "retired":retired_total}
+
 
 # 通用 runtime 复制入口：必须显式原来源；拒绝与空数组分开。
 func clone_cards(cards:Array, context:SessionContext = null) -> Dictionary:
@@ -444,12 +443,16 @@ func clone_cards(cards:Array, context:SessionContext = null) -> Dictionary:
 #结束本局。winners 由调用方（VictoryResolver 的结果）传入：
 #谁获胜是胜负规则的事，这里只负责把结局作为事实记下来并告知玩家。
 #空数组是规则里真实存在的结局（圣杯溢出，全员判负），不能当作"还没算出来"
-func end_game(winners:Array = []):
+func end_game(winners:Array = [], context:Variant = null):
 	if SessionGeneration.in_private_frame(): return
+	#结束时点也要带来源：调用方已验 context 优先，效果帧内继承已验证函数帧（与 TimePointChecker 同一口径）。
+	var time_point_context:SessionContext = RegisterObjectEffects.captured_context(context)
 	is_game_over = true
 	#胜者标记唯一写入点：自然终局(VictoryResolver)与立即胜利(EndGame)共用。
 	for id in GameData.player_data_library.keys():
-		(GameData.player_data_library[id] as Dictionary)["is_victory"] = winners.has(int(id))
+		var player:Dictionary = GameData.player_data_library[id]
+		player["is_victory"] = winners.has(int(id))
+		ReplayChanges.track_container(player)
 	var names:Array = []
 	for id in winners:
 		names.append(EffectManager.player_shown_name(int(id)))
@@ -460,8 +463,8 @@ func end_game(winners:Array = []):
 		EffectManager.push_message("圣杯溢出，全员判负")
 	else:
 		EffectManager.push_message("游戏结束，胜者：" + "、".join(names))
-	TimePointChecker.set_phase_time_points([])
-	TimePointChecker.global_time_point([TimePoints.GAME_END])
+	TimePointChecker.set_phase_time_points([], time_point_context)
+	TimePointChecker.global_time_point([TimePoints.GAME_END], null, time_point_context)
 
 
 #回合
@@ -478,7 +481,7 @@ func start_round(source_context:Variant = null):
 		#兜底路径（正常在 end_round 就结束了）：结束前同样要判定胜负，
 		#否则这条路径会以"没有胜者"收场，看起来像游戏无法正常结束
 		_round_end_running = false
-		end_game(VictoryResolver.new().exec(last_battle_result))
+		end_game(VictoryResolver.new().exec(last_battle_result), context)
 		return
 	#回合号立即生效：这一回合记的每条日志都归到新回合下，不能等到 begin_phase 才更新，
 	#否则开局抽局势牌/事件牌、DAY_START 这些日志会记到上一回合
@@ -490,89 +493,32 @@ func start_round(source_context:Variant = null):
 	current_player_id = -1
 	has_battle_resolved = false
 	_battle_result_state = -1
-	#新回合开始：日志裁掉超过保留上限的旧条目
-	GameLog.begin_round()
 	refresh_first_player(context)
 	#每回合开始时重置本回合类记录字段，并派发ROUND_START_RESET供效果监听
 	EffectManager.reset_round_option_counts()
 	if not _progress_context_valid(context):
 		return
-	_round_start_state = {"ok":true, "completed":false, "context":context, "phase": "reset", "players": GameDataManager.get_active_player_ids(), "index": 0}
+	_round_start_state = {"ok":true, "completed":false, "phase": "reset", "players": GameDataManager.get_active_player_ids(), "index": 0}
 	_resume_round_start(_round_start_state, context)
 
-#回合号和日志边界已建立，尾部只保存原流程的阶段与玩家游标。
+## 续跑占位按整值写回：同一字典原地改会绕过 setter，变化表就丢了中间进度（D58）。
+func _save_round_start(state:Dictionary) -> void:
+	_round_start_state = state.duplicate(true)
+
 func _resume_round_start(state:Dictionary, context:SessionContext) -> void:
-	if not is_same(state.get("context"), context) or not _progress_context_valid(state.get("context")):
-		state.merge({"ok":false, "completed":true, "reason":&"stale_session"}, true)
-		return
-	while not is_game_over and _progress_context_valid(context):
-		match state.phase:
-			"reset":
-				if state.index >= state.players.size():
-					state.phase = "window"
-					continue
-				var id:int = state.players[state.index]
-				state.index += 1
-				#玩家字段统一走 set_player_data 原语（带原来源），不在流程层直接改字典。
-				SetPlayerData.new().exec("temp_locations", [], id, context)
-				TimePointChecker.dynamic_time_point([TimePoints.ROUND_START_RESET], id, null, context)
-			"window":
-				state.phase = "refill_setup"
-				TimePointChecker.set_phase_time_points([TimePoints.DAY], context)
-			"refill_setup":
-				#重置效果可能改变顺位，所以仍在补牌前读取当前顺位。
-				state.players = get_ordered_player_ids()
-				state.index = 0
-				state.phase = "refill"
-			"refill":
-				if state.index >= state.players.size():
-					state.phase = "situation"
-					continue
-				var id:int = state.players[state.index]
-				state.index += 1
-				#上限仍读数据，牌堆处理仍由原补牌 operation 负责。
-				var operation:Dictionary = start_progress_operation("refill_hand", [id, GameData.player_hand_limit(id)], context)
-				var refill:Dictionary = await wait_progress_operation(operation)
-				if not refill.ok:
-					state.merge(refill, true)
-					return
-			"situation":
-				state.phase = "day_start"
-				var activation:Dictionary = SituationResolver.new().activate(context)
-				var activated:Dictionary = await wait_progress_state(activation, context)
-				if not activated.ok:
-					state.merge(activated, true)
-					return
-			"day_start":
-				state.phase = "events"
-				TimePointChecker.global_time_point([TimePoints.DAY_START], null, context)
-			"events":
-				state.phase = "advance"
-				var placing:Dictionary = EventResolver.new().place(event_placements, context)
-				var placed:Dictionary = await wait_progress_state(placing, context)
-				if not placed.ok:
-					state.merge(placed, true)
-					return
-			"advance":
-				state.completed = true
-				advance_phase(context)
-				return
-		if not _progress_context_valid(context):
-			return
-		while _progress_context_valid(context) and (EffectManager.is_running or EffectManager.is_waiting_for_choice() or get_tree().paused):
-			await get_tree().process_frame
+	await Flow.resume_round_start(self, state, context)
 
 
 var _round_start_state:Dictionary:
 	get: return _model.read(&"_round_start_state", {})
-	set(value): _model.write(&"_round_start_state", value)
+	set(value): _write_progress(&"_round_start_state", value)
 var _round_end_running:bool:
 	get: return _model.read(&"_round_end_running", false)
-	set(value): _model.write(&"_round_end_running", value)
+	set(value): _write_progress(&"_round_end_running", value)
 #局部协程取消序号，独立于共享会话资格；不是来源凭证。
 var _session_serial:int:
 	get: return _model.read(&"_session_serial", 0)
-	set(value): _model.write(&"_session_serial", value)
+	set(value): _write_progress(&"_session_serial", value)
 
 
 #等待回合结束期间的玩家抉择。返回 false 表示等待期间对局已被结束，调用方应立即退出
@@ -597,86 +543,14 @@ func end_round(source_context:Variant = null):
 	if _round_end_running:
 		return
 	_round_end_running = true
-	current_phase_index = -1
-	current_phase_player_index = 0
-	current_player_id = -1
-	TimePointChecker.set_phase_time_points([TimePoints.DAY], context)
-	if not _progress_context_valid(context):
-		return
-	TimePointChecker.global_time_point([TimePoints.DAY_END], null, context)
-	if not await _wait_round_choices(context, serial):
-		return
-	if climax_keep_counts.has(current_round):
-		TimePointChecker.global_time_point([TimePoints.CLIMAX_START], null, context)
-		if not await _wait_round_choices(context, serial):
-			return
-		ClimaxResolver.new().exec(climax_keep_counts[current_round], context)
-		if not await _wait_round_choices(context, serial):
-			return
-		TimePointChecker.global_time_point([TimePoints.CLIMAX_END], null, context)
-		if not await _wait_round_choices(context, serial):
-			return
-	if current_round == total_rounds.number or GameDataManager.get_active_player_ids().size() <= 1:
-		#胜者由 VictoryResolver 判定（战果最高 → 并列看深山町胜者 → 仍并列则圣杯溢出），
-		#结果传给 end_game 记进日志并提示玩家；这里不重复判定规则
+	await _end_round_body(context, serial)
+	# 任何提前返回都不能把本局 _round_end_running 永久锁死在 true；若中途已换局则不动新局状态。
+	if serial == _session_serial and _progress_context_valid(context) and _round_end_running:
 		_round_end_running = false
-		end_game(VictoryResolver.new().exec(last_battle_result))
-		return
-	for id in GameDataManager.get_active_player_ids():
-		if not _progress_context_valid(context):
-			return
-		var player_data:Dictionary = GameDataManager.find_player_data(id)
-		if player_data.is_empty(): return
-		var original_location = player_data.get("location")
-		SetPlayerData.new().exec("last_turn_location", original_location, id, context)
-		SetPlayerData.new().exec("is_battle", false, id, context)
-		#规则：回合结束时将每名御主的立牌移除版图（下回合前哨阶段重新部署）。
-		#必须在记完 last_turn_location 之后调用，否则查不到本回合结束时的位置
-		#路由 context 不进入业务参数；false 也可能是原本无位置的合法 no-op。
-		var removed:Variant = preload("res://scripts/system/operation_router.gd").exec_registered("remove_from_board", [id, context], context)
-		#同步 LEAVE_LOCATION 可能换局/换同 ID 成员，旧尾部不能接到新对象上。
-		if not _progress_context_valid(context) or serial != _session_serial or not is_same(player_data, GameDataManager.find_player_data(id)):
-			return
-		if original_location != null and (typeof(removed) != TYPE_BOOL or not removed):
-			return
-		#残留牌留在场上，回合结束不处理（残留牌只在自身效果满足条件时自行关闭）
-		preload("res://scripts/system/operation_router.gd").exec_registered("discard_played_cards", [id], context)
-		if not _progress_context_valid(context):
-			return
-		#先清理再重建合计威力基线：规则上残留牌跨回合留场并继续提供威力，
-		#所以基线是留场明置牌的威力之和，同时丢弃回合内的非卡牌来源加成
-		preload("res://scripts/system/operation_router.gd").exec_registered("sync_power", [id], context)
-		if not _progress_context_valid(context):
-			return
-		#规则：合计威力加成只在本回合有效，回合一结束就归零
-		(player_data["total_power_bonus"] as BaseNumber).set_num(BaseNumber.new(0))
-	#规则：【败北】状态持续至回合结束
-	if not _progress_context_valid(context):
-		return
-	if not DefeatBuff.clear_all(context): return
-	if not _progress_context_valid(context):
-		return
-	#规则：回合结束时弃置所有激活的局势牌和事件牌
-	var cleared_situation:Dictionary = SituationResolver.new().clear_all(context)
-	if not cleared_situation.ok: return
-	if not _progress_context_valid(context):
-		return
-	var cleared_events:Dictionary = EventResolver.new().clear_all(context)
-	if not cleared_events.ok: return
-	if not _progress_context_valid(context):
-		return
-	#地利修正类效果（远隔操作地利翻倍、占领高地、卫宫地利变3倍）只在本回合有效：
-	#把各席位的地利按印刷基线还原，否则同一席位的地利会跨回合越乘越大，
-	#而且改的是共享地图数据，会连带影响之后占据该席位的其他玩家
-	preload("res://scripts/system/operation_router.gd").exec_registered("restore_location_benefits", [], context)
-	if not _progress_context_valid(context):
-		return
-	#规则：每个回合结束时，将回合顺位顺时针后移一位（原第二位成为新回合首位）
-	preload("res://scripts/system/operation_router.gd").exec_registered("change_pl_order", [null, BaseNumber.new(-1)], context)
-	if not _progress_context_valid(context):
-		return
-	_round_end_running = false
-	start_round(context)
+
+
+func _end_round_body(context:SessionContext, serial:int) -> void:
+	await Flow.end_round_body(self, context, serial)
 
 
 #顺位第一的玩家即先手，供只看is_first的效果使用
@@ -699,10 +573,28 @@ func advance_phase(source_context:Variant = null):
 	current_phase_index += 1
 	current_phase_player_index = 0
 	current_player_id = -1
+	#被 skip_phase 登记跳过的阶段整个不发生：不开始、不结束、不派发它的任何时点。
+	#逐个跳到下一个没被跳的阶段；全被跳完就一路走到头，直接进回合结束，不特判。
+	while current_phase_index < phases.size() and _phase_is_skipped(current_round, current_phase_index):
+		_record_skipped_phase(current_round, current_phase_index)
+		current_phase_index += 1
 	if current_phase_index >= phases.size():
 		end_round(context)
 		return
 	begin_phase(context)
+
+
+func _phase_is_skipped(round_num:int, phase_index:int) -> bool:
+	var names = skipped_phases.get(round_num, [])
+	return names is Array and phase_index >= 0 and phase_index < phases.size() 		and (names as Array).has(str(phases[phase_index].get("name", "")))
+
+
+#跳过的阶段没有开始，日志上下文里没有它：留一条只展示的事实；战斗被跳时本回合没有战果，不能沿用上一回合的。
+func _record_skipped_phase(round_num:int, phase_index:int) -> void:
+	var phase_name:String = str(phases[phase_index].get("name", ""))
+	if phase_name == "battle":
+		last_battle_result = {}
+	PhaseSkipFact.record(round_num, phase_name)
 
 
 #规则：高潮局势牌生效的回合（第9/10/11回合）称为高潮回合。
@@ -787,19 +679,31 @@ func _battle_result_blocks_tail() -> bool:
 
 
 #展示消费者登记不启用确认屏障；调用方必须另行声明 requires_confirm。
+#接收方本身是运行期节点（不存不记）；另存「当时有没有接收方」，读档后由界面重新登记改写。
 func register_battle_broadcast_consumer(consumer: Object) -> void:
 	_battle_broadcast_consumer = consumer
+	_battle_broadcast_consumer_present = has_battle_broadcast_consumer()
 
 
 func unregister_battle_broadcast_consumer(consumer: Object) -> void:
 	if _battle_broadcast_consumer == consumer:
 		_battle_broadcast_consumer = null
+	_battle_broadcast_consumer_present = has_battle_broadcast_consumer()
 
 
 #仅供展示层查询消费者是否存活；规则不能根据此结果决定等待。
 func has_battle_broadcast_consumer() -> bool:
 	return _battle_broadcast_consumer != null and is_instance_valid(_battle_broadcast_consumer)
 
+
+## 档案守卫只支持已进入玩家窗口且没有未完成的进度续行。
+func archive_guard_progress_refusal() -> String:
+	var round_start := _round_start_state
+	if not round_start.get("ok", false) or not round_start.get("completed", false) or round_start.get("phase") != "advance":
+		return "回合开始续行尚未完成"
+	if current_player_id < 0 or get_current_phase().is_empty() or is_game_over or _phase_end_pending or _phase_end_running or _round_end_running or is_battle_broadcast_pending():
+		return "尚未稳定在玩家窗口，或存在阶段、回合或战斗续行"
+	return ""
 
 func is_battle_broadcast_pending() -> bool:
 	return _battle_broadcast_pending
@@ -856,12 +760,13 @@ func confirm_battle_broadcast(player_id:int) -> void:
 	if not confirmers.has(pid):
 		return
 	if not _battle_broadcast_confirmed.has(pid):
-		_battle_broadcast_confirmed.append(pid)
+		# 整值写入走 _write_progress 记账；原地 append 会绕过 setter。
+		_battle_broadcast_confirmed = _battle_broadcast_confirmed + [pid]
 	for id in confirmers:
 		if not _battle_broadcast_confirmed.has(int(id)):
 			return
 	_battle_broadcast_pending = false
-	_battle_broadcast_confirmed.clear()
+	_battle_broadcast_confirmed = []
 	advance_phase()
 
 
@@ -880,68 +785,20 @@ func _dispatch_player_phase_end(phase:Dictionary, context:SessionContext) -> voi
 		TimePointChecker.player_time_point([phase_end], int(id), null, context)
 
 
-func end_phase(source_context:Variant = null):
+## 内部入口：只有「登记时的回合/阶段」还是当前回合/阶段才结束它；对不上（比如玩家已经手动结束了）直接作废。
+## 只做核对 + 走现有 end_phase 收尾链（结束时点、战斗结算、播报屏障照常），不另写一套派发。
+## 效果还在跑/等待、阶段正在结束、播报屏障未确认时 end_phase 自己会拒绝，这里不重复判断，返回值只表示「已交给 end_phase」。
+func end_phase_if_current(round:int, phase_index:int, source_context:Variant = null) -> bool:
 	var context:SessionContext = _capture_progress_context(source_context)
-	if context == null:
-		return
-	if is_game_over or _phase_end_running or _effects_block_progress() or _battle_broadcast_pending:
-		return
-	var phase = get_current_phase()
-	if phase.is_empty():
-		return
-	_phase_end_pending = true
-	_phase_end_running = true
-	if phase["name"] == "battle" and _battle_result_state == -1:
-		var outcome:Array = BattleResolver.new().exec_result(GameDataManager.get_board_player_ids(), BaseNumber.new(1))
-		if not _progress_context_valid(context):
-			return
-		last_battle_result = outcome[1]
-		_battle_result_state = outcome[0]
-		# 已完成胜负与基础奖励才记结算；拒绝/中途停止不算成功。
-		# 战后选择（含结算后的审计等待）仍由独立封存门拦住收尾。
-		if _battle_result_state == BattleResolver.ResultState.PENDING_POST_BATTLE or _battle_result_state == BattleResolver.ResultState.SEALED:
-			has_battle_resolved = true
-	#BATTLE_END 的选择尚未完成时保留阶段、事件和原决策队列，不能开 PHASE_END 新批次。
-	if is_game_over or _effects_block_progress():
-		_phase_end_running = false
-		return
-	# 战后选择全部结束后封存本次实得，不能把阶段结束收益混入战报。
-	if phase["name"] == "battle":
-		var sealed_state:int = BattleResolver.finalize_result_state(last_battle_result, _battle_result_state)
-		if not _progress_context_valid(context):
-			return
-		_battle_result_state = sealed_state
-		if _battle_result_state != BattleResolver.ResultState.SEALED:
-			_phase_end_running = false
-			return
-	#战斗结果已经封存后，才派玩家级"战斗阶段结束"；阶段结束收益不回写战报快照。
-	if !_phase_player_end_dispatched:
-		_phase_player_end_dispatched = true
-		_dispatch_player_phase_end(phase, context)
-	if not _progress_context_valid(context):
-		return
-	if is_game_over or _effects_block_progress():
-		_phase_end_running = false
-		return
-	if !_phase_end_dispatched:
-		#先记已派发，避免结束效果回调重入或稍后续行时重发同一时点。
-		_phase_end_dispatched = true
-		TimePointChecker.global_time_point([TimePoints.PHASE_END, phase["end"]], null, context)
-	if not _progress_context_valid(context):
-		return
-	_phase_end_running = false
-	if is_game_over or _effects_block_progress():
-		return
-	_phase_end_pending = false
-	#战斗结算完毕并派发完 PHASE_END 后：显式声明需要确认时才暂停。
-	#封存完成而非 Dictionary/明细非空是播报资格；合法无人参战也可确认。
-	#声明与展示消费者的存在、销毁或暂停无关。
-	if phase["name"] == "battle" and _battle_result_state == BattleResolver.ResultState.SEALED and not is_game_over and battle_broadcast_requires_confirm:
-		_battle_broadcast_pending = true
-		_battle_broadcast_confirmed = []
-		renew_battle_broadcast_batch()
-		return
-	advance_phase(context)
+	if context == null: return false
+	if is_game_over or current_round != round or current_phase_index != phase_index or get_current_phase().is_empty():
+		return false
+	end_phase(context)
+	return _progress_context_valid(context)
+
+
+func end_phase(source_context:Variant = null):
+	Flow.end_phase(self, source_context)
 
 
 #规则：每个阶段开始时，所有玩家按回合顺位，从顺位第一的玩家开始以顺时针依次进行自己的阶段。
@@ -995,12 +852,15 @@ func _dispatch_deploy_time_point_if_recorded(player_id:int, context:SessionConte
 		return
 	if GameLog.last({"type": "deploy", "actor": player_id}, 0) == null:
 		return
-	_deploy_time_points_dispatched[dispatch_key] = true
+	# 字典原地写绕过属性 setter；改成整值写入，统一走 _write_progress 记账。
+	var dispatched:Dictionary = _deploy_time_points_dispatched.duplicate()
+	dispatched[dispatch_key] = true
+	_deploy_time_points_dispatched = dispatched
 	TimePointChecker.player_time_point([TimePoints.DEPLOY], player_id, null, context)
 
 
 #当前玩家完成本阶段行动后使用的唯一推进入口。
-func end_current_player_action(source_context:Variant = null) -> bool:
+func end_current_player_action(source_context:Variant = null, automatic: bool = false) -> bool:
 	var context:SessionContext = _capture_progress_context(source_context)
 	if context == null:
 		return false
@@ -1017,7 +877,7 @@ func end_current_player_action(source_context:Variant = null) -> bool:
 	#完成条件查询不判断主体资格；玩家行动分支拒绝缺失玩家，且不按需建库。
 	if current_player_id == -1 or GameDataManager.find_player_data(current_player_id).is_empty():
 		return false
-	var completion_block := action_completion_block_reason(current_player_id)
+	var completion_block := action_completion_block_reason(current_player_id, RegularPlay.payment_quote(current_player_id, context))
 	if not _progress_context_valid(context):
 		return false
 	if completion_block != "":
@@ -1032,21 +892,25 @@ func end_current_player_action(source_context:Variant = null) -> bool:
 	_dispatch_deploy_time_point_if_recorded(current_player_id, context)
 	if not _progress_context_valid(context):
 		return false
+	var actor: int = current_player_id
 	next_player_in_phase(context)
-	return _progress_context_valid(context) and not _battle_result_refuses_tail()
+	var accepted := _progress_context_valid(context) and not _battle_result_refuses_tail()
+	if accepted and automatic:
+		EffectManager.push_message("当前阶段没有可执行动作，已自动结束。", actor)
+	return accepted
 
 ## 与真实推进入口共用完成条件；仅查询，不记日志、不派发时点或提示。
-func can_end_current_player_action() -> bool:
+func can_end_current_player_action(payment: Dictionary = {}) -> bool:
 	if is_game_over or get_current_phase().is_empty() or _phase_end_running or _effects_block_progress():
 		return false
 	if _phase_end_pending:
 		return not _battle_result_refuses_tail()
-	return current_player_id != -1 and action_completion_block_reason(current_player_id).is_empty()
+	return current_player_id != -1 and action_completion_block_reason(current_player_id, payment).is_empty()
 
 ## 只读查询玩家在有效阶段映射下尚未满足的行动完成条件，空串表示没有条件阻断。
 ## 不判断当前行动者、阶段有效性、游戏结束或管线等待；这些拦截仍由推进入口外层负责。
 ## 不建玩家、不发消息、不记日志或派发时点；未知 ID 保留旧返回值但不再按需建玩家。
-func action_completion_block_reason(player_id: int) -> String:
+func action_completion_block_reason(player_id: int, payment: Dictionary = {}) -> String:
 	if is_phase_for(player_id, "outpost") and GameDataManager.find_player_data(player_id).get("location") == null:
 		return "尚未完成前哨部署"
 	if is_phase_for(player_id, "action"):
@@ -1056,7 +920,7 @@ func action_completion_block_reason(player_id: int) -> String:
 		var reason := ActionRules.block_reason(player_id)
 		if reason != "":
 			return reason
-		if not RegularPlay.can_end(player_id):
+		if not RegularPlay.can_end(player_id, payment):
 			return "尚未满足常规出牌最低要求"
 	return ""
 

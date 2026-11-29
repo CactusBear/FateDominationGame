@@ -96,24 +96,31 @@ func _read_file_result(directory:String, item:Dictionary) -> Dictionary:
 	return result
 
 ## 只检验可执行操作引用，不把普通字符串或角色名字推断为依赖。
-func check_value(value, source: String, depth: int = 0, query_scope: bool = false) -> bool:
+func check_value(value, source: String, depth: int = 0, query_scope: bool = false, effect_name: String = "") -> bool:
 	if depth > max_json_depth:
 		errors.append("JSON 嵌套超过校验预算：" + source)
 		return false
 	var valid := true
 	if value is Dictionary:
+		var scope_effect: String = str(value.effect_name) if value.get("effect_name") is String else effect_name
 		if value.has("func_name"):
 			var supported: bool = value.func_name is String
 			if supported:
 				supported = BoardPowerQuery.supports_descriptor(value.func_name) if query_scope else AllOperations.TABLE.has(value.func_name)
 			if not supported:
-				errors.append("未登记的操作：%s %s" % [source, str(value.func_name)])
+				#提示带上效果名与操作名（共享描述层的文案），内容仍由本校验整份拒绝。
+				var detail:Dictionary = {
+					"effect":scope_effect,
+					"operation":str(value.func_name),
+					"reason":"威力计算里的这个操作不认识" if query_scope else "游戏不认识这个操作"
+				}
+				errors.append("未登记的操作：%s %s" % [source, EffectDescriptorCheck.problem_text(EffectDescriptorCheck.card_problem("", detail))])
 				valid = false
 		for key in value:
-			if not check_value(value[key], source, depth + 1, query_scope or key == "power_query"):
+			if not check_value(value[key], source, depth + 1, query_scope or key is String and key == "power_query", scope_effect):
 				valid = false
 	elif value is Array:
 		for item in value:
-			if not check_value(item, source, depth + 1, query_scope):
+			if not check_value(item, source, depth + 1, query_scope, effect_name):
 				valid = false
 	return valid

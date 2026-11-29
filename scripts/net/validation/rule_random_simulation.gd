@@ -10,6 +10,14 @@ static func room_options(settings:Dictionary, humans:int) -> Dictionary:
 	if not guard.get("enabled", false): guard = {"enabled":true,"steps":0,"seconds":settings.random_sim_budget_sec}
 	return {"enabled":settings.random_sim_enabled,"seconds":settings.random_sim_budget_sec,"selection_mode":settings.selection_mode,"player_ids":Array(range(count)),"guard":guard}
 
+## 模拟局临时存档的目录；只放本模块写的模拟存档。
+const SIMULATION_SAVE_ROOT := "user://validation_saves"
+
+## 只删本模块写的那一份模拟存档；不存在算成功。
+static func _remove_simulation_save(archive:String) -> bool:
+	if not FileAccess.file_exists(archive): return true
+	return DirAccess.remove_absolute(ProjectSettings.globalize_path(archive)) == OK
+
 ## 只能在独立预检进程使用；复用正式选人和权威规则，不接管真人会话。
 func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool, seconds:float, guard:Dictionary, seeds:Array = []) -> Dictionary:
 	var report:Dictionary = {"ok":false, "enabled":enabled, "budget_seconds":seconds, "cases":[], "effects":[], "warnings":[], "errors":[]}
@@ -57,18 +65,28 @@ func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool,
 		for id in selection.rules.get_assignments():
 			var assignment:Dictionary = selection.rules.get_assignments()[id]
 			entry.assignments[str(id)] = {"master":assignment.master._name, "servant":assignment.servant._name}
-		if not authority.start(selection, guard):
+		# 四模式强制录制（D90.19-45/53）：模拟局也录制，存档写进本次校验自己的临时目录，本局结束即删。
+		var archive:String = SIMULATION_SAVE_ROOT.path_join("sim_%d_%s.fatesave" % [report.cases.size(), Crypto.new().generate_random_bytes(8).hex_encode()])
+		if not authority.start(selection, guard, archive):
 			report.errors.append(authority.error)
+			_remove_simulation_save(archive)
 			break
+		var creation:Dictionary = authority.recorder.inspect_initial_creation()
+		if not creation.ok:
+			entry.status = "creation_failed"
+			report.errors.append(str(creation.error))
+			report["creation_diagnostic"] = creation.get("diagnostic", {})
 		authority.driver.step_interval = 0.0
-		while Time.get_ticks_msec() < deadline and not GameProgress.is_game_over and not EffectManager.runtime_guard_status().paused:
+		while creation.ok and Time.get_ticks_msec() < deadline and not GameProgress.is_game_over and not EffectManager.runtime_guard_status().paused:
 			authority.step(1.0 / 60.0)
 			entry.steps += 1
 			await tree.process_frame
 			progress.emit(seconds, maxf(0.0, float(deadline - Time.get_ticks_msec()) / 1000.0))
 		entry.rounds = GameProgress.current_round
 		entry.completed = GameProgress.is_game_over
-		if EffectManager.runtime_guard_status().paused:
+		if not creation.ok:
+			entry.completed = false
+		elif EffectManager.runtime_guard_status().paused:
 			entry.status = "guard_paused"
 			entry.diagnostic = authority.guard_diagnostic()
 			report.warnings.append("模拟规则达到协作预算，疑似异常；不能据此确定死循环：%s / %s / %s" % [entry.diagnostic.get("player_name", "未知玩家"), entry.diagnostic.get("card", "未知来源"), entry.diagnostic.get("effect", "未知效果")])
@@ -82,10 +100,11 @@ func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool,
 			if not name.is_empty() and not entry.effects.has(name): entry.effects.append(name)
 			if not name.is_empty() and not report.effects.has(name): report.effects.append(name)
 		report.cases.append(entry)
-		authority.close_archive()
+		if not authority.close_archive(): report.errors.append("模拟局存档关闭失败：" + authority.error)
 		GameStart.end_session()
+		if not _remove_simulation_save(archive): report.warnings.append("模拟局临时存档未能删除：" + ProjectSettings.globalize_path(archive))
 		await tree.process_frame
-		if entry.status == "guard_paused": break
+		if not creation.ok or entry.status == "guard_paused": break
 	stream.stop_tracking()
 	report.elapsed_seconds = float(Time.get_ticks_msec() - started_msec) / 1000.0
 	report.ok = report.errors.is_empty()

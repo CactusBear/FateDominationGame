@@ -15,10 +15,14 @@ func exec(attack:BaseAttack, player_id:int = -1, power:BaseNumber = null):
 	var id = EffectManager.resolve_player_id(player_id)
 	var player_data = GameDataManager.get_player_data(id)
 
-	attack._is_activating = true
+	attack.set_if_activating(true)
 
 	var playered_cards_arr = player_data["played_cards"] as Array
 	playered_cards_arr.append(attack)
+	SetLocation.ReplayChanges.track_container(playered_cards_arr)
+	#追加打出也是明置打出：规则要求向他人展示，永久标记曾暴露
+	if not attack._is_concealed:
+		attack.mark_revealed()
 
 	#是否计入合计威力交给CardCountsPower判定，必须在入场后再判定
 	if CardCountsPower.new().exec(attack, id):

@@ -5,6 +5,7 @@ var running: bool = false
 var complete: bool = false
 var error: String = ""
 var report: Dictionary = {}
+var reused_manifest_digest:String = ""
 var process_id: int = -1
 ## 仅本机配置；不从网络参数或房间设置读取。默认仍为合法 user 目录。
 var workspace_root: String = "user://room_validation"
@@ -185,11 +186,19 @@ func _read_report(interrupted:bool) -> void:
 		error = "校验进程未完整写出报告与引擎日志"
 		return
 	var logs := FileAccess.get_file_as_string(log_path)
+	var engine_error := ""
 	for line in logs.split("\n"):
 		if "SCRIPT ERROR" in line or "SHADER ERROR" in line or "ERROR:" in line:
-			error = "隔离加载失败：" + line.strip_edges()
-			return
+			engine_error = "隔离加载失败：" + line.strip_edges()
+			break
 	var decoded = JSON.parse_string(FileAccess.get_file_as_string(report_path))
+	if not engine_error.is_empty():
+		complete = false
+		error = engine_error
+		if decoded is Dictionary and decoded.get("ok") == false and decoded.get("errors") is Array:
+			for detail in decoded.errors:
+				if detail is String and not detail.is_empty(): error += "\n" + detail
+		return
 	if not decoded is Dictionary or not decoded.get("ok") is bool or not decoded.get("errors") is Array:
 		error = "校验报告格式无效"
 		return
@@ -211,6 +220,7 @@ func _read_report(interrupted:bool) -> void:
 		error = "\n".join(report.errors) if not report.errors.is_empty() else "数据校验失败"
 
 func cancel() -> void:
+	reused_manifest_digest = ""
 	if process_id >= 0 and OS.is_process_running(process_id):
 		if OS.kill(process_id) != OK:
 			error = "无法终止本次校验进程"

@@ -387,3 +387,194 @@ A9/D4共23个RA编号，7项有组件成果、16项欠完整链路或验收；�
 - **未运行Godot、未合主源、未出包**。静态范围通过不等于真实提交/析构/恢复行为通过，所有历史动态结果继续绑定各自冻结。
 
 ## 附录 A：presenter 私有访问分组（由 C02 产出，待填）
+
+## 8. 2026-10-23 主源复核现状（只追加；以下覆盖 §7 的进度判断，不改历史段）
+
+- 逐项复核产物：`E:/scratch/refactor-inventory-20261023/tasks/`（REPORT.md、tasks.json，126 个唯一编号，不是 85）、`blockers/`（§7.3 八条阻断与 §7.4 编号）、`candidates/`（continuous-next-wave 候选对当前主源分类）。复核只读、未跑 Godot。
+- 当前主源判定：DONE 106、PARTIAL 9（A02、A05、C02、D21、D22、E06、F07、G01 的一部分等，见 tasks.json）、UNVERIFIABLE 9（需 Godot 运行：A06、A07、C10d、F11–F16、G05）、NOT_STARTED 1（G02）。§4 复选框长期未回写，**以 tasks.json 为准**，不再以复选框计进度。
+- 计划自身过时处：全部行号已失效（例如 `match_authority.gd:565/595` 已迁到 `match_seat_query.gd:38/69`，`battle_board_v2.gd` 位移约 +700，`effect_checkpoint.gd` 位于 `scripts/match/`）；§2.3 的 29 函数清单过时（现 33 个函数含 `network_session`，其中清单内 16 个仍有分支、清单外新增 13 个）；A02 的 24 套基线原件已被后续 3 套运行覆盖；D20b 场景路径缺 `game_scene/`；E09–E13 已合并为单点；G02 与“不改 project.godot”冲突。派活以 tasks.json 记录的当前 file:line 为准。
+- 与回放计划的分工（暂行，待用户裁定，见 `docs/autonomous-pending-questions.md` Q4–Q12）：回滚统一由回放变化表倒写承担、提交点以回放 T9 journal 批次为准；A1-04/05 拟作废但代码不删；Draw 搬后通知候选并入回放线在当前主源重放；F 准备/发布窗口（B3）持有到 T9；原生库不换；31 项风险整改未开工；全量回归与出包挂为最终门。
+- 继续顺序（不碰回放线写权文件 effect_manager.gd、time_point_checker.gd、GetPlayerTimePoints.gd、game_progress.gd）：D22 → C02 → D21 → F07 → E06（E06 涉及 game_progress.gd，待回放线让出写权）→ A02/A05/G01/G05（需裁定或运行）。
+
+## 附录 A（填写版，C02 产出，2026-10-23；补上文「附录 A …待填」标题，只追加）
+
+- 生成：`python tools/list_presenter_private_access.py`（脚本 SHA 前缀 920f3146d2；`--self-test` exit 0；两次运行逐字一致）。
+- 口径订正：原文写的 75 个成员 / 177 次引用对应的是 presenter 拆分前的代码；按当前 presenter（617 行）实测是 57 个成员 / 79 次引用。旧 75 个里有 41 个已不再从 presenter 访问，另新增 23 个公共入口。
+- 分类是人工按语义判定的；presenter 源码一变就要重新审，不能只重跑脚本。
+
+# C02：presenter 对 board 私有成员访问
+
+- 实测：**57 个成员 / 79 次源码引用**；计划 §2.4 原口径（75 成员/177 引用）一致：否，差异见后文对比节。
+- 本报告可供主代理合并附录 A；工具只读，不修改计划或生产源码。
+
+## 统计口径
+
+- §2.4 四类：①纯渲染原语＝只按显式参数写给定节点的视觉；②渲染入口＝board 级“刷新某模块”，自己读 view/actions；③展示状态读写＝字段、句柄与内部缓存查询；④模态与生命周期＝开关面板、输入/提交接线、toast、暂停与终局。
+- 直接 board._成员；不递归计算 board.get_node、公开 API、节点别名、字符串动态调用及 board 内部间接访问。
+- 词法屏蔽注释/字符串后扫描直接引用；四类按真实函数体人工审查，非名字启发式。每成员唯一主类，跨界另标。
+
+### 口径限制
+
+- 纯渲染指展示职责，不代表函数式纯函数或无信号/节点/动画副作用。
+- field read 只表示读取句柄；chained_operation 的 hide/kill 等仍会改变被引用对象。
+- callable_reference 包含 connect/is_connected/disconnect/bind，不能视为实际执行次数。
+- 访问次数按源码引用出现次数，而非运行时次数；同一行多引用分别保留列号。
+- 不追踪对象别名、动态字符串 API、完整 GDScript AST 与跨文件继承；当前成员均可在 board 直接解析定义。
+- 分类是本次源码的人工审查结果；源码 hash 变化必须重新审查语义，不能只重跑工具就认可旧决策。
+- 四类没有独立命令入口类别；混合输入/命令成员暂归四类并显式说明，不决定后续组件设计。
+- 未执行 Godot 场景/窗口验收；本任务只验证静态分析工具与报告一致性。
+
+### 扫描问题
+
+- 无未知成员、缺失定义或过期分类项。
+
+### 源码指纹
+
+- `scripts/net/ui/v2_view_presenter.gd`：`1086192570674a61b42f49f0d5e57e4cec1485738b3ea39376800b7a527ab658`
+- `scripts/game_scene/battle_board_v2.gd`：`940838a189de54c7d395b73383b02670b340f8011a65b2e578f338f3cea03783`
+
+## 四类统计
+
+| 类别 | 成员数 | 引用数 |
+|---|---:|---:|
+| ①纯渲染原语 | 12 | 18 |
+| ②渲染入口 | 11 | 11 |
+| ③展示状态读写 | 19 | 26 |
+| ④模态与生命周期 | 15 | 24 |
+| 合计 | 57 | 79 |
+
+访问类型：`{"call": 60, "callable_reference": 2, "read": 9, "write": 8}`。
+
+## ①纯渲染原语
+
+| 成员 | 引用数 | board 定义 | presenter 引用行 | 实际职责与边界 |
+|---|---:|---|---|---|
+| `_bind_hand_availability` | 1 | `scripts/game_scene/battle_board_v2.gd:3284–3293` | `scripts/net/ui/v2_view_presenter.gd`：508:2 | 消费给定 effects/playable/locked，写卡位元数据、可用性边框与锁遮罩。 **跨界：**内部调用 _read_group_preview 读取 board 当前选择，非纯参数渲染。 |
+| `_bind_hand_face` | 1 | `scripts/game_scene/battle_board_v2.gd:3295–3304` | `scripts/net/ui/v2_view_presenter.gd`：505:2 | 消费牌面路径与未公开标记，写卡面元数据并触发翻面或直接贴图。 **跨界：**会写牌面缓存 meta 并启动翻面动画，不是无副作用填值。 |
+| `_clear` | 1 | `scripts/game_scene/battle_board_v2.gd:893–898` | `scripts/net/ui/v2_view_presenter.gd`：36:2 | 移除给定容器的非保留子节点，先摘下再 queue_free。 |
+| `_fill_buff_rows` | 1 | `scripts/game_scene/battle_board_v2.gd:3370–3395` | `scripts/net/ui/v2_view_presenter.gd`：225:39 | 按已公开且 active 的 buff 字典向给定行生成条目并返回条数。 **跨界：**按 visible/concealed/active 过滤条目，属展示过滤但不查规则。 |
+| `_layout_held_group` | 3 | `scripts/game_scene/battle_board_v2.gd:2564–2633` | `scripts/net/ui/v2_view_presenter.gd`：539:2, 540:2, 541:2 | 按已给条目与左右边界分组、扇形布局并写卡位元数据。 **跨界：**内含 network_session 与 MatchViewBuilder.card_face_visible 未公开判定。 |
+| `_phase_cn` | 1 | `scripts/game_scene/battle_board_v2.gd:783–784` | `scripts/net/ui/v2_view_presenter.gd`：270:19 | 按 PHASE_NAMES 显式表格式化阶段名称。 |
+| `_play_avatar_entrance` | 1 | `scripts/game_scene/battle_board_v2.gd:6180–6193` | `scripts/net/ui/v2_view_presenter.gd`：154:3 | 只对给定头像和徽章启动进场动画，Tween 绑定节点生命周期。 **跨界：**Tween 绑定节点生命周期，不随 presenter 销毁。 |
+| `_render_group_cost_preview` | 1 | `scripts/game_scene/battle_board_v2.gd:4076–4084` | `scripts/net/ui/v2_view_presenter.gd`：255:2 | 把给定 group 预览写入魔力面板并做布局。 **跨界：**复用 _group_preview_ready 就绪判断与 _layout_mana_cost_preview。 |
+| `_set_img` | 1 | `scripts/game_scene/battle_board_v2.gd:911–913` | `scripts/net/ui/v2_view_presenter.gd`：242:2 | 给指定 TextureRect 加载已提供路径的纹理。 |
+| `_set_text` | 3 | `scripts/game_scene/battle_board_v2.gd:907–908` | `scripts/net/ui/v2_view_presenter.gd`：244:2, 271:2, 272:2 | 给指定 Label 设置文本。 |
+| `_wheel_direction` | 2 | `scripts/game_scene/battle_board_v2.gd:1961–1968` | `scripts/net/ui/v2_view_presenter.gd`：98:25, 111:24 | static，从鼠标滚轮事件取方向，不读宿主状态。 **跨界：**输入解析而非渲染；因无宿主状态，与渲染叶子同归一类。 |
+| `_wheel_scroll` | 2 | `scripts/game_scene/battle_board_v2.gd:1973–1981` | `scripts/net/ui/v2_view_presenter.gd`：102:6, 116:6 | 滚动给定 ScrollContainer 并缓存横向位置。 **跨界：**写 ScrollContainer 的 meta 缓存，不纯是视觉写入。 |
+
+## ②渲染入口
+
+| 成员 | 引用数 | board 定义 | presenter 引用行 | 实际职责与边界 |
+|---|---:|---|---|---|
+| `_bind_action_banner` | 1 | `scripts/game_scene/battle_board_v2.gd:2422–2438` | `scripts/net/ui/v2_view_presenter.gd`：220:2 | 定位行动横幅，按已处理行动者与阶段动画忙状态决定是否显示。 **跨界：**只驱动单个横幅，但自带去重与阶段互斥状态，故归入口而非原语。 |
+| `_bind_board` | 1 | `scripts/game_scene/battle_board_v2.gd:3474–3496` | `scripts/net/ui/v2_view_presenter.gd`：227:3 | 读 view 按分数重建积分榜行：序号、头像、名次、分数。 |
+| `_bind_residue_piles` | 1 | `scripts/game_scene/battle_board_v2.gd:6060–6062` | `scripts/net/ui/v2_view_presenter.gd`：222:2 | 读 view 后转交 _bind_residue_entries 刷新残留牌堆。 |
+| `_bind_rivals` | 1 | `scripts/game_scene/battle_board_v2.gd:1187–1192` | `scripts/net/ui/v2_view_presenter.gd`：221:2 | 读 view 刷新对手顺位入口，并写 _local_player_id。 **跨界：**写入的 _local_player_id 有 setter 副作用（重建命令），不能当纯刷新。 |
+| `_bind_self` | 1 | `scripts/game_scene/battle_board_v2.gd:2443–2483` | `scripts/net/ui/v2_view_presenter.gd`：240:2 | 读 view 刷新己方区：从者卡、名次、魔力、威力、姓名。 **跨界：**本地分支查 GetPlayerTotalPower.breakdown，网络分支只读 presenter 预览。 |
+| `_bind_shared_phase_view` | 1 | `scripts/game_scene/battle_board_v2.gd:1111–1132` | `scripts/net/ui/v2_view_presenter.gd`：210:2 | 读 view 刷新阶段时间轴，并按 round/phase 键只播一次横幅。 **跨界：**兼有横幅生命周期与残留清理，跨②④两类。 |
+| `_bind_situation_and_piles` | 1 | `scripts/game_scene/battle_board_v2.gd:1730–1776` | `scripts/net/ui/v2_view_presenter.gd`：230:2 | 读 view 刷新战况卡、牌堆、弃牌与路线条。 |
+| `_bind_strips` | 1 | `scripts/game_scene/battle_board_v2.gd:2189–2249` | `scripts/net/ui/v2_view_presenter.gd`：232:2 | 读 view/actions/pending 重建战区条、席位、事件、流动框与滚动布局。 **跨界：**同时做 gui_input 接线与滚动几何，输入与渲染未分离。 |
+| `_update_drawer_visuals` | 1 | `scripts/game_scene/battle_board_v2.gd:5310–5393` | `scripts/net/ui/v2_view_presenter.gd`：142:2 | 按对手 id 读 view 刷新抽屉各区块并排重算。 **跨界：**写 _selected_opponent，并在本地路径 _source.invalidate。 |
+| `_update_end_command_button` | 1 | `scripts/game_scene/battle_board_v2.gd:6029–6031` | `scripts/net/ui/v2_view_presenter.gd`：187:2 | 按 _end_command_available 禁用或启用结束按钮。 **跨界：**依赖 _end_command_available 的规则可用性，不是纯视觉开关。 |
+| `_update_held_cards` | 1 | `scripts/game_scene/battle_board_v2.gd:2700–2779` | `scripts/net/ui/v2_view_presenter.gd`：542:2 | 按鼠标与手牌槽刷新位置、悬浮、可用性签名和出牌按钮。 **跨界：**读 actions 与组预览判定合法性，入口仍带规则耦合。 |
+
+## ③展示状态读写
+
+| 成员 | 引用数 | board 定义 | presenter 引用行 | 实际职责与边界 |
+|---|---:|---|---|---|
+| `_card_display_concealed` | 2 | `scripts/game_scene/battle_board_v2.gd:5007–5012` | `scripts/net/ui/v2_view_presenter.gd`：499:27, 504:40 | 查卡面是否显示背面，按 _local_player_id 变化清已揭示缓存。 **跨界：**查询兼隐私判定与本地覆盖缓存，不是纯布尔字段。 |
+| `_confirm_alert_mode` | 1 | `scripts/game_scene/battle_board_v2.gd:3516–3516` | `scripts/net/ui/v2_view_presenter.gd`：602:2 | 确认面板告警模式标志，presenter 直接写 false。 |
+| `_drawer_rows` | 1 | `scripts/game_scene/battle_board_v2.gd:5403–5411` | `scripts/net/ui/v2_view_presenter.gd`：113:15 | 按 DRAWER_ROWS 收集抽屉行节点引用。 |
+| `_fly_armed` | 1 | `scripts/game_scene/battle_board_v2.gd:228–228` | `scripts/net/ui/v2_view_presenter.gd`：233:2 | 首次刷新是否已登记，presenter 刷新后置 true。 |
+| `_game_over_shown` | 2 | `scripts/game_scene/battle_board_v2.gd:223–223` | `scripts/net/ui/v2_view_presenter.gd`：79:25, 173:3 | 终局提示是否已展示，presenter 读写该标志。 **跨界：**与④ _check_game_over 共享同一生命周期标志。 |
+| `_held_card_playable` | 1 | `scripts/game_scene/battle_board_v2.gd:2954–2968` | `scripts/net/ui/v2_view_presenter.gd`：507:23 | 按 group preview 的 can_submit/candidates 判定单卡可出。 **跨界：**内含 can_submit/modes 预览判定，非展示字段直读。 |
+| `_hover_desc` | 1 | `scripts/game_scene/battle_board_v2.gd:307–307` | `scripts/net/ui/v2_view_presenter.gd`：83:37 | 悬浮说明节点句柄。 |
+| `_hover_zoom` | 1 | `scripts/game_scene/battle_board_v2.gd:306–306` | `scripts/net/ui/v2_view_presenter.gd`：83:18 | 悬浮放大节点句柄。 |
+| `_local_player_id` | 2 | `scripts/game_scene/battle_board_v2.gd:165–174` | `scripts/net/ui/v2_view_presenter.gd`：219:2, 231:2 | 写观察者座位；setter 会 set_single_local 并重建命令。 **跨界：**赋值有 setter 副作用（set_single_local、_source.set_seat、重建命令）。 |
+| `_main_area_index` | 1 | `scripts/game_scene/battle_board_v2.gd:175–175` | `scripts/net/ui/v2_view_presenter.gd`：145:97 | 当前主战区索引，presenter 读它定位卷轴。 |
+| `_opponent_drawer` | 2 | `scripts/game_scene/battle_board_v2.gd:310–310` | `scripts/net/ui/v2_view_presenter.gd`：109:24, 228:5 | 对手抽屉节点句柄，读引用并查可见性。 |
+| `_pending_confirm_desc` | 1 | `scripts/game_scene/battle_board_v2.gd:3515–3515` | `scripts/net/ui/v2_view_presenter.gd`：601:2 | 待确认动作描述，presenter 清空。 |
+| `_pending_tactical_action` | 4 | `scripts/game_scene/battle_board_v2.gd:3514–3514` | `scripts/net/ui/v2_view_presenter.gd`：563:3, 570:3, 597:27, 600:2 | 待确认战术动作字典，presenter 写 deploy/move 与 view_seq 并读后清空。 **跨界：**字典内容属④确认/命令生命周期，这里只记存储归属。 |
+| `_play_group_nodes` | 1 | `scripts/game_scene/battle_board_v2.gd:6602–6621` | `scripts/net/ui/v2_view_presenter.gd`：148:15 | 一帧只收集一次出牌组节点并更新缓存。 **跨界：**查询会更新帧缓存，并非无副作用 getter。 |
+| `_read_group_preview` | 1 | `scripts/game_scene/battle_board_v2.gd:2651–2652` | `scripts/net/ui/v2_view_presenter.gd`：255:35 | 用 board 当前选中牌读 source 的组预览。 |
+| `_scroll_is_animating` | 1 | `scripts/game_scene/battle_board_v2.gd:2034–2035` | `scripts/net/ui/v2_view_presenter.gd`：145:24 | 查询卷轴 Tween 是否在运行。 |
+| `_strip_by_index` | 1 | `scripts/game_scene/battle_board_v2.gd:6380–6383` | `scripts/net/ui/v2_view_presenter.gd`：145:75 | 从 _strips 按索引取战区条。 |
+| `_strip_open` | 1 | `scripts/game_scene/battle_board_v2.gd:6390–6421` | `scripts/net/ui/v2_view_presenter.gd`：145:57 | 查询战区条展开程度，内部按帧缓存 meta。 **跨界：**查询会写 open_frame/open_val 等 meta 缓存。 |
+| `_tactical_confirm` | 1 | `scripts/game_scene/battle_board_v2.gd:303–303` | `scripts/net/ui/v2_view_presenter.gd`：603:2 | 确认面板节点句柄，presenter 读句柄后关闭。 **跨界：**字段归③；presenter 随后的 hide 属④模态关闭。 |
+
+## ④模态与生命周期
+
+| 成员 | 引用数 | board 定义 | presenter 引用行 | 实际职责与边界 |
+|---|---:|---|---|---|
+| `_check_game_over` | 2 | `scripts/game_scene/battle_board_v2.gd:3771–3786` | `scripts/net/ui/v2_view_presenter.gd`：78:2, 194:3 | 终局时展示积分榜并 toast 胜者。 **跨界：**除 toast 外还改 _game_over_shown 与 _board 可见性。 |
+| `_clear_shared_phase_residue_visuals` | 1 | `scripts/game_scene/battle_board_v2.gd:1135–1153` | `scripts/net/ui/v2_view_presenter.gd`：161:2 | 清阶段键与动画忙标志、隐藏己方区、关抽屉、杀横幅 Tween。 **跨界：**兼清展示状态（阶段键/忙碌标志）与关闭抽屉。 |
+| `_close_card_browser` | 1 | `scripts/game_scene/battle_board_v2.gd:1864–1866` | `scripts/net/ui/v2_view_presenter.gd`：176:3 | 隐藏卡牌浏览器并收起悬浮卡图。 |
+| `_close_card_modification_history` | 1 | `scripts/game_scene/battle_board_v2.gd:3209–3217` | `scripts/net/ui/v2_view_presenter.gd`：175:3 | 隐藏修改记录面板并清来源与哨兵元数据。 |
+| `_confirm_held_cards` | 1 | `scripts/game_scene/battle_board_v2.gd:3438–3442` | `scripts/net/ui/v2_view_presenter.gd`：40:51 | 出牌按钮入口：读组预览后提交 play_group 命令。 **跨界：**输入提交入口，命令执行不在本函数。 |
+| `_hide_event_zoom` | 1 | `scripts/game_scene/battle_board_v2.gd:4971–4979` | `scripts/net/ui/v2_view_presenter.gd`：95:5 | 收起悬浮放大、清缓存并按参数关说明窗。 |
+| `_is_paused` | 2 | `scripts/game_scene/battle_board_v2.gd:3824–3825` | `scripts/net/ui/v2_view_presenter.gd`：107:5, 465:181 | 暂停菜单是否可见，作为输入阻塞条件。 |
+| `_is_progress_blocked` | 1 | `scripts/game_scene/battle_board_v2.gd:3796–3797` | `scripts/net/ui/v2_view_presenter.gd`：556:5 | 汇总调试台、动画、播报和暂停的阻塞条件。 |
+| `_on_close_opponent_drawer_pressed` | 3 | `scripts/game_scene/battle_board_v2.gd:5303–5307` | `scripts/net/ui/v2_view_presenter.gd`：125:4, 178:3, 198:3 | 清选中对手状态并隐藏抽屉。 |
+| `_on_held_effect_pressed` | 1 | `scripts/game_scene/battle_board_v2.gd:2869–2885` | `scripts/net/ui/v2_view_presenter.gd`：495:4 | 能力输入入口：单项提交或弹出多项 PopupMenu。 |
+| `_raise_modal` | 1 | `scripts/game_scene/battle_board_v2.gd:4148–4156` | `scripts/net/ui/v2_view_presenter.gd`：72:2 | 把面板移到父节点末位以提升模态输入优先级。 |
+| `_request_held_effect` | 1 | `scripts/game_scene/battle_board_v2.gd:2896–2905` | `scripts/net/ui/v2_view_presenter.gd`：478:2 | 校验输入、待处理与已激活后提交 activate 命令。 **跨界：**命令提交入口，规则执行在 command/source 侧。 |
+| `_say` | 5 | `scripts/game_scene/battle_board_v2.gd:1088–1096` | `scripts/net/ui/v2_view_presenter.gd`：421:2, 580:3, 593:3, 604:2, 614:2 | 写 toast 文本并用 Tween 定时隐藏。 **跨界：**toast 非严格模态，不阻塞输入。 |
+| `_show_tactical_confirm` | 2 | `scripts/game_scene/battle_board_v2.gd:3907–3924` | `scripts/net/ui/v2_view_presenter.gd`：564:3, 571:3 | 设置确认描述与按钮可见性并打开确认面板。 |
+| `_toggle_scoreboard` | 1 | `scripts/game_scene/battle_board_v2.gd:3469–3471` | `scripts/net/ui/v2_view_presenter.gd`：57:52 | 计分板按钮入口：切 _board 可见性并刷新积分榜。 **跨界：**只切 _board 可见性，不阻塞输入。 |
+
+## 与计划“75 个成员”的对比
+
+- 计划 §2.4 记录 **75 成员 / 177 引用**，绑定 presenter 拆分前的字节（`docs/refactoring-plan.md §2.4`）。
+- 当前字节实测 **57 成员 / 79 引用**；差额来自 presenter 已拆分，不是口径放宽。
+- 旧审查集的 75 个成员里，41 个当前不再从 presenter 访问，其中 41 个仍定义在 board（改为只由 board 内部入口调用）；同时有 23 个成员是拆分后新出现在 presenter 访问集中的共同入口（如 `_bind_strips`、`_bind_self`、`_show_tactical_confirm`）。
+- 因此 75/177 只能作历史基线引用；当前分组以本节表格与同次 JSON 为准。
+
+| 已退出 presenter 的成员 | 当前 board 内定义 |
+|---|---|
+| `_area_image` | 是 |
+| `_back` | 是 |
+| `_bind_area_event_cards` | 是 |
+| `_bind_avatar` | 是 |
+| `_bind_badge` | 是 |
+| `_bind_card` | 是 |
+| `_bind_drawer_row_remeasure` | 是 |
+| `_bind_effect_button` | 是 |
+| `_bind_flow_border` | 是 |
+| `_bind_phase_timeline` | 是 |
+| `_bind_pile` | 是 |
+| `_bind_played_cards_row` | 是 |
+| `_bind_power_hover` | 是 |
+| `_bind_residue_entries` | 是 |
+| `_bind_rival_order` | 是 |
+| `_disable_card_zoom` | 是 |
+| `_drawer_card_size` | 是 |
+| `_drawer_row_cards` | 是 |
+| `_drawer_row_share` | 是 |
+| `_fill_card_row_from_list` | 是 |
+| `_layout_mana_cost_preview` | 是 |
+| `_layout_scroll` | 是 |
+| `_main` | 是 |
+| `_on_drawer_out_of_game_pressed` | 是 |
+| `_on_hscroll_wheel` | 是 |
+| `_on_local_special_spell_input` | 是 |
+| `_on_play_group_toggle` | 是 |
+| `_on_strip_gui_input` | 是 |
+| `_phase_banner` | 是 |
+| `_phase_tween` | 是 |
+| `_play_phase_banner` | 是 |
+| `_queue_drawer_remeasure` | 是 |
+| `_rivals` | 是 |
+| `_scroll_target` | 是 |
+| `_seats` | 是 |
+| `_selected_opponent_id` | 是 |
+| `_set_variation` | 是 |
+| `_show_card_browser` | 是 |
+| `_spawn` | 是 |
+| `_strips` | 是 |
+| `_sync_items` | 是 |
+
+## 验证
+
+- `python tools/list_presenter_private_access.py --self-test`：词法/坐标、访问类型、setter/static 定义、四类唯一性与分类样例。
+- `python tools/list_presenter_private_access.py`：按当前字节重算并打印本 Markdown（只读）。
+- `python tools/list_presenter_private_access.py --json`：同一内容的 JSON（含逐处行列与定义源码）。

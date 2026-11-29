@@ -7,8 +7,11 @@ var rooms_per_ip:int = 16
 var max_packet_bytes: int = 256 * 1024
 var max_messages_per_second: int = 32
 var handshake_seconds: float = 30.0
-var room_code_ttl_sec:float = 0.0
-var room_code_length:int = 32
+var room_code_ttl_sec:float = 600.0
+var room_code_length:int = 8
+var _sweep_at:int = 0
+var _wrong_codes:Dictionary = {}
+var _discovery = preload("res://scripts/net/p2p/room_service_discovery.gd").new()
 var port: int = 0
 var error: String = ""
 var _listener := TCPServer.new()
@@ -46,7 +49,7 @@ func configure(options:Dictionary) -> bool:
 			error = "未知信令配置：" + str(key)
 			return false
 		var value = options[key]
-		if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(value)) or value < 0 or (value == 0 and key != "room_code_ttl_sec"):
+		if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(value)) or value <= 0:
 			error = "信令限制必须是有限正数：" + str(key)
 			return false
 		if key not in ["ice_timeout_sec","room_code_ttl_sec"] and (floor(float(value)) != value or value > 2147483647):
@@ -75,14 +78,22 @@ func listen(requested_port: int, address: String = "127.0.0.1") -> Error:
 	var result := _listener.listen(requested_port, address)
 	if result == OK:
 		port = _listener.get_local_port()
+		_discovery.advertise(address,port)
 	else:
 		error = "无法监听 %s:%d：%s。请检查地址是否属于本机，以及端口是否已被占用或系统保留。" % [address, requested_port, error_string(result)]
 	return result
 
 func poll() -> void:
+	_discovery.poll_server()
+	var now := Time.get_ticks_msec()
+	if now>=_sweep_at:
+		_sweep_at=now+60000
+		for addr in _wrong_codes.keys():
+			if _wrong_codes[addr].until<=now: _wrong_codes.erase(addr)
 	for code in _rooms.keys():
-		if _rooms[code].expires > 0 and Time.get_ticks_msec() >= _rooms[code].expires:
-			_remove(int(_rooms[code].host))
+		if _rooms[code].expires > 0 and now >= _rooms[code].expires:
+			_rooms[code].expires = -1
+			_send(int(_rooms[code].host),{"kind":"code_expired"})
 	while _listener.is_connection_available():
 		var stream := _listener.take_connection()
 		if _clients.size() >= max_clients:
@@ -139,6 +150,8 @@ func _handle(id: int, message: Dictionary) -> void:
 	var keys := message.keys()
 	keys.sort()
 	match message.get("kind"):
+		"service_info":
+			if keys == ["kind"]: _send(id,{"kind":"fatedom_service","version":1})
 		"create":
 			if keys != ["kind"] or not client.room.is_empty() or _rooms.size() >= max_rooms:
 				_reject(id, "不能创建信令房间")
@@ -161,9 +174,31 @@ func _handle(id: int, message: Dictionary) -> void:
 			client.host = true
 			client.expires = 0
 
+		"renew_code":
+			if keys != ["kind"] or not client.host or not _rooms.has(client.room) or _rooms[client.room].host != id or not accepting_rooms:
+				_reject(id,"只有房主可以更换房间码")
+				return
+			var previous:String = client.room
+			var next := _new_room_code()
+			if next.is_empty() or _send(id,{"kind":"code_renewed","room":next}) != OK: return
+			var room:Dictionary = _rooms[previous]
+			_rooms.erase(previous)
+			room.expires = Time.get_ticks_msec()+int(room_code_ttl_sec*1000)
+			_rooms[next] = room
+			for member in _clients.values():
+				if member.room == previous: member.room = next
 		"join":
-			if keys != ["kind", "room"] or not message.room is String or not client.room.is_empty() or not _rooms.has(message.room):
-				_reject(id, "信令房间不存在或连接已加入房间")
+			var now := Time.get_ticks_msec()
+			var attempt:Dictionary = _wrong_codes.get(client.address,{})
+			if attempt.get("until",0)>now and attempt.get("count",0)>=12:
+				_reject(id,"尝试次数过多，请稍后再试")
+				return
+			if message.get("room") is String and (not _rooms.has(message.room) or _rooms[message.room].expires <= now):
+				if attempt.get("until",0)<=now: attempt={"until":now+60000,"count":0}
+				attempt.count+=1
+				_wrong_codes[client.address]=attempt
+			if keys != ["kind", "room"] or not message.room is String or not client.room.is_empty() or not _rooms.has(message.room) or _rooms[message.room].expires<=now:
+				_reject(id, "房间码无效或已过期，请向房主要新邀请")
 				return
 			if _send(_rooms[message.room].host, {"kind": "join_request", "client": id}) != OK:
 				_remove(id)
@@ -254,6 +289,8 @@ func _remove(id: int) -> void:
 	_clients.erase(id)
 
 func close() -> void:
+	_discovery.udp.close()
+	_discovery.broadcast.close()
 	for client in _clients.values():
 		client.peer.close()
 	_clients.clear()

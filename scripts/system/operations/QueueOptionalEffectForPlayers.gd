@@ -1,5 +1,6 @@
 class_name QueueOptionalEffectForPlayers
 extends RefCounted
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 
 #给一组玩家分别排入一次可选择发动/放弃的即时效果。
 #只负责「逐人建立选择并排队」，不认识令咒、战果、卡名或具体规则；
@@ -44,37 +45,41 @@ func _resume_queue(state:Dictionary) -> Array:
 			state.index = int(state.index) + 1
 			continue
 		var declaration:Dictionary = {
-			"effect_name":effect_name, "time_points":[], "priority":0,
+			"effect_name":effect_name, "shown_effect_name":shown_name, "time_points":[], "priority":0,
 			"is_pure_passive":false, "is_residue":false, "effect_numbers":[], "funcs":[]
 		}
 		var produced:Array = LoadHelper.load_effects([declaration], null, context)
 		if produced.size() != 1:
 			return queued
 		choice = produced[0]
-		choice._shown_name = shown_name
-		choice._need_activate = false
-		choice._remove_after_trigger = true
-		choice._trigger_player_id = id
-		choice._trigger_time_points = []
+
+		choice.set_need_activate(false)
+		choice.set_remove_after_trigger(true)
+		choice.set_trigger_player_id(id)
+		choice.set_trigger_time_points([])
 		#延续来源效果的数字上下文，让 descriptors 可继续用 number_index；
 		#只复制引用上下文，不改来源效果或玩家数据
 		if source != null:
-			choice._using_numbers = source._using_numbers
-			choice.numbers = source.numbers
-		choice._funcs = []
+			choice.set_using_numbers(source._using_numbers)
+			choice.set_numbers(source.numbers)
+		#_funcs 已由 _init 建成空数组（上面的声明不带 funcs）；不在这里换数组身份，记录按容器号追踪原地追加
 		#选项分支：funcs 留空，动作写在每个选项自己的 funcs 里
 		if !options.is_empty():
+			var old_options:Array = choice._options
 			choice._options = LoadHelper.load_effect_options(options, choice, context)
 			if choice._options.size() != options.size():
+				_report_rejection(choice, source, [{"effect_name":effect_name, "options":options}], context)
 				_discard_unpublished(choice)
 				return queued
+			ReplayChanges.track(choice, "BaseEffect._options", old_options, choice._options, "array")
 		for func_data in funcs:
 			if func_data is Dictionary:
 				var parsed:Array = LoadHelper.load_funcs([func_data], choice, context)
 				if parsed.size() != 1:
+					_report_rejection(choice, source, [{"effect_name":effect_name, "funcs":[func_data]}], context)
 					_discard_unpublished(choice)
 					return queued
-				choice._funcs.append(parsed[0])
+				choice.add_func(parsed[0])
 			elif func_data is BaseFunc:
 				# 已有 runtime 函数只能继承自己的原来源；不把外来实例当模板授权。
 				if not func_data.runtime_source_status(choice, context).get("ok", false):
@@ -85,7 +90,7 @@ func _resume_queue(state:Dictionary) -> Array:
 				if not copied.get("ok", false) or cloned == null or not cloned.runtime_source_status(choice, context).get("ok", false):
 					_discard_unpublished(choice)
 					return queued
-				choice._funcs.append(cloned)
+				choice.add_func(cloned)
 		state.pending = choice
 		if not _queue_registered_choice(state, choice, id): return queued
 	state.completed = true
@@ -109,5 +114,11 @@ func _queue_registered_choice(state:Dictionary, choice:BaseEffect, id:int) -> bo
 # 与 AskPlayerOption 相同的未发布对象生命周期合同；不注销未登记对象、不做规则 undo。
 func _discard_unpublished(choice:BaseEffect) -> void:
 	if not bool(EffectManager.runtime_guard_status().get("paused", false)):
-		GameData.effects.erase(choice)
-		GameData.objects.erase(choice)
+		choice.discard_unpublished()
+
+
+#排队被拒时给触发玩家一条文案；共享层只产文本，这里只决定推给谁。
+func _report_rejection(choice:BaseEffect, source:BaseEffect, declared:Array, context:SessionContext) -> void:
+	var card_name:String = str(source.from._name) if source != null and source.from != null and "_name" in source.from else ""
+	var detail:Dictionary = EffectDescriptorCheck.describe_effects_problem(declared, context, choice)
+	EffectManager.push_message(EffectDescriptorCheck.problem_text(EffectDescriptorCheck.card_problem(card_name, detail)), EffectManager.resolve_player_id(-1))

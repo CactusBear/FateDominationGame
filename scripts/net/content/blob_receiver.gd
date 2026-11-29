@@ -24,6 +24,18 @@ func receive_client(sender: int, message: Dictionary) -> Dictionary:
 		return {"handled": true}
 	return {"handled": false}
 
+## 主机收客户端分块：来源/成员门由 Session 执行；字段门槛与旧 Session 语义一致，内容验证仍唯一复用 accept。
+func receive_provider(sender: int, message: Dictionary) -> Dictionary:
+	if message.get("kind") == "provider_blob_error" and message.get("key") is String:
+		cancel_blob(sender, message.key)
+		return {"handled": true, "error": "提供者的文件不可用"}
+	if message.get("kind") == "blob_chunk":
+		if message.get("key") is String and message.get("offset") is int and message.get("bytes") is PackedByteArray:
+			if not accept(sender, message.key, message.offset, message.bytes):
+				return {"handled": true, "error": error}
+		return {"handled": true}
+	return {"handled": false}
+
 func expect_blob(sender: int, key: String, size: int) -> bool:
 	error = ""
 	if sender <= 0 or not cache.valid_key(key) or size <= 0 or size > cache.max_file_bytes:

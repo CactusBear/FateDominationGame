@@ -13,6 +13,7 @@ func exec(skill, player_id:int = -1):
 	if zone.has(skill_obj):
 		return
 	zone.append(skill_obj)
+	SetLocation.ReplayChanges.track_container(zone)
 
 	#技能进入技能区后，它自己的效果才开始参与时点检查
 	EffectManager.register_effects(skill_obj._effects, id)

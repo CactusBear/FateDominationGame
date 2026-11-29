@@ -2380,7 +2380,7 @@
     },
     "create_func": {
       "say": "新建操作",
-      "help": "根据传入的可调用对象与参数列表新建函数对象；不立即执行它。",
+      "help": "按操作的内部名和参数新建一个操作，先不执行。只能用已有的操作。",
       "advanced": true,
       "result": "BaseFunc"
     },
@@ -2447,6 +2447,15 @@
       "say": "什么都不做",
       "help": "不进行任何操作，用于需要占位但不触发规则动作的效果。"
     },
+    "set_number": {
+      "say": "把数字 {target} 设为 {value}",
+      "help": "修改原数字，保留修改限制及变化记录；不可修改时不写入。",
+      "result": "BaseNumber",
+      "accepts": {
+        "target": "BaseNumber",
+        "value": "number"
+      }
+    },
     "edit_num_and_return": {
       "say": "把数字 {num} 加 {add} 再乘 {times}",
       "help": "直接改那个数字本身。",
@@ -2470,6 +2479,11 @@
       "say": "{range_start} 到 {range_end} 的随机小数",
       "help": "返回两个小数边界之间的随机值，不保证结果取到端点。",
       "result": "float"
+    },
+    "format_player_results": {
+      "say": "把玩家结果 {results} 按选项名称 {names} 整理为文字，标题 {title}",
+      "help": "只生成文字，不发送；空结果返回空文字，名称按结果下标读取。",
+      "result": "String"
     },
     "show_message": {
       "say": "提示 {message} 给 {player_id}",
@@ -2603,6 +2617,21 @@
     "end_game": {
       "say": "立刻结束游戏，胜者是 {winner_ids}",
       "help": "马上结束这一局。胜者空着表示无人获胜。",
+      "result": "bool"
+    },
+    "edit_total_rounds": {
+      "say": "把总回合数设为 {set_num} 再加 {vary_num}",
+      "help": "「设为」空着就只做加减；减少填负数。只改总回合数这个数字，不推进回合、不立刻结束游戏；没有上限也不自动夹值，到了总回合数游戏就按原规则结束。",
+      "result": "bool"
+    },
+    "end_current_phase": {
+      "say": "结束当前阶段",
+      "help": "这张牌的效果会整个撤销（包括这一步之后的步骤造成的变化，已经弹给玩家的提示不收回），然后当前阶段结束。同一张牌里写两次只算一次；只在运行时保护开着时有效，没开就不生效；如果阶段已被别处结束，这一次作废。",
+      "result": "bool"
+    },
+    "skip_phase": {
+      "say": "第 {round_num} 回合跳过 {phase_name} 阶段",
+      "help": "回合号空着就是本回合。被跳过的阶段整个不发生：不开始、不结束，它的开始/结束效果也不触发。只能跳还没到来的阶段，当前阶段和已过去的会被拒绝；同一条写两次只算一次。跳过战斗阶段时，这一回合没有战果。",
       "result": "bool"
     },
     "add_player": {

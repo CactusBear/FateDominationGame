@@ -1,6 +1,8 @@
 extends RefCounted
 class_name BaseObject
 
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+
 #公共复制规则归字段所属类型维护，派生类复用。
 func copy_clone_fields(cloned, context) -> void:
 	cloned.from = from
@@ -41,12 +43,14 @@ func get_zoom_kind(img_field:String = "") -> String:
 
 
 func set_from(value):
+	var before = get_from()
 	if value is Object:
 		_from_ref = weakref(value)
 		_from_value = null
 	else:
 		_from_ref = null
 		_from_value = value
+	ReplayChanges.track(self, "BaseObject.from", before, value)
 
 
 func get_from():
@@ -55,7 +59,12 @@ func get_from():
 	return _from_value
 
 
-var _name:String
+# 对局中会被改名（edit_card_name / edit_effect_name）：写入口自带上报（D90.19-102），写法与 A/B 批属性一致。
+var _name:String:
+	set(value):
+		var before = _name
+		_name = value
+		ReplayChanges.track(self, "BaseObject._name", before, value)
 #用于界面显示的名称，为空时回退到_name
 var _shown_name:String
 var tags:Array
@@ -78,16 +87,51 @@ var effect_numbers:Dictionary#{String : Array}
 
 #RefCounted在没人引用时自动释放，所以del()只需把对象从各登记表里摘掉
 func del():
-	GameData.objects.erase(self)
+	_detach_from_tables(true, true)
+
+# 摘「未发布对象」：构造出来又被拒绝/回滚的对象。只摘两张总表，不碰登记（效果池、玩家自带效果）。
+# 对象若还没有出生条目（记录器不认识它），录像里本来就没有它，只摘表、不记删除（D83）。
+func discard_unpublished():
+	_detach_from_tables(false, false)
+
+# 先摘后删（2026-11-01 订正 D83）：先注销登记、摘两张总表并各自上报，最后才写删除条目。
+# 删除条目让编号退出已知集合；之后再上报的容器若还引用它，记录器判「引用未知对象」并停录。
+# 原位置 = 摘表前在 对象总表/效果总表/效果登记表 的下标（只作记载，读档靠前面的补丁还原成员）。
+# always_record=true：不论记录器认不认识都记（del 的既有行为）；false：只记录器已认识的对象才记。
+# unregister=true：同时注销效果登记（del）；false：不碰登记（discard_unpublished）。
+func _detach_from_tables(always_record:bool, unregister:bool) -> void:
+	var recorder = ReplayChanges.active()
+	var record:bool = recorder != null and (always_record or recorder.object_id_known(self))
+	var positions:Array = [GameData.objects.find(self), -1, -1]
 	if self is BaseEffect:
+		positions[1] = GameData.effects.find(self)
+		positions[2] = EffectManager.effect_pool.find(self)
+		if unregister:
+			EffectManager.unregister_effect(self)
+	if positions[0] >= 0:
+		GameData.objects.erase(self)
+		ReplayChanges.track_container(GameData.objects)
+	if positions[1] >= 0:
 		GameData.effects.erase(self)
-		EffectManager.unregister_effect(self)
+		ReplayChanges.track_container(GameData.effects)
+	if record:
+		# 执行现场（待决队列等）只在边界统一核对（D90.19-73）；注销已从里面摘掉了本对象，
+		# 趁编号还有效先核对一次，否则步末核对时旧值引用已删编号。
+		EffectManager.report_execution_scene()
+		ReplayChanges.record_deleted(self, positions)
 
 func add_object():
+	# 加入总表即出生（D52.4）；字段值在步末统一拍，构造后的赋值也能收到。
 	GameData.objects.append(self)
+	if ReplayChanges.active() != null:
+		ReplayChanges.register_object(self)
+		# 出生先于总表变化：出生条目里这个对象已有编号，内容变化才引用得到（D83）
+		ReplayChanges.track_container(GameData.objects)
 
 func set_numbers(nums:Array):
+	var before:Array = numbers
 	numbers = nums
+	ReplayChanges.track(self, "BaseObject.numbers", before, nums)
 
 #按名字比对时统一走这里：本名或任一别名相同都算同名
 func has_name(object_name:String) -> bool:

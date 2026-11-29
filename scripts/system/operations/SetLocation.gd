@@ -51,11 +51,14 @@ func exec(setted_location:BaseLocation, player_id:int = -1, is_move:bool = true,
 			or not current_map_location(setted_location) \
 			or (old_location != null and not current_map_location(old_location)):
 		return false
+	var seats_before:Array = track_seats_before(old_location, setted_location)
 	if old_location != null:
 		old_location._players.erase(player_id)
 	player_data["location"] = setted_location
+	ReplayChanges.track_container(player_data)
 	if !setted_location._players.has(player_id):
 		setted_location._players.append(player_id)
+	track_seats_after(seats_before)
 
 	#日志：谁去了哪个战区、从哪来、是不是常规移动。
 	#SetLocation 是通用落地点（常规移动/部署/效果搬运都走这里），它只知道 is_move，
@@ -82,6 +85,42 @@ func exec(setted_location:BaseLocation, player_id:int = -1, is_move:bool = true,
 		TimePointChecker.dynamic_time_point([TimePoints.ENTER_LOCATION], player_id, setted_location, context)
 		if not location_origin_is_current(origin, setted_location):
 			return false
+	return true
+
+
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+
+#录像用：席位名单写入前取一次快照，写入后按地点逐个记账。未录像时返回空数组、不做任何事。
+#RemoveFromBoard 同样改席位，共用这一对函数。
+static func track_seats_before(a:BaseLocation, b:BaseLocation) -> Array:
+	if ReplayChanges.active() == null: return []
+	var result:Array = [player_locations()]
+	for loc in [a, b]:
+		if loc != null and not result.slice(1).has(loc):
+			result.append(loc)
+	return result
+
+static func track_seats_after(before:Array) -> void:
+	if before.is_empty(): return
+	# 玩家位置汇总是派生视图（D52.3）：源字段是各玩家 location，不单独记变化。
+	# 席位名单是原地改的同一个数组：按容器内容变化上报（与时点库同一入口），不再传副本冒充「字段换了新数组」。
+	for loc in before.slice(1):
+		ReplayChanges.track_container(loc._players)
+
+#全体玩家位置 {玩家号: 地点或 null}，录像读写共用。
+static func player_locations() -> Dictionary:
+	var result:Dictionary = {}
+	for id in GameData.player_data_library:
+		result[id] = GameData.player_data_library[id].get("location")
+	return result
+
+#回放写回用：只改已登记玩家的位置字段，不建玩家条目。
+static func write_player_locations(value:Dictionary) -> bool:
+	for id in value:
+		var data:Dictionary = GameDataManager.find_player_data(int(id))
+		if data.is_empty() or not (value[id] == null or value[id] is BaseLocation):
+			return false
+		data["location"] = value[id]
 	return true
 
 

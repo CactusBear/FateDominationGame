@@ -1,5 +1,6 @@
 class_name CloneContext
 extends RefCounted
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 
 # 值 ABI 保留；拒绝粘滞，编排方消费 copy_result，不靠 null 猜成功。
 var _failure:StringName = &""
@@ -73,10 +74,11 @@ func copy(value):
 		# 只撤本同步复制新登记的 identity；不触源图/外部效果池。
 		for item in GameData.objects.duplicate():
 			if not _contains_identity(objects_before, item):
-				GameData.objects.erase(item)
+				item.discard_unpublished()
+		# 仍留在效果总表里的新登记项（不在对象总表里的游离效果）：已不属于任何对象，直接摘表
 		for item in GameData.effects.duplicate():
 			if not _contains_identity(effects_before, item):
-				GameData.effects.erase(item)
+				item.discard_unpublished()
 	return _empty(value) if has_failed() else cloned
 
 func _empty(value):
@@ -187,6 +189,7 @@ func finish_card(original:BaseCard, cloned:BaseCard) -> BaseCard:
 	if has_failed() or not _bind_copy(original, cloned):
 		return null
 	cloned.add_object()
+	preload("res://scripts/match/replay_install_lifetime.gd").remember_played_session_clone(cloned)
 	return cloned
 
 func _bind_copy(original:Object, cloned:Object) -> bool:

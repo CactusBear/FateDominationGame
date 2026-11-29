@@ -24,7 +24,7 @@
 				"self_action_phase"
 			],
 			"priority": 0,
-			"is_pure_passive": true,
+			"is_pure_passive": false,
 			"need_activate": true,
 			"is_residue": false,
 			"effect_numbers": [
@@ -83,7 +83,7 @@
 				"self_battle_phase"
 			],
 			"priority": 0,
-			"is_pure_passive": true,
+			"is_pure_passive": false,
 			"is_residue": false,
 			"effect_numbers": [
 				{

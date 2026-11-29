@@ -1,6 +1,8 @@
 class_name CardZones
 extends RefCounted
 
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+
 #牌区定位与牌区变化时点。搬运原语（draw_card_by_card 等）只知道两个数组，
 #这里负责回答"这个数组是哪名玩家的哪个区"，再按目标区/来源区派发对应时点。
 #区路径由 player_data 的容器键拼成（side/skills、out_of_game/attacks、extra_zones/<名字>），不写死玩家数量；
@@ -78,6 +80,12 @@ static func _contains(value, card) -> bool:
 				return true
 	return false
 
+
+static func record_moved(card, _from_info:Dictionary, _to_info:Dictionary) -> bool:
+	if card == null or not card is Object:
+		return false
+	# 牌所在区摘要没有数组顺序和插入位置（D52.3），不记；牌区容器按自己的号记内容。
+	return true
 
 #搬运前询问：返回 false 表示这次搬运被效果取消
 static func allow_move(card, from:Array, to:Array) -> bool:

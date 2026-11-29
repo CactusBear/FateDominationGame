@@ -2,6 +2,7 @@ extends RefCounted
 
 # 同步与分帧只改变驱动节奏，不改变遍历、预算或平分顺序。
 const NODE_BUDGET := 4096
+# 墙钟默认阈值：只做防卡死熔断，调用方可另传；规则结果只由节点预算决定。
 const TIMEOUT_USEC := 15000000
 const SLICE_USEC := 4000
 var items:Array
@@ -20,6 +21,7 @@ var timed_out:bool = false
 var cancelled:bool = false
 var done:bool = false
 var budget:int
+var timeout_usec:int
 var deadline:int
 
 func _init(candidates:Array, mode_query:Callable, legal_query:Callable, score_query:Callable, upper_query:Callable = Callable(), equivalent_query:Callable = Callable(), current_query:Callable = Callable(), node_budget:int = NODE_BUDGET, timeout_usec:int = TIMEOUT_USEC) -> void:
@@ -31,19 +33,20 @@ func _init(candidates:Array, mode_query:Callable, legal_query:Callable, score_qu
 	equivalent = equivalent_query
 	current = current_query
 	budget = maxi(0, node_budget)
-	deadline = Time.get_ticks_usec() + maxi(0, timeout_usec)
+	self.timeout_usec = maxi(0, timeout_usec)
+	deadline = Time.get_ticks_usec() + self.timeout_usec
 	stack = [{"cards":[], "hidden":[], "next":0, "seen":{}}]
 
 func _stop() -> bool:
 	if current.is_valid() and not current.call():
 		cancelled = true
 		done = true
-	elif Time.get_ticks_usec() >= deadline:
-		timed_out = true
-		done = true
-		print("AI_SEARCH_TIMEOUT nodes=", nodes)
 	elif nodes >= budget:
 		done = true
+	elif not timed_out and Time.get_ticks_usec() >= deadline:
+		# 熔断只记录、不截断遍历：结果仍由节点预算决定，慢机器上 AI 想得更久而不是变弱。
+		timed_out = true
+		print("AI_SEARCH_TIMEOUT nodes=", nodes, " budget=", budget)
 	return done
 
 func _consider(cards:Array, flags:Array) -> void:

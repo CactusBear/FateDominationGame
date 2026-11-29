@@ -9,37 +9,28 @@ var _file: FileAccess
 var _sequence: int = 0
 var _previous: PackedByteArray = PackedByteArray()
 const FRAME_VERSION:int = 2
+# 事务审计只在内存（D90.19-25）：发编号、重复键检查、尾部只消费一次；不写文件、不设条数上限（D90.19-26）。
 # 审计在规则图之外，不被撤销；不透明根身份不携带牌面或凭据。
 const AUDIT_VERSION:int = 3
-const AUDIT_MAX_TOTAL_BYTES:int = 64 * 1024 * 1024
-const AUDIT_MAX_RECORDS:int = 100000
 const AUDIT_EVENTS:Array = ["start", "child", "pause", "resume", "rollback_intent", "rollback", "commit", "tail_registered", "tail_consumed", "aborted"]
 const AUDIT_REASONS:Array = ["", "host_skip", "player_choice", "step_budget", "time_budget", "checkpoint_unavailable", "redacted"]
-var max_total_bytes:int = 0
-var max_records:int = 0
-var _audit_lease:String = ""
+## 内存里只保留最近这么多条审计记录供诊断；编号、重复键与尾部消费不受此限。
+const AUDIT_RECENT_RECORDS:int = 4096
 var _append_mutex:Mutex = Mutex.new()
-var _append_receipts:Dictionary = {}
 var _written_length:int = 0
-var _audit_inner_previous:String = ""
 static var _audit_mutex:Mutex = Mutex.new()
-# Mutex 是递归锁；锁内维护不能借递归调用重置/替换续写拥有者。
-static var _audit_resume_active:bool = false
 static var _audit_namespace:String = ""
 static var _root_names:Dictionary = {}
 static var _audit_receipts:Dictionary = {}
 static var _audit_phases:Dictionary = {}
-static var audit_writer = null
 static var audit_error:String = ""
-static var audit_replaying:bool = false
 static var audit_records:Array = []
 static var audit_revision:int = 0
 static var _audit_identity:int = 0
 static var _audit_previous:String = ""
-static var _audit_total_bytes:int = 0
 static var _tail_consumptions:Dictionary = {}
 
-# 只读图外观察；不创建命名空间、不分配编号、不刷新 writer。
+# 只读图外观察；不创建命名空间、不分配编号。
 static func audit_boundary() -> Dictionary:
 	_audit_mutex.lock()
 	var boundary:Dictionary = {"identity":_audit_identity, "revision":audit_revision,
@@ -47,7 +38,7 @@ static func audit_boundary() -> Dictionary:
 	_audit_mutex.unlock()
 	return boundary
 
-# 影子诊断而非可提升的审计文件；无 FileAccess、live writer/namespace/编号回指。
+# 影子诊断而非可提升的审计；无 FileAccess、live namespace/编号回指。
 # 不声称复现真实审计幂等链/故障策略；需要该能力的完整 forecast 仍须 unknown。
 class ShadowSink extends RefCounted:
 	var error:String = ""
@@ -89,186 +80,19 @@ static func next_audit_identity() -> int:
 
 static func reset_audit_memory() -> bool:
 	_audit_mutex.lock()
-	if _audit_resume_active:
-		audit_error = "审计续写维护期间拒绝生命周期重入"
-		_audit_mutex.unlock()
-		return false
-	var accepted:bool = _reset_audit_memory()
-	_audit_mutex.unlock()
-	return accepted
-
-static func _reset_audit_memory() -> bool:
-	if audit_writer != null: return false
 	audit_error = ""
 	audit_records.clear()
 	audit_revision = 0
 	_audit_identity = 0
 	_audit_previous = ""
-	_audit_total_bytes = 0
 	_tail_consumptions.clear()
 	_root_names.clear()
 	_audit_receipts.clear()
 	_audit_phases.clear()
 	_audit_namespace = Crypto.new().generate_random_bytes(32).hex_encode()
-	return _audit_namespace.length() == 64
-
-static func audit_chain(records:Array, maintenance:Callable = Callable()) -> Dictionary:
-	var result:Dictionary = {"ok":false, "revision":0, "hash":""}
-	if records.is_empty() or not records[0] is Dictionary or records[0].get("kind") != "transaction_audit" or records[0].get("format") != AUDIT_VERSION or not _audit_hex(records[0].get("namespace", "")):
-		return result
-	if records.size() > AUDIT_MAX_RECORDS + 1: return result
-	var receipts:Dictionary = {}
-	var roots:Dictionary = {}
-	for index in range(1, records.size()):
-		if maintenance.is_valid() and maintenance.call() == false: return result
-		if not records[index] is Dictionary: return result
-		var record:Dictionary = records[index].duplicate()
-		var hash_value = record.get("hash")
-		record.erase("hash")
-		if not _valid_audit_record(record) or not _audit_hex(hash_value) or record.get("sequence") != result.revision or record.get("revision_before") != result.revision or record.get("revision_after") != result.revision + 1 or record.get("previous_hash") != result.hash or _digest(var_to_bytes(record)).hex_encode() != hash_value:
-			return result
-		if receipts.has(record.idempotency_key): return result
-		receipts[record.idempotency_key] = true
-		var root_id:int = int(record.get("root_id", 0))
-		if root_id > 0:
-			if roots.has(root_id) and roots[root_id] != record.transaction_id: return result
-			roots[root_id] = record.transaction_id
-		result.hash = hash_value
-		result.revision += 1
-	result.ok = true
-	return result
-
-static func _audit_payload_digest(record:Dictionary) -> String:
-	var safe:Dictionary = {}
-	var keys:Array = record.keys()
-	keys.sort()
-	for key in keys:
-		if key in ["root_id", "effect_id", "parent_id", "player_id", "card_id", "ticket_id", "consumption", "reason", "checkpoint_ready"]: safe[key] = record[key]
-	return _digest(var_to_bytes(safe)).hex_encode()
-
-static func _audit_hex(value) -> bool:
-	if not value is String or value.length() != 64: return false
-	for character in value:
-		if character not in "0123456789abcdef": return false
-	return true
-
-static func _valid_audit_record(record:Dictionary) -> bool:
-	for key in record:
-		if key not in ["format", "kind", "event", "sequence", "revision_before", "revision_after", "previous_hash", "transaction_id", "idempotency_key", "phase", "root_id", "effect_id", "parent_id", "player_id", "card_id", "ticket_id", "consumption", "reason", "checkpoint_ready"]: return false
-	if record.get("format") != AUDIT_VERSION or record.get("kind") != "transaction" or record.get("event") not in AUDIT_EVENTS: return false
-	for key in ["sequence", "revision_before", "revision_after", "phase"]:
-		if not record.get(key) is int or record[key] < 0: return false
-	for key in ["root_id", "effect_id", "parent_id", "player_id", "card_id", "ticket_id", "consumption"]:
-		if record.has(key) and (not record[key] is int or (key in ["root_id", "effect_id", "parent_id", "ticket_id", "consumption"] and record[key] < 0)): return false
-	if record.has("reason") and record.reason not in AUDIT_REASONS: return false
-	if record.has("checkpoint_ready") and not record.checkpoint_ready is bool: return false
-	if not record.get("transaction_id") is String or not record.get("idempotency_key") is String: return false
-	var identity:PackedStringArray = record.transaction_id.split(":")
-	if identity.size() != 2 or not _audit_hex(identity[0]) or identity[1] != str(record.get("root_id", 0)): return false
-	var key:String = record.transaction_id + ":" + record.event
-	if record.event in ["pause", "resume"]: key += ":" + str(record.phase)
-	if record.event == "child": key += ":" + str(record.get("effect_id", 0))
-	if record.event in ["tail_registered", "tail_consumed"]: key += ":" + str(record.get("ticket_id", 0))
-	return record.idempotency_key == key
-
-static func resume_audit(path:String, expected_revision:int = -1, maintenance:Callable = Callable()):
-	_audit_mutex.lock()
-	if _audit_resume_active:
-		audit_error = "审计续写维护期间拒绝生命周期重入"
-		_audit_mutex.unlock()
-		return null
-	_audit_resume_active = true
-	var writer = _resume_audit(path, expected_revision, maintenance)
-	_audit_resume_active = false
+	var accepted:bool = _audit_namespace.length() == 64
 	_audit_mutex.unlock()
-	return writer
-
-static func _resume_audit(path:String, expected_revision:int = -1, maintenance:Callable = Callable()):
-	if audit_writer != null: return null
-	var writer = MatchJournal.new()
-	if not writer._claim_audit_lease(path):
-		audit_error = writer.error
-		writer.close()
-		return null
-	var parsed:Dictionary = writer.read_all(path, maintenance)
-	if not parsed.ok or parsed.truncated or parsed.records[0].get("kind") != "transaction_audit":
-		writer.close()
-		audit_error = "事务审计文件损坏或缺失"
-		return null
-	var chain:Dictionary = audit_chain(parsed.records, maintenance)
-	if not chain.ok:
-		writer.close()
-		audit_error = "事务审计链校验失败"
-		return null
-	var previous:String = chain.hash
-	var revision:int = chain.revision
-	if expected_revision >= 0 and revision != expected_revision:
-		writer.close()
-		audit_error = "事务审计超出最后已记录规则边界，拒绝续写"
-		return null
-	if not _reset_audit_memory():
-		writer.close()
-		return null
-	for record in parsed.records:
-		if maintenance.is_valid() and maintenance.call() == false:
-			audit_error = "事务审计续写已取消"
-			writer.close()
-			return null
-		for key in ["root_id", "effect_id", "parent_id", "ticket_id"]:
-			_audit_identity = maxi(_audit_identity, int(record.get(key, 0)))
-		if record.has("transaction_id") and int(record.get("root_id", 0)) > 0:
-			_root_names[record.root_id] = record.transaction_id
-		if record.has("idempotency_key"):
-			_audit_receipts[record.idempotency_key] = _audit_payload_digest(record)
-			_audit_phases[int(record.get("root_id", 0))] = int(record.get("phase", 0))
-			_audit_phases["last:" + str(record.get("root_id", 0))] = record.event + ":" + _audit_payload_digest(record)
-		if record.get("event") == "tail_consumed":
-			_tail_consumptions[record.ticket_id] = record.consumption
-	if not writer.resume(path, true, maintenance):
-		audit_error = writer.error
-		writer.close()
-		return null
-	audit_writer = writer
-	audit_revision = revision
-	_audit_previous = previous
-	_audit_total_bytes = writer._file.get_length()
-	audit_error = ""
-	return writer
-
-static func begin_audit(path:String):
-	_audit_mutex.lock()
-	if _audit_resume_active:
-		audit_error = "审计续写维护期间拒绝生命周期重入"
-		_audit_mutex.unlock()
-		return null
-	var writer = _begin_audit(path)
-	_audit_mutex.unlock()
-	return writer
-
-static func _begin_audit(path:String):
-	if audit_writer != null:
-		return null
-	if not _reset_audit_memory(): return null
-	var writer = MatchJournal.new()
-	if not writer._claim_audit_lease(path):
-		audit_error = writer.error
-		writer.close()
-		return null
-	if not writer.create(path, {"format":AUDIT_VERSION, "kind":"transaction_audit", "namespace":_audit_namespace}, true):
-		audit_error = writer.error
-		writer.close()
-		return null
-	audit_writer = writer
-	_audit_total_bytes = writer._file.get_length()
-	audit_error = ""
-	return writer
-
-static func end_audit(writer) -> void:
-	_audit_mutex.lock()
-	if writer != null and audit_writer == writer:
-		writer.close()
-		audit_writer = null
-	_audit_mutex.unlock()
+	return accepted
 
 static func audit_event(event:String, metadata:Dictionary = {}) -> bool:
 	_audit_mutex.lock()
@@ -337,9 +161,6 @@ static func _append_audit_event(event:String, metadata:Dictionary) -> bool:
 		if _audit_receipts[key] == payload_digest: return true
 		audit_error = "事务审计重复键载荷冲突"
 		return false
-	if _audit_receipts.size() >= AUDIT_MAX_RECORDS:
-		audit_error = "事务审计记录容量已满，拒绝追加"
-		return false
 	var record:Dictionary = {"format":AUDIT_VERSION, "kind":"transaction", "event":event,
 		"sequence":audit_revision, "revision_before":audit_revision,
 		"revision_after":audit_revision + 1, "previous_hash":_audit_previous,
@@ -347,21 +168,13 @@ static func _append_audit_event(event:String, metadata:Dictionary) -> bool:
 	for name in safe: record[name] = safe[name]
 	var hash_value:String = _digest(var_to_bytes(record)).hex_encode()
 	record["hash"] = hash_value
-	var record_bytes:int = var_to_bytes({"version":FRAME_VERSION, "sequence":audit_revision + 1, "record":record}).size() + 36
-	if _audit_total_bytes + record_bytes > AUDIT_MAX_TOTAL_BYTES:
-		audit_error = "事务审计总字节容量已满，拒绝追加"
-		return false
-	if audit_writer != null and not audit_replaying and not audit_writer.append(record):
-		audit_error = audit_writer.error
-		return false
-	_audit_total_bytes += record_bytes
 	_audit_receipts[key] = payload_digest
 	_audit_phases[root_id] = phase
 	_audit_phases["last:" + str(root_id)] = signature
 	_audit_previous = hash_value
 	audit_revision += 1
 	audit_records.append(record)
-	if audit_records.size() > 4096: audit_records.pop_front()
+	if audit_records.size() > AUDIT_RECENT_RECORDS: audit_records.pop_front()
 	return true
 
 static func consume_tail(ticket_id:int, root_id:int) -> bool:
@@ -374,28 +187,20 @@ static func consume_tail(ticket_id:int, root_id:int) -> bool:
 	_audit_mutex.unlock()
 	return accepted
 
+## 审计不写盘：「刷新」只确认内存审计没有锁存故障，调用方的失败语义保持不变。
 static func flush_audit() -> bool:
 	_audit_mutex.lock()
-	var accepted:bool = _flush_audit()
+	var accepted:bool = audit_error.is_empty()
 	_audit_mutex.unlock()
 	return accepted
 
-static func _flush_audit() -> bool:
-	if not audit_error.is_empty(): return false
-	if audit_writer == null: return true
-	if not audit_writer.flush():
-		audit_error = audit_writer.error
-		return false
-	return true
-
-func create(path: String, header: Dictionary, keep_lease:bool = false) -> bool:
-	var accepted:bool = _create_file(path, header, keep_lease)
+func create(path: String, header: Dictionary) -> bool:
+	var accepted:bool = _create_file(path, header)
 	if not accepted: close()
 	return accepted
 
-func _create_file(path:String, header:Dictionary, keep_lease:bool) -> bool:
-	if not keep_lease: close()
-	if header.get("kind") == "transaction_audit" and _audit_lease.is_empty() and not _claim_audit_lease(path): return false
+func _create_file(path:String, header:Dictionary) -> bool:
+	close()
 	error = ""
 	if FileAccess.file_exists(path):
 		error = "存档已存在，不覆盖"
@@ -411,12 +216,10 @@ func _create_file(path:String, header:Dictionary, keep_lease:bool) -> bool:
 	_sequence = 0
 	_previous = PackedByteArray()
 	_written_length = _file.get_position()
-	_append_receipts.clear()
-	_audit_inner_previous = ""
 	return append(header)
 
 func append(record: Dictionary) -> bool:
-	if self != audit_writer and (not audit_error.is_empty() or (audit_writer != null and not flush_audit())):
+	if not audit_error.is_empty():
 		error = audit_error
 		return false
 	_append_mutex.lock()
@@ -432,33 +235,12 @@ func _append_record(record:Dictionary) -> bool:
 	if not _plain(record):
 		error = "存档不接受可执行对象或调用句柄"
 		return false
-	var receipt_key:String = ""
-	var receipt_digest:String = ""
-	if max_total_bytes > 0 and _sequence > 0:
-		var unsigned:Dictionary = record.duplicate()
-		var record_hash = unsigned.get("hash")
-		unsigned.erase("hash")
-		if not _valid_audit_record(unsigned) or _digest(var_to_bytes(unsigned)).hex_encode() != record_hash:
-			error = "事务审计内容或内链无效"
-			return false
-		receipt_key = record.idempotency_key
-		receipt_digest = _digest(var_to_bytes(record)).hex_encode()
-		if _append_receipts.has(receipt_key):
-			if _append_receipts[receipt_key] == receipt_digest: return true
-			error = "事务审计重复 append 载荷冲突"
-			return false
-		if record.sequence != _sequence - 1 or record.previous_hash != _audit_inner_previous:
-			error = "事务审计内部序号无效"
-			return false
 	if _file.get_length() != _written_length or _file.get_position() != _written_length:
-		error = "日志在写入租约之外被修改"
+		error = "日志在写入期间被外部修改"
 		return false
 	var body := var_to_bytes({"version":FRAME_VERSION, "sequence": _sequence, "record": record})
 	if body.size() > MAX_FRAME_BYTES:
 		error = "存档记录超出大小上限"
-		return false
-	if (max_total_bytes > 0 and _file.get_length() + 36 + body.size() > max_total_bytes) or (max_records > 0 and _sequence >= max_records):
-		error = "事务审计容量已满，拒绝追加"
 		return false
 	var digest := _digest(_previous + body)
 	_file.store_32(body.size())
@@ -470,9 +252,6 @@ func _append_record(record:Dictionary) -> bool:
 		return false
 	_previous = digest
 	_written_length = _file.get_position()
-	if not receipt_key.is_empty():
-		_append_receipts[receipt_key] = receipt_digest
-		_audit_inner_previous = record.hash
 	_sequence += 1
 	return true
 
@@ -481,7 +260,7 @@ func flush() -> bool:
 	var accepted:bool = _flush_file()
 	_append_mutex.unlock()
 	if not accepted: return false
-	return flush_audit() if self != audit_writer else true
+	return flush_audit()
 
 func _flush_file() -> bool:
 	if not error.is_empty(): return false
@@ -494,48 +273,30 @@ func _flush_file() -> bool:
 		return false
 	return true
 
+## 已写入的记录条数（含文件头）；只读查询。
+func written_records() -> int:
+	return _sequence
+
 func close() -> void:
 	_append_mutex.lock()
 	if _file != null:
 		_file.close()
 	_file = null
-	if not _audit_lease.is_empty():
-		DirAccess.remove_absolute(_audit_lease)
-		_audit_lease = ""
 	_append_mutex.unlock()
 
-func _claim_audit_lease(path:String) -> bool:
-	var absolute:String = ProjectSettings.globalize_path(path).simplify_path()
-	if DirAccess.make_dir_recursive_absolute(absolute.get_base_dir()) != OK:
-		error = "无法创建审计目录"
-		return false
-	var lease:String = absolute + ".writer-lock"
-	# mkdir 为跨进程独占操作；崩溃残留必须由管理员确认后清理。
-	if DirAccess.make_dir_absolute(lease) != OK:
-		error = "事务审计写入租约被占用，拒绝并发写入"
-		return false
-	_audit_lease = lease
-	max_total_bytes = AUDIT_MAX_TOTAL_BYTES
-	max_records = AUDIT_MAX_RECORDS + 1
-	return true
-
-func resume(path: String, keep_lease:bool = false, maintenance:Callable = Callable()) -> bool:
-	var accepted:bool = _resume_file(path, keep_lease, maintenance)
+## 打开已有日志并从末尾续写；损坏或截断的日志拒绝续写。
+func resume(path: String, maintenance:Callable = Callable()) -> bool:
+	var accepted:bool = _resume_file(path, maintenance)
 	if not accepted: close()
 	return accepted
 
-func _resume_file(path:String, keep_lease:bool, maintenance:Callable) -> bool:
-	if not keep_lease: close()
+func _resume_file(path:String, maintenance:Callable) -> bool:
+	close()
 	error = ""
 	var parsed := read_all(path, maintenance)
 	if not parsed.ok or parsed.truncated:
 		error = "不能续写损坏或截断的存档"
 		return false
-	if parsed.records[0].get("kind") == "transaction_audit":
-		if not audit_chain(parsed.records, maintenance).ok:
-			error = "事务审计链校验失败"
-			return false
-		if _audit_lease.is_empty() and not _claim_audit_lease(path): return false
 	# 旧帧与新帧编码不同，续写必须沿用读回的真实链头。
 	_previous = parsed.chain_head
 	_sequence = parsed.records.size()
@@ -545,19 +306,6 @@ func _resume_file(path:String, keep_lease:bool, maintenance:Callable) -> bool:
 		return false
 	_file.seek_end()
 	_written_length = _file.get_length()
-	_append_receipts.clear()
-	if max_total_bytes > 0:
-		var receipt_chain:Dictionary = audit_chain(parsed.records, maintenance)
-		if not receipt_chain.ok:
-			error = "事务审计回执链校验失败或续写已取消"
-			return false
-		_audit_inner_previous = receipt_chain.hash
-		for record in parsed.records:
-			if maintenance.is_valid() and maintenance.call() == false:
-				error = "存档续写已取消"
-				return false
-			if record.has("idempotency_key"):
-				_append_receipts[record.idempotency_key] = _digest(var_to_bytes(record)).hex_encode()
 	return true
 
 func read_all(path: String, maintenance:Callable = Callable()) -> Dictionary:
@@ -569,19 +317,12 @@ func read_all(path: String, maintenance:Callable = Callable()) -> Dictionary:
 	if file.get_buffer(MAGIC.length()).get_string_from_ascii() != MAGIC:
 		result.error = "存档格式不兼容"
 		return result
-	if max_total_bytes > 0 and file.get_length() > max_total_bytes:
-		result.error = "事务审计总字节超限"
-		return result
-	var read_max_records:int = max_records
 	var previous := PackedByteArray()
 	while file.get_position() < file.get_length():
 		if maintenance.is_valid() and maintenance.call() == false:
 			result.error = "维护回调取消日志校验"
 			return result
 		var index: int = result.records.size()
-		if read_max_records > 0 and index >= read_max_records:
-			result.error = "事务审计记录数量超限"
-			return result
 		if file.get_length() - file.get_position() < 36:
 			result.truncated = true
 			break
@@ -619,11 +360,6 @@ func read_all(path: String, maintenance:Callable = Callable()) -> Dictionary:
 			result.error = "记录序号或内容无效"
 			result.error_index = index
 			return result
-		if index == 0 and frame.record.get("kind") == "transaction_audit":
-			if file.get_length() > AUDIT_MAX_TOTAL_BYTES:
-				result.error = "事务审计总字节超限"
-				return result
-			read_max_records = AUDIT_MAX_RECORDS + 1
 		result.records.append(frame.record)
 		previous = digest
 	result.chain_head = previous

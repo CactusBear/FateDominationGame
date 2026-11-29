@@ -8,7 +8,6 @@ var session
 var _sequence: int = -1
 var selection = preload("res://scripts/net/ui/group_selection.gd").new()
 var _hand_dirty: bool = true
-var _hand_revision: int = 0
 var _mine: Dictionary = {}
 var _guard_requested_seq: int = -1
 var _guard_request_sequence: int = 0
@@ -211,15 +210,13 @@ func refresh() -> void:
 	show_game_over(view)
 	var mine: Dictionary = {}
 	var actor: Dictionary = {}
-
 	for player in view.players:
 		if player.id == view.observer:
 			mine = player
 		if player.id == view.current_player:
 			actor = player
-	board.get_node("Banner/Text").text = "对局结束" if view.game_over else ("%s 的行动" % actor.get("master", {}).get("name", actor.get("player_name", "")))
-	board.get_node("Banner/Avatar").visible = not actor.is_empty()
-	board._bind_avatar(board.get_node("Banner/Avatar"), actor.get("avatar", ""))
+	board._local_player_id = int(view.observer)
+	board._bind_action_banner(-1 if view.game_over else int(view.current_player))
 	board._bind_rivals()
 	board._bind_residue_piles()
 	_mine = mine
@@ -243,6 +240,7 @@ func refresh() -> void:
 	board.get_node("Master").visible = not mine.master.is_empty()
 	board._set_img(board.get_node("Master"), "Frame/Img", mine.master.get("image", ""))
 	board.bind_zoom_for_card(board.get_node("Master/Frame/Img"), mine.master)
+	board._apply_master_portrait_crop(board.get_node("Master/Frame/Img"), str(mine.master.get("image", "")))
 	board._set_text(board.get_node("Master"), "Name", mine.master.get("name", ""))
 
 	_bind_action_hint(view, actor)
@@ -279,15 +277,14 @@ func _bind_action_hint(view: Dictionary, actor: Dictionary) -> void:
 
 func _selection_changed() -> void:
 	_hand_dirty = true
-	_hand_revision += 1
 
 
 func _refresh_connection_wait() -> void:
 	var waiting:Dictionary = session.read_actions().get("connection_wait", {})
 	var panel:Control = board.get_node("NetworkChoices/ConnectionWait")
-	var lost:bool = session.has_resume_identity() and not session.transport.is_connected_to_host()
+	var lost:bool = session.resume_connection_lost()
 	var management_paused:bool = session.read_actions().get("management_paused",false)
-	panel.visible = waiting.get("paused", false) or lost or management_paused
+	panel.visible = waiting.get("paused", false) or lost or management_paused or not session.lan_restore_result.is_empty()
 	var message:Label = panel.get_node("Margin/Row/Message")
 	message.text = "对局已暂停\n等待重新连接\n" + "、".join(PackedStringArray(waiting.get("names", [])))
 	if management_paused:
@@ -295,6 +292,7 @@ func _refresh_connection_wait() -> void:
 	if lost:
 		message.text = "正在重新连接" if session.is_reconnecting() or session.transport.is_connecting() else "与房主连接中断"
 		if not session.error.is_empty(): message.text += "\n" + session.error
+	if not session.lan_restore_result.is_empty(): message.text = session.lan_restore_result
 	var button:Button = panel.get_node("Margin/Row/Reconnect")
 	button.visible = lost and session.reconnect_available()
 	button.disabled = not session.can_reconnect()
@@ -461,9 +459,6 @@ func release() -> void:
 	board = null
 	session = null
 
-func playable_signature() -> String:
-	return "%d:%d" % [_sequence, _hand_revision]
-
 func input_available() -> bool:
 	var view: Dictionary = session.read_match()
 	var browser_open: bool = board.get_node("LogBrowser").visible or board.get_node("CardBrowser").visible or board.get_node("EventDiscardMenu").visible
@@ -491,7 +486,7 @@ func held_entry(id: int) -> Dictionary:
 func card_unpublished(card: Dictionary) -> bool:
 	return bool(held_entry(card.id).get("unpublished", card.concealed))
 
-func card_input(event: InputEvent, slot: Control, submit_command: Callable = Callable()) -> void:
+func card_input(event: InputEvent, slot: Control) -> void:
 	if not event is InputEventMouseButton or not event.pressed or not input_available():
 		return
 	var card: Dictionary = slot.get_meta("card")
@@ -501,39 +496,28 @@ func card_input(event: InputEvent, slot: Control, submit_command: Callable = Cal
 		elif is_selected(card):
 			selection.remove(card.id)
 		else:
-			selection.add(card.id, card.concealed)
-		slot.accept_event()
-	elif event.button_index == MOUSE_BUTTON_RIGHT:
-		if held_entry(card.id).get("played", false):
-			return
-		for item in session.read_actions().get("flip_cards", []):
-			if item.id == card.id and item.modes.has(not card.concealed):
-				if _sequence != int(session.read_match().get("seq", -1)):
-					board._say("局面已更新，请重新选择手牌")
-					return
-				if not submit_command.is_valid():
-					board._say("翻面命令能力未绑定，未提交")
-					return
-				# 调用方显式注入共同入口；锁定、完成回执与代际隔离由该入口持有。
-				submit_command.call("set_concealed", {"card": card.id, "concealed": not card.concealed})
-				break
+			selection.add(card.id, board._card_display_concealed(card))
 		slot.accept_event()
 
 func bind_hand_card(slot: Control, card: Dictionary, unpublished: bool) -> void:
 	var frame: Control = slot.get_node("Frame")
-	var face: String = card.back_image if card.concealed else card.image
+	var face: String = card.back_image if board._card_display_concealed(card) else card.image
 	board._bind_hand_face(frame, face, unpublished)
 	var effects := manual_effects_of(card)
 	var playable: bool = board._held_card_playable(card)
 	board._bind_hand_availability(slot, effects, playable, true, false)
-	board.bind_zoom_for_card(slot, card, "", "desc" if held_entry(card.id).get("played", false) else "none")
+	board.bind_zoom_for_card(slot, card, "", "none", true)
 
 func _bind_hand() -> void:
 	_hand_dirty = false
 	var hand: Control = board.get_node("Hand")
 	var entries_by_zone: Dictionary = {"hand": [], "master": [], "servant": []}
 	var live: Array = []
-	var declared: Array = _mine.get("held_cards", [])
+	var declared: Array = _mine.get("held_cards", []).duplicate()
+	# 附带牌是展示来源，不以是否有合法动作决定是否保留卡位。
+	for entry in _mine.get("zone_hand_entries", []):
+		if not declared.any(func(held): return held.card.id == entry.card.id):
+			declared.append({"card": entry.card, "group": "servant" if entry.group == "servant" else "master", "label": entry.label})
 	# 仅兼容旧视图夹具；不查本机规则或同名模板补信息。
 	if not _mine.has("held_cards"):
 		for zone in ["hand_cards", "master_skills", "servant_skills"]:

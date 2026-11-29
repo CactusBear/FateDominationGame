@@ -1,5 +1,6 @@
 class_name AskPlayerOption
 extends RefCounted
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 
 #效果执行到这一步时，让一名玩家从几个选项里选。
 #只负责「建立这次选择并交给 EffectManager 暂停等待」：选完后做什么写在每个选项自己的 funcs 里，
@@ -23,6 +24,7 @@ func exec(options:Array, shown_name:String = "", player_id:int = -1, max_choices
 	# 复用可信工厂，只改变来源接线；所有选择字段仍沿原来的赋值与解析路径。
 	var declaration:Dictionary = {
 		"effect_name": source._name + "_choice" if source != null else "ask_player_option",
+		"shown_effect_name": shown_name if shown_name != "" else (str(source._shown_name) if source != null else ""),
 		"time_points": [], "priority": 0, "is_pure_passive": false, "is_residue": false,
 		"effect_numbers": [], "funcs": []
 	}
@@ -30,27 +32,39 @@ func exec(options:Array, shown_name:String = "", player_id:int = -1, max_choices
 	if produced.size() != 1:
 		return null
 	var choice:BaseEffect = produced[0]
-	choice._shown_name = shown_name if shown_name != "" else (str(source._shown_name) if source != null else "")
-	choice._need_activate = false
-	choice._remove_after_trigger = true
+
+	choice.set_need_activate(false)
+	choice.set_remove_after_trigger(true)
 	choice._max_choices = max_choices
 	if source != null:
 		choice.from = source.from
-		choice._using_numbers = source._using_numbers
-		choice.numbers = source.numbers
-		choice._trigger_time_points = source._trigger_time_points.duplicate()
-	choice._options = LoadHelper.load_effect_options(options, choice, context)
+		choice.set_using_numbers(source._using_numbers)
+		choice.set_numbers(source.numbers)
+		choice.set_trigger_time_points(source._trigger_time_points.duplicate())
+	choice._options.assign(LoadHelper.load_effect_options(options, choice, context))
+	ReplayChanges.track_container(choice._options)
+	if choice._options.size() != options.size():
+		#选项解析不出来等于这次选择无法建立：该步失败并提示，不能弹出“零个选项”。
+		_report_choice_rejection(choice, [{"effect_name":choice._name, "options":options}], context, id)
+		if not bool(EffectManager.runtime_guard_status().get("paused", false)):
+			choice.discard_unpublished()
+		return null
 	if not EffectManager.register_effect(choice, id):
 		#审计暂停保留恢复所需对象；普通拒绝只清理此次尚未发布的选择。
 		if not bool(EffectManager.runtime_guard_status().get("paused", false)):
-			GameData.effects.erase(choice)
-			GameData.objects.erase(choice)
+			choice.discard_unpublished()
 		return null
 	if not EffectManager.request_choice(choice, context):
 		# 请求拒绝不等于已建立等待；沿用审计暂停的对象保留约定。
 		if not bool(EffectManager.runtime_guard_status().get("paused", false)):
 			EffectManager.unregister_effect(choice)
-			GameData.effects.erase(choice)
-			GameData.objects.erase(choice)
+			choice.discard_unpublished()
 		return null
 	return choice
+
+
+#建选择被拒时给触发玩家一条文案：卡名/效果名/选项名/操作名由共享描述层给出。
+func _report_choice_rejection(choice:BaseEffect, declared:Array, context:SessionContext, player_id:int) -> void:
+	var card_name:String = str(choice.from._name) if choice.from != null and "_name" in choice.from else ""
+	var detail:Dictionary = EffectDescriptorCheck.describe_effects_problem(declared, context, choice)
+	EffectManager.push_message(EffectDescriptorCheck.problem_text(EffectDescriptorCheck.card_problem(card_name, detail)), player_id)

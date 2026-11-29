@@ -5,11 +5,16 @@ const Transport = preload("res://scripts/net/transport/enet_transport.gd")
 const Room = preload("res://scripts/net/session/room_state.gd")
 const HostIdentityRequestCodec = preload("res://scripts/net/identity/host_identity_request_codec.gd")
 const ContentEnvironmentScope = preload("res://scripts/system/global/content_environment.gd")
+const RestoreOps = preload("res://scripts/net/session/lobby_session_restore_ops.gd")
+const RecoveryLoader = preload("res://scripts/net/session/recovery_state_loader.gd")
 const RECOVERY_SCHEMA_VERSION:int = 2
 const APPROVED_DATA_SNAPSHOT_VERSION:int = 1
 const MATCH_COMMAND_RESULT_VERSION:int = 1
-const MATCH_RECEIPT_REQUEST_KINDS = ["match_command", "broadcast_confirm_absent", "match_finished_lobby"]
+const MATCH_RECEIPT_REQUEST_KINDS = ["match_command", "broadcast_confirm_absent", "match_finished_lobby", "match_exit_start", "match_save_start", "local_leave_unsaved", "match_discard_start", "match_exit_answer", "match_exit_cancel"]
+const RESTORE_COMMAND_REFUSAL := "对局正在切换，本次未执行"
+var match_exit = preload("res://scripts/net/session/match_exit_coordinator.gd").new()
 signal changed
+signal restore_failed_closed
 signal catalogs_changed
 signal data_management_requested(actor:int, action:String, args:Dictionary)
 signal rejected(reason: String)
@@ -27,6 +32,10 @@ var transport = Transport.new()
 var connection_driver: RefCounted
 ## 仅普通房主 UI 使用；worker 内部 host()/host_peer() 契约保持不变。
 var authority_host: RefCounted
+## 显式声明：本会话是本机单机局（只有房主一人、不对外开放）。由 begin_local_match 置位，close 复位；界面据此决定是否提供「返回房间大厅」，不靠猜。
+var local_solo: bool = false
+## 专用服关闭回执仅由已连接网关接收，且必须匹配当前投票。
+var exit_close_status:Dictionary = {}
 ## 本机组合根部署策略，默认 false；不从规则消费声明或网络 settings 推断。
 ## close 只结束连接，不撤销组合根声明；下次创建前可在空闲期显式重配。
 var _deployment_broadcast_confirmation: bool = false
@@ -123,10 +132,16 @@ var server_room_code: String = ""
 var server_rooms: Array = []
 var server_info:Dictionary = {}
 signal server_notice_received(text:String)
+signal archive_requested(actor:int, kind:String, args:Dictionary, trusted:Dictionary, sequence:int)
+signal archive_result_received(result:Dictionary)
 var _server_request: Dictionary = {}
 var _server_sent: bool = false
 var _server_peer_id: int = 0
+var _server_route_id: String = ""
 var _rules_revision: int = 0
+## 程序版本门：复用录像的引擎指纹（覆盖 res://scripts 全部脚本，含导出后的 .gdc/.remap），
+## 只算一次后缓存；算不出时保持空串，准入按“不一致”拒绝而不放行。
+var _program_version: String = ""
 var _room_rules_active: bool = false
 var _restore_in_progress:bool = false
 var _restore_trace_id:int = 0
@@ -137,8 +152,13 @@ var _restore_cancelled:bool = false
 var _begin_in_progress:bool = false
 var _begin_cancelled:bool = false
 var _restore_failed_closed:bool = false
-var record_matches:bool = false
-var archive_root:String = "user://match_saves"
+var archive_root:String = preload("res://scripts/match/archive_locations.gd").ROOT
+## 存档文件名里给人看的房间名（D90.19-52）；读档不依赖它。由组合根设置，空则省略。
+var archive_label:String = ""
+## 恢复身份在存档里的附属记录类别（D90.19-47）；唯一定义在 lan_archive_restore，读写两侧共用。
+const RESTORE_IDENTITY_KIND = preload("res://scripts/net/server/lan_archive_restore.gd").RESTORE_IDENTITY_KIND
+## 已写过恢复身份的存档路径；每份存档只写第一份（与旧 restore-identity.json「已存在不覆盖」一致）。
+var _archive_identity_path:String = ""
 var recovery_state_path:String = ""
 var management_paused:bool = false
 var join_password:String = ""
@@ -151,6 +171,27 @@ var identity_is_admin:bool = false
 signal server_admin_result_received(response:Dictionary)
 var _identity_sent:bool = false
 var _lan_identity_context:Dictionary = {}
+var lan_restore_result:String = ""
+
+## 只接受本机监督器当前实例，进程退出后仍按实例核验。
+func accept_lan_restore_refusal(room_id:String, instance_id:String) -> bool:
+	if authority_host == null or authority_host_mode != "lan" or room_id.is_empty() or instance_id.is_empty(): return false
+	var host = authority_host
+	var binding:Dictionary = host.gateway.manager.instance_binding(room_id)
+	if host.room_id != room_id or binding.get("room") != room_id or binding.get("authority_host_mode") != "lan" or binding.get("instance_id") != instance_id: return false
+	_set_lan_restore_result("这次未能恢复对局。")
+	return true
+
+func _set_lan_restore_result(text:String) -> void:
+	lan_restore_result = text
+	if view.get("phase") == "restoring": view["phase"] = "restore_failed"
+	error = text
+	_resume_inflight = false
+	changed.emit()
+
+func _lan_restore_disconnected() -> void:
+	if lan_restore_result.is_empty() and view.get("authority_host_mode") == "lan" and view.get("phase") == "restoring":
+		_set_lan_restore_result("连接已断开，恢复结果未知。")
 var _recovery_bindings:Dictionary = {}
 var _recovery_seat_kinds:Dictionary = {}
 
@@ -241,11 +282,32 @@ func join(address: String, port: int, name: String, spectator: bool = false) -> 
 	_join_endpoint = {"address":address,"port":port}
 	return transport.connect_to(address, port)
 
+## 与录像同源的引擎指纹，是本程序唯一的版本标识；不复制算法，避免两处指纹分叉。
+func program_version() -> String:
+	if _program_version.is_empty():
+		_program_version = preload("res://scripts/match/match_replay.gd").new()._engine_hash()
+	return _program_version
+
+## 不同构建（含旧客户端未上报、类型错误）一律视为不一致；房主算不出自己的版本也拒绝。
+func _program_version_reason(remote: Variant) -> String:
+	var mine: String = program_version()
+	if remote is String and not remote.is_empty() and not mine.is_empty() and remote == mine:
+		return ""
+	return "程序版本不一致：房主 %s / 本机 %s" % [_version_label(mine), _version_label(remote)]
+
+# 指纹是 64 位十六进制，UI 里只留前缀以便肉眼比对。
+static func _version_label(version: Variant) -> String:
+	if not version is String or version.is_empty(): return "未知"
+	return version.left(12)
+
 ## 网关分配的内部连接身份是房间管理与素材来源的统一标识。
 ## 服务端明确完成 worker 验证及内部路由连接后，才会授予逻辑 peer。
 ## 这不是数据 ACK，也不意味着大厅快照或完整对局已经就绪。
 func server_worker_ready() -> bool:
 	return not _server_request.is_empty() and _server_peer_id > 1 and transport.is_connected_to_host() and error.is_empty()
+
+func match_connection_live() -> bool:
+	return lan_restore_result.is_empty() and transport.is_connected_to_host() and (_server_request.is_empty() or _server_peer_id > 1)
 
 func peer_id() -> int:
 	if not _host and not _resume_ticket.is_empty():
@@ -255,9 +317,12 @@ func peer_id() -> int:
 func has_resume_identity() -> bool:
 	return not _host and not _resume_ticket.is_empty()
 
+func resume_connection_lost() -> bool:
+	return has_resume_identity() and (not lan_restore_result.is_empty() or not transport.is_connected_to_host() or (_server_peer_id == 0 and not _server_route_id.is_empty()))
+
 func can_reconnect() -> bool:
 	if _request_reset_in_progress: return false
-	if not has_resume_identity() or transport.is_connected_to_host() or transport.is_connecting(): return false
+	if not resume_connection_lost() or transport.is_connecting(): return false
 	if connection_driver != null and connection_driver.has_method("can_reconnect_session"):
 		return connection_driver.can_reconnect_session(self)
 	return not _join_endpoint.is_empty()
@@ -279,6 +344,7 @@ func fail_reconnect(reason:String) -> void:
 func _prepare_reconnect() -> void:
 	if _request_reset_in_progress: return
 	_begin_request_reset("prepare_reconnect")
+	lan_restore_result = ""
 	identity_is_admin = false
 	identity_authenticated = false
 	_identity_sent = false
@@ -292,6 +358,7 @@ func _prepare_reconnect() -> void:
 	# 同一 Session 不复用已退休的 seq；旧连接结果不能关联新代请求。
 	_match_request_results.clear()
 	_match_inbox.reconnect_reset()
+	_server_route_id = ""
 	_resume_inflight = true
 	error = ""
 	_request_reset_in_progress = false
@@ -567,6 +634,7 @@ func poll(delta: float = 0.0) -> void:
 	if connection_driver != null:
 		connection_driver.call("poll")
 	transport.poll()
+	if not _host and not transport.is_connected_to_host() and not transport.is_connecting(): _lan_restore_disconnected()
 	for connection in _catalog_transfer.fragments.expire():
 		_fail(int(_member_by_peer.get(connection, connection)) if _host else 1, "候选目录分片接收超时")
 	if not _host and _manifest_transfer.expire():
@@ -586,7 +654,9 @@ func poll(delta: float = 0.0) -> void:
 		_server_sent = true
 		request("server_list", {})
 		request(_server_request.kind, _server_request.args)
-	if _host and room.phase == "playing" and not management_paused and _disconnected_players().is_empty() and match_authority.step(delta):
+	if _host and room.phase == "playing" and match_exit.advance(self):
+		_publish_match()
+	if _host and room.phase == "playing" and not match_exit.blocked() and not management_paused and _disconnected_players().is_empty() and match_authority.step(delta):
 		_publish_match()
 	if _host and room.phase == "restoring" and match_authority.started and data_ready() and _recovery_barrier_ready():
 		room.phase = "playing"
@@ -601,6 +671,8 @@ func poll(delta: float = 0.0) -> void:
 
 func request(kind: String, args: Dictionary, registered: Callable = Callable()) -> Error:
 	if _request_reset_in_progress or _restore_failed_closed or _restore_in_progress or _begin_in_progress: return ERR_UNAVAILABLE
+	if not lan_restore_result.is_empty() and kind != "lan_restore_seen": return ERR_UNAVAILABLE
+	if not _server_request.is_empty() and not match_connection_live() and (kind in MATCH_RECEIPT_REQUEST_KINDS or _host_guard_inbox.handles(kind) or kind == "preview_group"): return ERR_UNAVAILABLE
 	# 当前清单 ACK 只能由已安装真实资产的客户端发送；旧清单 ACK 的主机忽略语义不变。
 	if not _host and kind == "data_ack" and args.get("revision") == data_revision and not _assets.is_installed():
 		error = "房间资产尚未安装，不能确认数据"
@@ -610,6 +682,8 @@ func request(kind: String, args: Dictionary, registered: Callable = Callable()) 
 	_seq += 1
 	var generation: int = _request_generation
 	var message := {"v": 1, "seq": _seq, "kind": kind, "args": args}
+	# 程序版本随加入请求的信封走，不改 join 的 args 形状（身份 codec 与网关参数白名单不动）。
+	if kind == "join": message["program"] = program_version()
 	if kind in MATCH_RECEIPT_REQUEST_KINDS: _match_request_results[_seq] = false
 	# 房主 _receive 同步发回拒绝，必须在发送前登记序号。
 	if registered.is_valid(): registered.call(_seq)
@@ -640,17 +714,24 @@ func close() -> void:
 		return
 	_begin_request_reset("close")
 	if authority_host != null:
-		authority_host.call("close")
+		AuthorityCloseKeeper.hand_off(authority_host)
 		authority_host = null
 	identity_is_admin = false
 	identity_authenticated = false
 	_identity_sent = false
 	_lan_identity_context.clear()
+	lan_restore_result = ""
 	room_password.verifier = {}
 	management_paused = false
+	var voted_save:bool = not match_exit.confirmed_save().is_empty()
+	match_exit = preload("res://scripts/net/session/match_exit_coordinator.gd").new()
+	local_solo = false
+	exit_close_status.clear()
 	var owns_match: bool = _host and match_authority.started
 	var restores_rules: bool = _room_rules_active
-	match_authority.close_archive()
+	var archive_closed:bool = match_authority.close_archive()
+	if owns_match:
+		preload("res://scripts/match/managed_archive_claim.gd").retire_recording(match_authority.archive_claim,voted_save and archive_closed)
 	transport.close()
 	if connection_driver != null:
 		connection_driver.call("close")
@@ -694,6 +775,7 @@ func close() -> void:
 	_server_request.clear()
 	_server_sent = false
 	_server_peer_id = 0
+	_server_route_id = ""
 	_rules_revision = 0
 	_resume_ticket.clear()
 	_recovery_bindings.clear()
@@ -735,31 +817,28 @@ func _disconnected(id: int) -> void:
 		_publish()
 	else:
 		_manifest_transfer.reset()
+		_lan_restore_disconnected()
+		if not lan_restore_result.is_empty():
+			identity_authenticated = false
+			identity_is_admin = false
+			changed.emit()
+			return
 		error = "与房主连接中断"
 		identity_authenticated = false
 		identity_is_admin = false
 		rejected.emit(error)
 		changed.emit()
 
-## 已通过客户端来源门的身份消息；协调器不反向依赖 Session。
-## 显式安装状态后才发送 ACK，最后发布；不使用动态属性反查或通用服务定位器。
+func _finish_lobby_departure(generation:int) -> void:
+	if generation != _request_generation or view.get("phase") != "lobby": return
+	close()
+	changed.emit()
+	lobby_dissolved.emit()
+
+signal lobby_dissolved
+
 func _receive_client_identity(message:Dictionary) -> bool:
-	if not _identity_inbox.handles(message): return false
-	var state:Dictionary = {"authority_host":authority_host != null,"server_request":not _server_request.is_empty(),"identity_sent":_identity_sent,"authenticated":identity_authenticated,"profile":identity_profile,"lan_context":_lan_identity_context,"connection":transport.peer_id(),"data_revision":data_revision,"assets_installed":_assets.is_installed() if message.get("kind") == "identity" else false,"resume_token_length":RESUME_TOKEN_BYTES * 2}
-	var result:Dictionary = _identity_inbox.receive(message,state,player_identity)
-	if result.has("lan_context"): _lan_identity_context = result.lan_context
-	if result.has("authenticated"): identity_authenticated = result.authenticated
-	if result.has("admin"): identity_is_admin = result.admin
-	if result.has("request_floor"): _seq = maxi(_seq,result.request_floor)
-	if result.has("inheritance_ticket"): _inheritance_ticket = result.inheritance_ticket
-	if result.has("resume_ticket"):
-		_resume_ticket = result.resume_ticket
-		_resume_inflight = false
-	for intent in result.requests: request(intent.kind,intent.args)
-	if result.has("candidates"): inheritance_candidates_received.emit(result.candidates)
-	if result.has("inheritance_ticket"): inheritance_ticket_received.emit(_inheritance_ticket.member)
-	if result.get("changed",false): changed.emit()
-	return true
+	return preload("res://scripts/net/session/client_identity_install.gd").receive(self, message)
 
 func _receive(sender: int, message: Dictionary) -> void:
 	var kind = message.get("kind")
@@ -789,6 +868,21 @@ func _receive(sender: int, message: Dictionary) -> void:
 	if not _host:
 		if sender != 1:
 			return
+		if kind == "host_lobby_closed":
+			if authority_host != null or not _server_request.is_empty() or not identity_authenticated or view.get("phase") != "lobby": return
+			if not message.get("room") is String or not message.get("instance_id") is String or message.room.is_empty() or message.instance_id.is_empty(): return
+			if message.room != _lan_identity_context.get("room") or message.instance_id != _lan_identity_context.get("instance"): return
+			_finish_lobby_departure.call_deferred(_request_generation)
+			return
+		if kind == "lan_restore_refused":
+			if authority_host != null or not _server_request.is_empty() or not identity_authenticated or view.get("authority_host_mode") != "lan": return
+			if not message.get("room") is String or not message.get("instance_id") is String or message.room.is_empty() or message.instance_id.is_empty(): return
+			if message.room != _lan_identity_context.get("room") or message.instance_id != _lan_identity_context.get("instance"): return
+			var generation:int = _request_generation
+			_set_lan_restore_result("这次未能恢复对局。")
+			if generation == _request_generation: request("lan_restore_seen", {"room":message.room,"instance_id":message.instance_id})
+			return
+		if not lan_restore_result.is_empty(): return
 		if _server_data_inbox.handles(message):
 			var result:Dictionary = _server_data_inbox.receive(connection,message,view.get("owner") == peer_id() and view.get("phase") == "lobby",view.get("members",[]),_catalog_transfer,transport.max_packet_bytes,_request_generation)
 			if result.get("clear_error",false): error = ""
@@ -797,6 +891,12 @@ func _receive(sender: int, message: Dictionary) -> void:
 				rejected.emit(error)
 			if result.changed: changed.emit()
 			return
+		if message.get("kind") == "match_exit_close":
+			var vote:Dictionary = read_actions().get("exit_vote", {})
+			if not _server_request.is_empty() and message.get("vote_id") is String and message.vote_id == vote.get("vote_id", "") and vote.get("saved") == true and message.get("saved") == true and message.get("exited") is bool and message.get("released") is bool and message.get("reason") is String:
+				exit_close_status = message.duplicate(true)
+				changed.emit()
+			return
 		if message.get("kind") == "match_command_result":
 			_accept_match_command_result(message)
 			return
@@ -804,13 +904,23 @@ func _receive(sender: int, message: Dictionary) -> void:
 		if message.get("kind") == "server_admin_result":
 			if identity_authenticated and message.get("response") is Dictionary: server_admin_result_received.emit(message.response)
 			return
+		if kind == "archive_result":
+			if not _server_request.is_empty() and message.get("result") is Dictionary: archive_result_received.emit(message.result)
+			return
 		if message.get("kind") == "server_notice":
 			if not _server_request.is_empty() and message.get("text") is String:
 				server_notice_received.emit(message.text)
 			return
 
 		if message.get("kind") == "server_attached" and not _server_request.is_empty() and _server_peer_id == 0:
-			if message.get("room") is String and message.get("peer_id") is int and message.peer_id > 1:
+			var id = message.get("route_id")
+			if not id is String or id.is_empty():
+				error = "服务器未提供房间连接标识，请核对程序版本"
+				rejected.emit(error)
+				return
+			if id != _server_route_id and message.get("room") is String and message.get("peer_id") is int and message.peer_id > 1:
+				if not _server_route_id.is_empty(): _match_inbox.reconnect_reset()
+				_server_route_id = id
 				server_room_id = message.room
 				server_room_code = message.get("code", message.room) if message.get("code", message.room) is String else message.room
 				_server_peer_id = message.peer_id
@@ -870,6 +980,14 @@ func _receive(sender: int, message: Dictionary) -> void:
 					request("server_data_catalog", {})
 				changed.emit()
 		elif message.get("kind") == "error" and message.get("reason") is String:
+			var diagnostic = message.get("diagnostic")
+			if diagnostic is Dictionary and diagnostic.get("code") == "room_route_lost":
+				if _server_peer_id > 1 and diagnostic.get("route_id") == _server_route_id and diagnostic.get("room") == server_room_id:
+					_server_peer_id = 0
+					error = message.reason
+					changed.emit()
+					rejected.emit(error)
+				return
 			if message.get("seq") is int and _match_request_results.has(message.seq):
 				if not _consume_match_result(message.seq, false, message.reason): return
 				changed.emit()
@@ -884,17 +1002,14 @@ func _receive(sender: int, message: Dictionary) -> void:
 			changed.emit()
 		return
 	if message.get("kind") in ["blob_chunk", "provider_blob_error"]:
+		# 来源、成员绑定与在线门留在 Session；分块与提供者错误的解释归 blobs。
 		if connection != 1 and not _member_by_peer.has(connection): return
 		if not room.members.has(sender) or not room.members[sender].connected:
 			return
-		if message.get("kind") == "provider_blob_error" and message.get("key") is String:
-			blobs.cancel_blob(sender, message.key)
-			error = "提供者的文件不可用"
+		var provider_result: Dictionary = blobs.receive_provider(sender, message)
+		if provider_result.has("error"):
+			error = provider_result.error
 			rejected.emit(error)
-		elif message.get("key") is String and message.get("offset") is int and message.get("bytes") is PackedByteArray:
-			if not blobs.accept(sender, message.key, message.offset, message.bytes):
-				error = blobs.error
-				rejected.emit(error)
 		return
 	if message.get("kind") != "join" and connection != 1 and not _member_by_peer.has(connection):
 		_reject_request(connection, sender, message, "连接已无房间操作权限")
@@ -909,9 +1024,24 @@ func _receive(sender: int, message: Dictionary) -> void:
 		_reject_request(connection, sender, message, "连接已无房间操作权限")
 		return
 	_received_seq[connection] = message.seq
+	if message.kind == "match_command" and room.phase == "restoring":
+		_deliver_match_result(connection, message.seq, false, RESTORE_COMMAND_REFUSAL)
+		return
 	var args: Dictionary = message.args
 	var ok := false
 	room.error = ""
+	if match_exit.synchronize(self): _publish_match()
+	if match_exit.handles(message.kind):
+		var exit_result:Dictionary = match_exit.receive(self, sender, message.kind, args)
+		if not exit_result.ok:
+			_reject_request(connection, sender, message, exit_result.reason)
+		else:
+			_publish_match()
+			_deliver_match_result(connection, message.seq, true, "")
+		return
+	if match_exit.blocked() and (message.kind in ["match_command", "match_finished_lobby", "broadcast_confirm_absent"] or _host_guard_inbox.handles(message.kind)):
+		_reject_request(connection, sender, message, "保存退出投票期间对局已暂停")
+		return
 	# 全局授权顺序仍在上方；模块只收到已认证且在线的稳定成员编号。
 	if _host_room_inbox.handles(message.kind):
 		ok = _host_room_inbox.receive(room,sender,message.kind,args,member_data_ready(sender),require_room_data and (data_revision <= 0 or _rules_revision != data_revision),_selection_config,selection_modes,_masters,_servants,_host_room_selection_rules,configure_selection)
@@ -961,6 +1091,13 @@ func _receive(sender: int, message: Dictionary) -> void:
 			_publish_match()
 		return
 	match message.kind:
+		"archive_list", "archive_inspect", "archive_restore":
+			var trusted = message.get("gateway_archive",{})
+			if authority_host_mode != "dedicated" or not dedicated or not trusted is Dictionary or archive_requested.get_connections().is_empty():
+				_fail(sender,"当前会话不提供服务器选档",_request_sequence(message))
+				return
+			archive_requested.emit(sender,message.kind,args,trusted,_request_sequence(message))
+			return
 		"identity_candidates", "identity_inherit":
 			var trusted = message.get("gateway_inheritance",{})
 			if authority_host_mode in ["lan","p2p"]:
@@ -1064,8 +1201,8 @@ func _receive(sender: int, message: Dictionary) -> void:
 				return request_authority.submit(sender,sequence,command,params)
 			var command_result:Dictionary = _host_match_request_inbox.receive(message.kind,args,submit,request_authority.get.bind("error"))
 			ok = command_result.ok
-			# 引擎拒绝也可能清除等待或续行；失败后同样发布实际状态。
-			if command_result.dispatched: _publish_match()
+			# 只有被接受的命令推进状态；被拒也重发会让客户端手里永远是被新一轮取代的序号。
+			if command_result.dispatched and ok: _publish_match()
 			if not ok:
 				_reject_request(connection, sender, message, command_result.reason)
 				return
@@ -1112,7 +1249,7 @@ func _receive(sender: int, message: Dictionary) -> void:
 			if finish_generation != _request_generation or _request_reset_in_progress: return
 			# 只有权威收尾及 room 迁移真实成功，才能交付本请求的 accepted。
 			# match_reset/大厅与回执可以跨通道乱序；消费方仍须同时等完成态。
-			_deliver_match_result(connection, message.seq, true, "")
+			_deliver_match_result(connection, message.seq, true, str(finished.reason))
 			if finish_generation != _request_generation or _request_reset_in_progress: return
 			for id in _peers:
 				if room.members.has(id): _send(id, {"kind":"match_reset"}, 1)
@@ -1120,6 +1257,11 @@ func _receive(sender: int, message: Dictionary) -> void:
 			return
 
 		"join":
+			# 程序版本门先于身份 codec 与房间写入：不同构建的客户端不得进房。
+			var version_reason:String = _program_version_reason(message.get("program"))
+			if not version_reason.is_empty():
+				transport.send(connection,{"kind":"error","seq":_request_sequence(message),"reason":version_reason})
+				return
 			if _host_identity_request_codec.validate(message.kind,args).ok:
 				ok = _join_identity(connection,args)
 				if not ok:
@@ -1163,6 +1305,7 @@ func _receive(sender: int, message: Dictionary) -> void:
 
 func _publish(persist_recovery:bool = true) -> void:
 	if _restore_failed_closed or _restore_in_progress or _begin_in_progress: return
+	if match_exit.synchronize(self) and room.phase == "playing": _publish_match()
 	var state: Dictionary = room.snapshot()
 	state.password_required = not room_password.verifier.is_empty()
 	state.can_start = room.can_start() and data_ready()
@@ -1242,8 +1385,10 @@ func download_provider_blob(provider: int, key: String, size: int) -> bool:
 
 ## 大厅组合根：准备流程只取得现有内容能力，不取得整个 session。
 func create_data_preparation() -> RefCounted:
-	return preload("res://scripts/net/validation/room_data_preparation.gd").new(
+	var preparation = preload("res://scripts/net/validation/room_data_preparation.gd").new(
 		_data_preparation_settings, _data_preparation_humans, blobs, publish_blob, download_provider_blob)
+	preparation.validation_version = program_version()
+	return preparation
 
 func _data_preparation_settings() -> Dictionary:
 	return room.settings
@@ -1358,12 +1503,20 @@ func _consume_match_result(sequence: int, ok: bool, reason: String) -> bool:
 	if not _match_request_results.has(sequence) or _match_request_results[sequence]: return false
 	var generation: int = _request_generation
 	_match_request_results[sequence] = true # 发 signal 前标记，防止重入消费。
-	if not ok: error = reason
+	var stale_view := not ok and reason == "视图已过期"
+	var switching := not ok and reason == RESTORE_COMMAND_REFUSAL
+	if not ok and not stale_view and not switching: error = reason
 	request_completed.emit(sequence, ok, reason)
 	if not ok and generation == _request_generation and not _request_reset_in_progress:
 		request_rejected.emit(sequence, reason)
 		if generation != _request_generation or _request_reset_in_progress: return true
-		rejected.emit(reason)
+		if stale_view:
+			# 权威仍拒绝旧请求并发布新视图；这里只提示，不重发也不抹掉其他错误。
+			server_notice_received.emit("阶段已推进，请按当前状态操作。")
+		elif switching:
+			server_notice_received.emit(reason)
+		else:
+			rejected.emit(reason)
 	return true
 
 func _deliver_match_result(connection: int, sequence: int, ok: bool, reason: String) -> void:
@@ -1498,7 +1651,8 @@ func _prepare_rule_data(task, config:Dictionary) -> Dictionary:
 	if rules == null: return {}
 	var directory: String = task.directory.path_join("validation-data")
 	var validator = preload("res://scripts/net/validation/room_data_validator.gd").new()
-	if not validator.validate(directory, task.approved_files):
+	var reused:bool = task is RoomValidationTask and not task.reused_manifest_digest.is_empty() and task.reused_manifest_digest == preload("res://scripts/net/content/content_cache.gd").digest(var_to_bytes(task.approved_files))
+	if not reused and not validator.validate(directory, task.approved_files):
 		error = "\n".join(validator.errors)
 		return {}
 	var assets = preload("res://scripts/net/content/room_assets.gd").new()
@@ -1540,6 +1694,30 @@ func _restore_room_rules() -> void:
 	_previous_content_environment = {}
 	_room_rules_active = false
 	_rules_revision = 0
+
+## 本机单机局入口（D90.19-116）：选人已在本机界面完成，直接把「选人结果＋座位归属」装进房间，
+## 房间阶段按真实规则推进（房主准备→开始），开局走现有 begin_match 请求（含录制）。
+## 只负责这一件事：不建连接、不选人、不显示任何界面；联机路径不经过这里。
+func begin_local_match(rules, seats: Dictionary) -> Error:
+	if not _host or room.phase != "lobby" or match_authority.started or _restore_failed_closed or _restore_in_progress or _begin_in_progress:
+		return ERR_UNAVAILABLE
+	if not selection.adopt(rules, seats):
+		error = selection.error
+		return ERR_INVALID_PARAMETER
+	if not room.set_ready(1, true) or not room.start(1):
+		error = room.error
+		return ERR_UNAVAILABLE
+	local_solo = true
+	request("begin_match", {})
+	if room.phase != "playing":
+		local_solo = false
+		return ERR_CANT_CREATE
+	return OK
+
+## 转发推进暂停令牌给权威端（见 NetworkMatchAuthority.hold_advance）；只有房主会话持有权威端，客机忽略。
+func hold_match_advance(owner: String, held: bool, max_seconds: float = -1.0) -> void:
+	if _host:
+		match_authority.hold_advance(owner, held, max_seconds)
 
 func configure_selection(config: Dictionary, masters: Array, servants: Array) -> bool:
 	if not _host or room.phase != "lobby" or not config.get("script") is String:
@@ -1602,61 +1780,38 @@ func _room_seats() -> Dictionary:
 	for _index in range(int(room.settings.ai_count)): seats[seats.size()] = 0
 	return seats
 
-func new_archive_folder() -> String:
-	return archive_root.path_join(Time.get_datetime_string_from_system().replace(":", "-") + "_" + Crypto.new().generate_random_bytes(12).hex_encode())
+## 文件名帮助玩家找回本局；正式恢复仍校验档内身份，不依赖名字。
+func new_archive_path() -> String:
+	var names := PackedStringArray()
+	for member in room.members.values():
+		if member.get("spectator", true): continue
+		var display_name:String = str(member.get("name", "")).strip_edges()
+		if not display_name.is_empty(): names.append(display_name)
+	var label := "、".join(names) if not names.is_empty() else archive_label
+	return archive_root.path_join(archive_file_name(Time.get_datetime_string_from_system(), label, Crypto.new().generate_random_bytes(12).hex_encode()))
+
+## 纯函数：不能当文件名的字符换下划线，房间名截到 max_label 个字；名字只给人看。
+static func archive_file_name(time:String, label:String, suffix:String, max_label:int = 40) -> String:
+	var parts:Array = [_file_safe(time)]
+	var cleaned:String = _file_safe(label.strip_edges()).left(max_label)
+	if not cleaned.is_empty(): parts.append(cleaned)
+	parts.append(_file_safe(suffix))
+	return "_".join(parts) + ".fatesave"
+
+static func _file_safe(text:String) -> String:
+	var out:String = ""
+	for character in text:
+		out += "_" if character.unicode_at(0) < 32 or character in "/\\:<>\"|?*" else character
+	return out.strip_edges().rstrip(".")
 
 func load_recovery_state(path:String) -> bool:
-	if not FileAccess.file_exists(path): return false
-	var state = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not state is Dictionary or not state.get("room") is Dictionary: return false
-	# 旧格式没有批准快照；不能猜 data_revision、room_files 或 provider 的含义。
-	var schema:Dictionary = preload("res://scripts/net/session/recovery_seat_json.gd").integer(state.get("recovery_schema_version"), RECOVERY_SCHEMA_VERSION)
-	if not schema.ok or schema.value != RECOVERY_SCHEMA_VERSION:
-		error = "恢复文件格式不兼容，拒绝猜测旧字段"
+	var loaded:Dictionary = RecoveryLoader.read(path, {"schema":RECOVERY_SCHEMA_VERSION, "snapshot_version":APPROVED_DATA_SNAPSHOT_VERSION, "max_file_bytes":blobs.cache.max_file_bytes, "identity_binding_required":_identity_binding_required})
+	if not loaded.ok:
+		if not loaded.error.is_empty(): error = loaded.error
 		return false
-	var approved:Dictionary = decode_approved_data_snapshot(state.get("approved_data_snapshot"))
-	if not approved.ok:
-		error = "恢复文件缺少有效的已批准数据清单快照"
-		return false
-	if not state.get("management_paused",false) is bool: return false
-	if not preload("res://scripts/net/identity/room_password.gd").valid_state(state.get("room_password",{})): return false
-	var saved:Dictionary = state.room
-	var decoded_revision:Dictionary = preload("res://scripts/net/session/recovery_seat_json.gd").integer(state.get("data_revision"), 2147483646)
-	if not decoded_revision.ok or approved.snapshot.revision != decoded_revision.value:
-		error = "批准清单快照版本与数据版本不一致"
-		return false
-	var saved_data_revision:int = decoded_revision.value
-	if saved.get("phase") in ["playing", "restoring"] and approved.snapshot.files.is_empty():
-		error = "活动恢复缺少已采用数据"
-		return false
-	for key in ["owner", "revision"]:
-		var number = saved.get(key)
-		if not (number is int or number is float) or not is_finite(float(number)) or number < 0 or number > 2147483647 or floor(float(number)) != number: return false
-	if not saved.get("settings") is Dictionary: return false
-	var decoded_settings:Dictionary = Room.decode_json_settings(saved.settings)
-	if not decoded_settings.ok:
-		error = decoded_settings.error
-		return false
-	saved.settings = decoded_settings.settings
-	if not saved.get("members") is Dictionary or saved.get("phase") not in ["lobby", "selecting", "playing", "restoring"]: return false
-	for raw_id in saved.members:
-		if not str(raw_id).is_valid_int() or int(raw_id) <= 0 or int(raw_id) > 2147483647: return false
-		var member = saved.members[raw_id]
-		if not member is Dictionary or not member.get("name") is String or not member.get("spectator") is bool: return false
-	if int(saved.owner) > 0 and not saved.members.has(str(int(saved.owner))): return false
-	var decoded_seats:Dictionary = preload("res://scripts/net/session/recovery_seat_json.gd").decode(state)
-	if not decoded_seats.ok:
-		error = decoded_seats.error
-		return false
-	for field in ["resume_hashes", "resume_previous"]:
-		if not state.get(field) is Dictionary: return false
-		for raw_id in state[field]:
-			if not str(raw_id).is_valid_int(): return false
-			var value = state[field][raw_id]
-			if not value is String: return false
-	if not preload("res://scripts/net/identity/member_identity_bindings.gd").valid_state(state,_identity_binding_required):
-		error = "恢复文件缺少或包含无效成员密钥绑定，拒绝覆盖既有状态"
-		return false
+	var state:Dictionary = loaded.state
+	var saved:Dictionary = loaded.saved
+	var decoded_seats:Dictionary = loaded.decoded_seats
 	recovery_state_path = path
 	_identity_binding_required = state.get("identity_binding_required",false)
 	_inheritance_sequences = state.get("inheritance_sequences",{}).duplicate()
@@ -1666,7 +1821,7 @@ func load_recovery_state(path:String) -> bool:
 		_member_identities[int(raw_id)] = state.member_identities[raw_id]
 	management_paused = state.get("management_paused",false)
 	room_password.verifier = state.get("room_password",{}).duplicate(true)
-	data_revision = int(saved_data_revision)
+	data_revision = int(loaded.data_revision)
 	if saved.get("settings") is Dictionary: room.settings = saved.settings.duplicate(true)
 	room.owner = int(saved.owner)
 	room.revision = int(saved.revision)
@@ -1688,27 +1843,12 @@ func load_recovery_state(path:String) -> bool:
 		if str(raw_id).is_valid_int() and state.resume_previous[raw_id] is String: _resume_previous[int(raw_id)] = state.resume_previous[raw_id]
 	_recovery_bindings = decoded_seats.bindings.duplicate()
 	_recovery_seat_kinds = decoded_seats.seat_kinds.duplicate()
-	room_files = approved.snapshot.files.duplicate(true)
-
+	room_files = loaded.approved.snapshot.files.duplicate(true)
 	return true
 
 func decode_approved_data_snapshot(value:Variant) -> Dictionary:
-	var numbers = preload("res://scripts/net/session/recovery_seat_json.gd")
-	if not value is Dictionary or value.size() != 3: return {"ok":false}
-	var version:Dictionary = numbers.integer(value.get("version"), APPROVED_DATA_SNAPSHOT_VERSION)
-	var revision:Dictionary = numbers.integer(value.get("revision"), 2147483646)
-	if not version.ok or version.value != APPROVED_DATA_SNAPSHOT_VERSION or not revision.ok or not value.get("files") is Array: return {"ok":false}
-	var files:Array = []
-	for item in value.files:
-		if not item is Dictionary or item.size() != 3 or not item.get("path") is String or not item.get("hash") is String: return {"ok":false}
-		var size:Dictionary = numbers.integer(item.get("size"), blobs.cache.max_file_bytes)
-		if not size.ok: return {"ok":false}
-		files.append({"path":item.path, "hash":item.hash, "size":size.value})
-	# 未批准的初始大厅明确 revision=0、files=[]；不能让该表示恢复活动对局。
-	if files.is_empty():
-		if revision.value != 0: return {"ok":false}
-	elif revision.value <= 0 or not preload("res://scripts/net/content/room_data_assembler.gd").new().validate(files, blobs.cache.max_file_bytes): return {"ok":false}
-	return {"ok":true, "snapshot":{"version":version.value, "revision":revision.value, "files":files}}
+	return RecoveryLoader.decode_approved(value, APPROVED_DATA_SNAPSHOT_VERSION, blobs.cache.max_file_bytes)
+
 
 func _persist_recovery_state() -> bool:
 	if recovery_state_path.is_empty() or not _host: return false
@@ -1741,22 +1881,20 @@ func _persist_recovery_state() -> bool:
 		error = "恢复状态缺少有效已采用数据快照"
 		_report_recovery_save_failure("snapshot")
 		return false
-	if authority_host_mode in ["lan","p2p"] and match_authority.started and match_authority.recorder != null:
+	if authority_host_mode in ["lan","p2p","dedicated"] and match_authority.started and match_authority.recorder != null:
 		var recorder = match_authority.recorder
-		if recorder == null or recorder.journal._file == null:
+		if recorder == null or not recorder.save.is_open():
 			_report_recovery_save_failure("snapshot")
 			return false
-		var archive:String = recorder.journal._file.get_path_absolute().get_base_dir()
-		var identity_path:String = archive.path_join("restore-identity.json")
-		if not paths.checked(archive_root,identity_path,true) or not paths.checked(archive_root,identity_path+".tmp",true):
-			_report_recovery_save_failure("path")
-			return false
-		if not FileAccess.file_exists(identity_path):
-			var identity_state:Dictionary = {"room":snapshot,"bindings":bindings,"seat_kinds":seat_kinds,"identity_binding_required":true,"member_identities":_member_identities.duplicate(),"resume_hashes":_resume_hashes.duplicate(),"resume_previous":_resume_previous.duplicate(),"inheritance_sequences":_inheritance_sequences.duplicate(),"inheritance_audit":_inheritance_audit.duplicate(true),"approved_data_snapshot":approved.snapshot}
-			var identity_error:Error = preload("res://scripts/net/server/server_console_channel.gd").write_json(identity_path,identity_state)
-			if identity_error != OK:
-				_report_recovery_save_failure("write", null, identity_error)
+		# 恢复身份作为附属记录写进存档文件（D90.19-47），每份存档只写一次；JSON 往返保持与旧 restore-identity.json 相同的数据形状。
+		if _archive_identity_path != recorder.save.path:
+			var identity_state:Dictionary = {"room":snapshot,"bindings":bindings,"seat_kinds":seat_kinds,"identity_binding_required":_identity_binding_required,"member_identities":_member_identities.duplicate(),"resume_hashes":_resume_hashes.duplicate(),"resume_previous":_resume_previous.duplicate(),"inheritance_sequences":_inheritance_sequences.duplicate(),"inheritance_audit":_inheritance_audit.duplicate(true),"approved_data_snapshot":approved.snapshot}
+			var record = JSON.parse_string(JSON.stringify(identity_state))
+			record["kind"] = RESTORE_IDENTITY_KIND
+			if not recorder.append_side_record(record) or not recorder.save.flush():
+				_report_recovery_save_failure("write", null, ERR_FILE_CANT_WRITE)
 				return false
+			_archive_identity_path = recorder.save.path
 	var file:=FileAccess.open(temporary, FileAccess.WRITE)
 	if file == null:
 		var open_error:Error = FileAccess.get_open_error()
@@ -1824,232 +1962,26 @@ func restore_crashed_match(source:String) -> bool:
 			error = "崩溃恢复须等待当前实例认证房主及全部原真人"
 			return false
 		_lan_restore_authorized = true # 只有当前活世代检查通过才授予一次性许可。
-	return await restore_local_match(source)
+	return await _restore_match_source(source, true)
 
 ## 仅供本机房主界面调用；不注册远端路径消息，不在重放中运行房间 AI。
 func restore_local_match(source:String) -> bool:
-	if authority_host_mode in ["lan","p2p"] and not _lan_restore_authorized:
-		error = "LAN/P2P 恢复必须经过本机实例绑定 IPC 授权"
-		return false
-	_lan_restore_authorized = false
-	if _restore_failed_closed or _restore_in_progress or _begin_in_progress:
-		return false
-	error = ""
-	# 共享UI进程无法撤销全局RNG/原生await栈；只允许可退出的独立权威工作进程。
-	if not dedicated:
-		error = "共享进程不能原子恢复存档；请使用独立权威工作进程"
-		return false
-	if not _host or room.phase not in ["lobby", "restoring"] or match_authority.started:
-		error = "只有独立权威工作进程能在大厅恢复存档"
-		return false
-	var journal_script = preload("res://scripts/match/match_journal.gd")
-	if GameStart._started or journal_script.audit_writer != null or journal_script.audit_replaying:
-		error = "当前全局规则或录制器仍活跃，不能原子恢复；须先结束原局"
-		return false
-	var bindings:Dictionary = _recovery_bindings.duplicate()
-	var parsed:Dictionary = journal_script.new().read_all(source.path_join("match.log"))
-	if not parsed.ok or parsed.records.is_empty():
-		error = str(parsed.error) if not parsed.ok else "恢复存档没有初始记录"
-		return false
-	var validation:Dictionary = preload("res://scripts/net/session/recovery_seat_bindings.gd").validate(parsed.records[0], bindings, room.members)
-	if not validation.ok:
-		error = validation.error
-		return false
-	if not validation.required.is_empty() and room.owner <= 0:
-		error = "原真人恢复须等待已重连房主"
-		return false
-	for member in validation.required:
-		if not room.members[member].get("connected", false):
-			error = "等待全部原真人重连后恢复"
-			return false
-	if recovery_state_path.is_empty():
-		error = "独立恢复必须配置持久化回执路径"
-		return false
-	var approved:Dictionary = decode_approved_data_snapshot({"version":APPROVED_DATA_SNAPSHOT_VERSION, "revision":data_revision, "files":room_files.duplicate(true)})
-	if not approved.ok or approved.snapshot.files.is_empty():
-		error = "恢复必须提供已采用数据快照，不能从存档重建批准清单"
-		return false
-	var approved_files:Array = approved.snapshot.files.duplicate(true)
-	var approved_manifest:Dictionary = {}
-	for item in approved_files:
-		# MatchReplay 的正式存档枚举显式排除 tag_list.json。
-		if item.path.get_file() != "tag_list.json": approved_manifest[item.path] = item.hash
-	if parsed.records[0].get("data") != approved_manifest:
-		error = "恢复存档与已采用数据快照不一致"
-		return false
-	var fixed_root:String = LoadHelper.get_data_dir()
-	if not preload("res://scripts/net/validation/room_data_validator.gd").new().validate(fixed_root, approved_files):
-		error = "已采用固定数据副本校验失败"
-		return false
-	# 固定数据已校验；原值安装只取得事务入口 token，不改变路径权限。
-	var previous_environment:Dictionary = ContentEnvironmentScope.install(LoadHelper.session_data_dir, LoadGame.stored_jsons_path)
-	var original_room = room
-	var original_snapshot:Dictionary = room.snapshot().duplicate(true)
-	_restore_trace_id += 1
-	_restore_trace_snapshot = original_snapshot.duplicate(true)
-	_restore_trace_poll = 0
-	_restore_checkpoint_reason = ""
-	_restore_trace("enter")
-	var target:String = new_archive_folder()
-	var marker:String = target + ".restore-pending"
-	if FileAccess.file_exists(marker) or DirAccess.dir_exists_absolute(marker) or FileAccess.file_exists(target) or DirAccess.dir_exists_absolute(target):
-		error = "恢复目标或未提交哨兵已存在，不覆盖"
-		return false
-	# 同级哨兵先于任何重放副作用；未提交副本不能被重启扫描选为源。
-	if DirAccess.make_dir_recursive_absolute(archive_root) != OK:
-		error = "无法建立恢复隔离目录"
-		return false
-	var pending := FileAccess.open(marker, FileAccess.WRITE)
-	if pending == null:
-		error = "无法建立恢复未提交哨兵"
-		return false
-	pending.store_string("pending")
-	pending.flush()
-	var marker_error:Error = pending.get_error()
-	pending.close()
-	if marker_error != OK:
-		error = "恢复未提交哨兵写入失败"
-		return false
-	_restore_cancelled = false
-	_restore_in_progress = true
-	var maintenance:Callable = _restore_checkpoint.bind(original_room, original_snapshot)
-	_restore_stage("archive_begin")
-	var candidate = preload("res://scripts/net/authority/match_authority.gd").new()
-	if not candidate.declare_broadcast_confirmation(_broadcast_confirmation_capable): return false
-	_restore_trace("await_before")
-	var recovered:bool = await candidate.restore_archive(source, bindings, target, maintenance)
-	_restore_trace("await_after", {"recovered":recovered})
-	_restore_stage("archive_return")
-	if not maintenance.call():
-		return _fail_closed_restore(candidate, previous_environment, _restore_checkpoint_reason if not _restore_checkpoint_reason.is_empty() else "恢复维护失败，原子恢复不可用")
-	if not recovered:
-		return _fail_closed_restore(candidate, previous_environment, candidate.error)
-	# 副本只作为规则重放源；对外仍发布事务输入的固定快照，不扫描 provider。
-	var files:Array = approved_files.duplicate(true)
-	_restore_stage("blob_publish_begin")
-	for item in files:
-		if not maintenance.call():
-			return _fail_closed_restore(candidate, previous_environment, "固定数据发布期间恢复取消或房间变化")
-		var bytes:PackedByteArray = FileAccess.get_file_as_bytes(fixed_root.path_join(item.path))
-		if bytes.size() != item.size or publish_blob(bytes) != item.hash:
-			return _fail_closed_restore(candidate, previous_environment, "恢复期间固定数据副本变化")
-	_restore_stage("blob_publish_end")
-	if not maintenance.call():
-		return _fail_closed_restore(candidate, previous_environment, "固定数据发布后恢复取消或房间变化")
-	var assets = preload("res://scripts/net/content/room_assets.gd").new()
-	_restore_stage("assets_install_begin")
-	if not _can_publish_room_files(files) or not assets.install(files, fixed_root, blobs.cache.max_file_bytes, maintenance):
-		var reason:String = error if not error.is_empty() else (assets.error if not assets.error.is_empty() else "无法发布完整已采用数据")
-		return _fail_closed_restore(candidate, previous_environment, reason)
-	_restore_stage("assets_install_end")
-	if not maintenance.call():
-		return _fail_closed_restore(candidate, previous_environment, "固定数据提交前恢复取消或房间变化")
-	_restore_stage("room_commit_begin")
-	if not _room_rules_active:
-		_previous_content_environment = previous_environment
-		_room_rules_active = true
-	match_authority = candidate
-	# 在恢复提交而非数据 barrier / 首 view 建立水位。
-	match_authority.bind_notification_boundary(1)
-	for member in room.members:
-		match_authority.bind_notification_boundary(member)
-	selection = preload("res://scripts/net/authority/selection_authority.gd").new()
-	_clear_match_views()
-	require_room_data = true
-	_rules_revision = data_revision + 1
-	room.phase = "restoring"
-	_commit_room_files(files, assets, false)
-	# 此后的快照包含本事务合法的 phase/revision/ready 变更，不比较旧快照。
-	var committed_snapshot:Dictionary = room.snapshot().duplicate(true)
-	_restore_stage("room_commit_end")
-	if not _restore_checkpoint(original_room, committed_snapshot):
-		return _fail_closed_restore(candidate, previous_environment, "恢复持久化前连接中断或取消")
-	_restore_stage("persist_begin")
-	if not recovery_state_path.is_empty() and not _persist_recovery_state():
-		return _fail_closed_restore(candidate, previous_environment, "恢复状态保存失败，候选未发布")
-	_restore_stage("persist_end")
-	if not _restore_checkpoint(original_room, committed_snapshot):
-		return _fail_closed_restore(candidate, previous_environment, "恢复持久化期间中断；磁盘可能已提交，候选未发布")
-	# recovery.json 可能已提交；哨兵删除失败不假称磁盘回滚。
-	if DirAccess.remove_absolute(marker) != OK:
-		return _fail_closed_restore(candidate, previous_environment, "恢复回执提交失败，磁盘可能已提交；候选未发布")
-	_restore_in_progress = false
-	# 已在上方提交，避免第二次落盘失败却广播。
-	_publish(false)
-	for id in _peers:
-		if room.members.has(id) and room.members[id].connected:
-			_send_room_files(id)
-	return true
+	return await _restore_match_source(source, false)
+
+func _restore_match_source(source:String, crash_recovery:bool) -> bool:
+	return await RestoreOps.restore_match_source(self, source, crash_recovery)
 
 func _fail_closed_restore(candidate, previous_environment:Dictionary, reason:String) -> bool:
-	_restore_failed_closed = true
-	candidate.close_archive()
-	close()
-	_recovery_bindings.clear()
-	ContentEnvironmentScope.restore(previous_environment)
-	GameStart.end_session()
-	preload("res://scripts/match/match_journal.gd").reset_audit_memory()
-	_restore_in_progress = false
-	error = "恢复失败并关闭会话（未回滚原对局）；请丢弃此会话并重启权威：" + reason
-	return false
+	return RestoreOps.fail_closed_restore(self, candidate, previous_environment, reason)
 
 func _maintain_restore_transport() -> bool:
-	if not _host or _restore_failed_closed or not _restore_in_progress or _restore_cancelled: return false
-	if not transport.is_connected_to_host():
-		_restore_cancelled = true
-		_restore_checkpoint_reason = "恢复期间原生连接已断开，原子恢复不可用"
-		_restore_trace("transport_unavailable")
-		return false
-	# 不解码/分派业务消息，不弹出被 _send 恢复守卫拒绝的 blob 队列。
-	# 原生连接事件仍可同步发出；close/断线只锁存取消，外层事务负责清理。
-	transport.keep_alive()
-	if not transport.is_connected_to_host():
-		_restore_cancelled = true
-		_restore_checkpoint_reason = "恢复维护后原生连接已断开，原子恢复不可用"
-		_restore_trace("transport_unavailable_after_poll")
-		return false
-	return _host and _restore_in_progress and not _restore_failed_closed and not _restore_cancelled
+	return RestoreOps.maintain_restore_transport(self)
 
 func _restore_checkpoint(original_room, original_snapshot:Dictionary) -> bool:
-	_restore_trace_poll += 1
-	var before:bool = room == original_room and _host and room.snapshot() == original_snapshot
-	if not before:
-		_restore_checkpoint_reason = "恢复连接已取消或断开，原子恢复不可用" if _restore_cancelled else "恢复期间房间已变化，原子恢复不可用"
-		_restore_trace("checkpoint_before_reject")
-		return false
-	var maintained:bool = _maintain_restore_transport()
-	var after:bool = room == original_room and _host and room.snapshot() == original_snapshot
-	if not maintained or not after:
-		if _restore_checkpoint_reason.is_empty(): _restore_checkpoint_reason = "恢复连接已取消或断开，原子恢复不可用" if _restore_cancelled else "恢复维护期间房间已变化，原子恢复不可用"
-	if not maintained or not after or _restore_trace_poll % 1000 == 1:
-		_restore_trace("maintenance_poll", {"maintained":maintained,"same_snapshot":after,"poll":_restore_trace_poll})
-	return maintained and after
+	return RestoreOps.restore_checkpoint(self, original_room, original_snapshot)
 
-# 仅输出显式安全字段与差异路径；不序列化身份、票据、nonce 或任意配置值。
 func _restore_trace(event:String, extra:Dictionary = {}) -> void:
-	if OS.get_environment("FD_RESTORE_TRANSACTION_TRACE") != "1": return
-	var current:Dictionary = room.snapshot()
-	var paths:Array = []
-	for field in ["owner","phase","revision","settings","members"]:
-		if _restore_trace_snapshot.has(field) and current.get(field) != _restore_trace_snapshot[field]:
-			if field in ["settings","members"]:
-				for key in current[field]:
-					if not _restore_trace_snapshot[field].has(key) or current[field][key] != _restore_trace_snapshot[field][key]:
-						if field == "members" and _restore_trace_snapshot[field].has(key):
-							var known_changes:int = paths.size()
-							for member_field in ["name","spectator","ready","connected"]:
-								if current[field][key].get(member_field) != _restore_trace_snapshot[field][key].get(member_field): paths.append("members/%s/%s" % [key,member_field])
-							if paths.size() == known_changes: paths.append("members/%s/unknown_field" % key)
-						elif field == "settings": paths.append("settings/" + (str(key) if key in ["capacity","minimum","ai_count","selection_mode","spectator_limit","runtime_guard","random_sim_enabled","random_sim_budget_sec"] else "unknown_field"))
-						else: paths.append(field + "/" + str(key))
-				for key in _restore_trace_snapshot[field]:
-					if not current[field].has(key): paths.append(field + "/" + str(key))
-			else: paths.append(field)
-	var online:Array = []
-	for member in room.members: online.append({"member":member,"connected":room.members[member].get("connected"),"ready":room.members[member].get("ready")})
-	var state:Dictionary = {"pid":OS.get_process_id(),"transaction":_restore_trace_id,"ticks_usec":Time.get_ticks_usec(),"event":event,"owner":room.owner,"phase":room.phase,"revision":room.revision,"members":online,"changed_paths":paths,"host":_host,"in_progress":_restore_in_progress,"cancelled":_restore_cancelled,"failed_closed":_restore_failed_closed,"transport_connected":transport.is_connected_to_host(),"checkpoint_reason":_restore_checkpoint_reason}
-	state.merge(extra)
-	print("RESTORE_TRANSACTION ", JSON.stringify(state))
+	RestoreOps.restore_trace(self, event, extra)
 
 func _restore_stage(stage:String) -> void:
 	if OS.get_environment("FD_RESTORE_STAGE_TIMING") != "1": return
@@ -2066,6 +1998,10 @@ func _publish_selection() -> void:
 func _clear_match_views() -> void:
 	_match_inbox.reset()
 	selection_view.clear()
+	match_authority.clear_visibility_history()
+
+func read_discard_report() -> Dictionary:
+	return _match_inbox.discard_report.duplicate()
 
 func read_match() -> Dictionary:
 	var state: Dictionary = _match_inbox.read_match()
@@ -2076,14 +2012,15 @@ func read_pending() -> Dictionary:
 	return _map_assets(pending, false) if data_revision > 0 else pending
 
 func match_commands_available() -> bool:
-	if not _host and not transport.is_connected_to_host(): return false
+	if not _host and not match_connection_live(): return false
 	var actions:Dictionary = read_actions()
-	return not actions.get("guard",{}).get("paused",false) and not actions.get("connection_wait",{}).get("paused",false) and not actions.get("management_paused",false)
+	return not actions.get("guard",{}).get("paused",false) and not actions.get("connection_wait",{}).get("paused",false) and not actions.get("management_paused",false) and not actions.get("exit_vote",{}).get("paused",false)
 
 func install_room_assets(directory: String) -> bool:
 	if data_revision <= 0 or not _assets.install(room_files, directory, blobs.cache.max_file_bytes):
 		error = _assets.error
 		return false
+	_assets.image_fallback_root = LoadHelper.resolve_path(LoadHelper.DATA_DIR_NAME)
 	changed.emit()
 	return true
 
@@ -2123,7 +2060,9 @@ func _disconnected_players() -> Array:
 
 func _match_actions_base(peer: int) -> Dictionary:
 	var waiting:Array = _disconnected_players()
-	var actions:Dictionary = match_authority.actions_for(peer) if waiting.is_empty() and not management_paused else {}
+	match_exit.synchronize(self)
+	var actions:Dictionary = match_authority.actions_for(peer) if waiting.is_empty() and not management_paused and not match_exit.blocked() else {}
+	actions["exit_vote"] = match_exit.projection(peer, peer == room.owner)
 	actions["management_paused"] = management_paused
 	var names:Array = []
 	for pid in waiting:
@@ -2131,7 +2070,7 @@ func _match_actions_base(peer: int) -> Dictionary:
 	actions["connection_wait"] = {"paused":not waiting.is_empty(), "players":waiting, "names":names}
 	var status: Dictionary = EffectManager.runtime_guard_status()
 	# 只有当前房主收到异常效果归属，其他连接仅知道等待状态。
-	actions["guard"] = {"paused": status.paused, "can_continue": status.paused and peer == room.owner and not management_paused}
+	actions["guard"] = {"paused": status.paused, "can_continue": status.paused and peer == room.owner and not management_paused and not match_exit.blocked()}
 	if status.paused and peer == room.owner:
 		actions["guard"]["diagnostic"] = match_authority.guard_diagnostic()
 	if peer == room.owner and match_authority.recorder != null:
@@ -2144,19 +2083,35 @@ func _bind_match() -> void:
 		if room.members.has(peer):
 			_send(peer, {"kind": "match_bind", "observer": match_authority.observer_for(peer)}, 1)
 
+## 公开的「按当前规则状态重新发布一次对局视图」入口：给只改了规则数据、需要画面立刻跟上的调用方（如调试控制台）。
+## 只转调 _publish_match()，其「恢复/开局中不发布」的保护原样生效；不推进对局、不改规则状态。
+func request_republish() -> void:
+	_publish_match()
+
 func _publish_match() -> void:
 	if _restore_failed_closed or _restore_in_progress or _begin_in_progress: return
+	match_exit.synchronize(self)
 	var state: Dictionary = match_authority.view_for(1)
 	var pending: Dictionary = match_authority.pending_for(1)
 	if not _match_inbox.accept_local_state(_map_assets(state, true) if data_revision > 0 else state, pending):
 		error = "权威待答视图无效，未发布"
 		return
 	_match_inbox.publish_local_details(_map_assets(pending, true) if data_revision > 0 else pending, _match_actions_for(1, int(state.get("seq", -1)), state))
+	if not match_authority.note_visibility_published(1, state):
+		error = "权威亮出节点记录失败"
+		return
 	for peer in _peers:
 		if room.members.has(peer):
 			state = match_authority.view_for(peer)
 			pending = match_authority.pending_for(peer)
-			_send(peer, {"kind": "match_view", "state": _map_assets(state, true) if data_revision > 0 else state, "pending": _map_assets(pending, true) if data_revision > 0 else pending, "actions": _match_actions_for(peer, int(state.get("seq", -1)), state)}, 1)
+			var sent: Error = _send(peer, {"kind": "match_view", "state": _map_assets(state, true) if data_revision > 0 else state, "pending": _map_assets(pending, true) if data_revision > 0 else pending, "actions": _match_actions_for(peer, int(state.get("seq", -1)), state)}, 1)
+			if sent != OK:
+				error = "对局视图发送失败：" + error_string(sent)
+				return
+			if not match_authority.note_visibility_published(peer, state):
+				error = "权威亮出节点记录失败"
+				return
+	match_authority.settle_terminal_archive()
 	changed.emit()
 
 # 不调用 session.poll/transport.poll：原生包保留到外层正常 poll 再鉴权、分派。
@@ -2171,105 +2126,21 @@ func _match_actions_for(peer: int, view_seq: int = -1, state: Dictionary = {}) -
 	return actions
 
 func _trusted_absent_broadcast_seats(authority) -> Array:
-	var seats: Array = []
-	for seat in authority.absent_broadcast_candidates(GameProgress.battle_broadcast_batch_id()):
-		var controller = authority.controllers[seat]
-		if seat is int and controller is int and controller > 0 and not str(_member_identities.get(controller, "")).is_empty() and room.members.has(controller) and not room.members[controller].connected:
-			seats.append(seat)
-	seats.sort()
-	return seats
+	return RestoreOps.trusted_absent_broadcast_seats(self, authority)
 
 func _absent_broadcast_actor_is_current(peer: int) -> bool:
-	if not _host or management_paused or _restore_failed_closed or _restore_in_progress or _begin_in_progress or _request_reset_in_progress:
-		return false
-	if not match_authority.started or EffectManager.runtime_guard_status().paused:
-		return false
-	# actions_for 使用稳定 member；只有认证校验需要反查真实 connection。
-	var member: int = peer
-	var connection: int = 1 if peer == 1 else int(_peer_by_member.get(member, -1))
-	var key: String = str(_member_identities.get(member, ""))
-	if key.is_empty() or member != room.owner or room.phase != "playing" or not room.members.has(member) or not room.members[member].connected:
-		return false
-	if peer != 1 and (_member_by_peer.get(connection, -1) != member or _peer_by_member.get(member, -1) != connection):
-		return false
-	if peer == 1 and member != 1:
-		return false
-	if authority_host_mode in ["lan", "p2p"]:
-		if not lan_context.is_valid(): return false
-		var trusted = lan_context.call(connection, member, false)
-		if not trusted is Dictionary or trusted.get("authenticated") != true or trusted.get("actor_key") != key:
-			return false
-	return true
+	return RestoreOps.absent_broadcast_actor_is_current(self, peer)
 
 func _absent_broadcast_projection(peer: int, view_seq: int, state: Dictionary) -> Dictionary:
-	if view_seq < 0 or state.is_empty() or not _absent_broadcast_actor_is_current(peer):
-		return {}
-	var broadcast: Dictionary = state.get("battle_broadcast", {})
-	if not broadcast.get("pending", false):
-		return {}
-	var batch_id = broadcast.get("batch_id", -1)
-	if not batch_id is int:
-		return {}
-	var seats: Array = _trusted_absent_broadcast_seats(match_authority)
-	if seats.is_empty():
-		return {}
-	return {"can_confirm": true, "view_seq": view_seq, "batch_id": batch_id, "seats": seats}
+	return RestoreOps.absent_broadcast_projection(self, peer, view_seq, state)
 
 func _confirm_absent_broadcast(connection: int, member: int, args: Dictionary) -> Dictionary:
-	# bind 追加可信 connection/member；形状门仍先于下方原授权门。
 	var confirm:Callable = _confirm_absent_broadcast_checked.bind(connection,member)
 	var received:Dictionary = _host_match_request_inbox.receive_broadcast_confirm_absent(args,confirm)
 	return received.result if received.ok else received
 
 func _confirm_absent_broadcast_checked(view_seq:int, batch_id:int, requested_seats:Array, connection:int, member:int) -> Dictionary:
-	var denied: Dictionary = {"ok":false, "code":"unauthorized", "reason":"只有当前认证在线房主能显式确认离线真人"}
-	if not _host or management_paused or _restore_failed_closed or _restore_in_progress or _begin_in_progress or _request_reset_in_progress: return denied
-	var original_room = room
-	var authority = match_authority
-	var key: String = str(_member_identities.get(member, ""))
-	if key.is_empty(): return denied
-	if authority_host_mode in ["lan", "p2p"]:
-		if not lan_context.is_valid(): return denied
-		var trusted = lan_context.call(connection, member, false)
-		if not trusted is Dictionary or trusted.get("authenticated") != true or trusted.get("actor_key") != key: return denied
-	if room != original_room or match_authority != authority or not _host or management_paused or _restore_failed_closed or _restore_in_progress or _begin_in_progress or _request_reset_in_progress: return denied
-	if key != _member_identities.get(member, "") or member != room.owner or room.phase != "playing" or not room.members.has(member) or not room.members[member].connected: return denied
-	if connection != 1 and (_member_by_peer.get(connection, -1) != member or _peer_by_member.get(member, -1) != connection): return denied
-	if connection == 1 and member != 1: return denied
-	var absent: Dictionary = {}
-	for seat in _trusted_absent_broadcast_seats(authority):
-		absent[seat] = true
-	var seats: Array = []
-	for seat in requested_seats:
-		if not seat is int or not absent.has(seat) or seats.has(seat):
-			return {"ok":false, "code":"invalid_seats", "reason":"整批目标须为当前可信离线真人，不得重复"}
-		seats.append(seat)
-	return authority.confirm_absent_broadcast(member, view_seq, batch_id, seats)
+	return RestoreOps.confirm_absent_broadcast_checked(self, view_seq, batch_id, requested_seats, connection, member)
 
 func _begin_selected_match() -> bool:
-	if _restore_failed_closed or _restore_in_progress or _begin_in_progress: return false
-	var recorded:bool = record_matches
-	var original_room = room
-	var revision:int = room.revision
-	var approved_revision:int = data_revision
-	var authority = match_authority
-	if not authority.declare_broadcast_confirmation(_broadcast_confirmation_capable): return false
-	var original_selection = selection
-	_begin_cancelled = false
-	_begin_in_progress = true
-	var maintenance:Callable = func() -> bool:
-		if _begin_cancelled or _restore_failed_closed or not _host or management_paused: return false
-		if room != original_room or match_authority != authority or selection != original_selection: return false
-		if room.revision != revision or room.phase != "selecting" or data_revision != approved_revision: return false
-		if not transport.keep_alive(): return false
-		# peer.poll 可同步产生断开/changed；再次校验，不能用入口快照授权返回成功。
-		return not _begin_cancelled and not _restore_failed_closed and _host and not management_paused and room == original_room and match_authority == authority and selection == original_selection and room.revision == revision and room.phase == "selecting" and data_revision == approved_revision
-	var accepted:bool = authority.start(original_selection, room.settings.get("runtime_guard", {}), new_archive_folder() if recorded else "", maintenance if recorded else Callable())
-	_begin_in_progress = false
-	if _begin_cancelled:
-		accepted = false
-		authority.error = "开局期间收到关闭请求，拒绝提交"
-	if not accepted and (recorded or _begin_cancelled):
-		_restore_failed_closed = true
-		error = "录制开局失败并关闭会话（未回滚规则状态）；请重启权威：" + authority.error
-	return accepted
+	return RestoreOps.begin_selected_match(self)

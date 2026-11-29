@@ -19,8 +19,12 @@ func exec(card_data:Dictionary, card_type:String, owner = null, image_dir:String
 		owner = source
 	if image_dir == "":
 		image_dir = _image_dir_of(source)
-	var card = _build(data, card_type, owner, image_dir)
+	var problems:Array = []
+	var card = _build(data, card_type, owner, image_dir, func(problem:Dictionary): problems.append(problem))
 	if card == null:
+		#建牌被拒时该步失败（返回 null），让触发玩家知道是哪张卡/哪条效果/哪个操作。
+		if not problems.is_empty():
+			EffectManager.push_message(EffectDescriptorCheck.problem_text(problems[0]), EffectManager.resolve_player_id(-1))
 		return null
 	if owner != null:
 		card.from = owner
@@ -29,22 +33,22 @@ func exec(card_data:Dictionary, card_type:String, owner = null, image_dir:String
 	return card
 
 
-func _build(data:Dictionary, card_type:String, owner, dir:String):
+func _build(data:Dictionary, card_type:String, owner, dir:String, problem_sink:Callable):
 	match card_type:
 		"attack":
-			return _first(LoadGame.load_attacks([data], dir, owner))
+			return _first(LoadGame.load_attacks([data], dir, owner, [], null, problem_sink))
 		"skill", "upgrade_skill":
-			return _first(LoadGame.load_skills([data], dir, owner, card_type))
+			return _first(LoadGame.load_skills([data], dir, owner, card_type, null, problem_sink))
 		"buff":
-			return _first(LoadGame.load_buffs([data], dir, owner))
+			return _first(LoadGame.load_buffs([data], dir, owner, problem_sink))
 		"thing":
-			return _first(LoadGame.load_other_master_things([data], dir, owner))
+			return _first(LoadGame.load_other_master_things([data], dir, owner, null, problem_sink))
 		"event":
-			return LoadEvent.build_event(data, dir)
+			return LoadEvent.build_event(data, dir, null, problem_sink)
 		"situation":
-			return LoadSituation.build_situation(data, dir)
+			return LoadSituation.build_situation(data, dir, null, problem_sink)
 		"command_spell":
-			return LoadCommandSpell.build_command_spell(data, dir)
+			return LoadCommandSpell.build_command_spell(data, dir, null, problem_sink)
 	return null
 
 

@@ -11,11 +11,18 @@ extends Control
 ## scene：选中后要切换到的场景，为空则提示尚未接入。
 ## planned：true 表示功能预定，中文名后跟「预定」标签且不可进入。
 ## quit：true 表示该项直接退出游戏。
-const GAME_ENTRIES: Array = [
-	{"en": "SINGLE PLAYER", "cn": "单机游戏",
+const SOLO_ENTRIES: Array = [
+	{"en": "NEW GAME", "cn": "新开局",
 	 "scene": "res://assets/scenes/main_menu/selection_screen.tscn"},
+	{"en": "CONTINUE", "cn": "继续存档", "resume_archive": true},
+	{"en": "BACK", "cn": "返回", "back": true},
+]
+const GAME_ENTRIES: Array = [
+	{"en": "SINGLE PLAYER", "cn": "单机游戏", "children": SOLO_ENTRIES},
 	{"en": "MULTIPLAYER", "cn": "联机大厅",
 	 "scene": "res://assets/scenes/main_menu/multiplayer_lobby.tscn"},
+	{"en": "REPLAY", "cn": "对局回看",
+	 "scene": "res://assets/scenes/main_menu/replay_viewer.tscn"},
 	{"en": "BACK", "cn": "返回", "back": true},
 ]
 const ENTRIES: Array = [
@@ -83,6 +90,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _switching or not event.is_pressed() or event.is_echo():
 		return
 	if event is InputEventKey:
+		if event.keycode not in [KEY_DOWN, KEY_UP, KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]:
+			return
+		if event.keycode == KEY_ESCAPE and _entries == ENTRIES:
+			return
+		# 切换场景会立即移除旧菜单，必须在此之前消费按键。
+		get_viewport().set_input_as_handled()
 		match event.keycode:
 			KEY_DOWN:
 				_select(_selected + 1)
@@ -91,13 +104,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_ENTER, KEY_KP_ENTER:
 				_activate(_selected)
 			KEY_ESCAPE:
-				if _entries != ENTRIES:
-					_show_entries(ENTRIES)
-				else:
-					return
-			_:
-				return
-		get_viewport().set_input_as_handled()
+				_show_entries(ENTRIES)
 
 
 ## ---------- 字体 ----------
@@ -261,6 +268,11 @@ func _activate(index: int) -> void:
 		return
 	if entry.get("quit", false):
 		get_tree().quit()
+		return
+	if entry.get("resume_archive", false):
+		var resume_menu = preload("res://scripts/main_menu/menu_archive_resume.gd").new()
+		add_child(resume_menu)
+		resume_menu.open_for(self)
 		return
 	var scene_path := str(entry.get("scene", ""))
 	if scene_path == "" or entry.get("planned", false):

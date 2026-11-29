@@ -1,6 +1,7 @@
 class_name DummyBot
 extends RefCounted
 
+const Selection = preload("res://scripts/system/ai/rule_bot_selection.gd")
 const Search = preload("res://scripts/system/ai/group_search.gd")
 const Planner = preload("res://scripts/system/ai/effect_planner.gd")
 const SeatsQuery = preload("res://scripts/match/match_seat_query.gd")
@@ -15,6 +16,8 @@ var source_context:SessionContext
 var last_search:Dictionary = {}
 # 搜索节点预算由调用方决定（正式对局用默认值；测试/无界面驱动可传小值缩短耗时），不影响合法性与威力口径。
 var search_budget:int = Search.NODE_BUDGET
+# 墙钟熔断阈值同样由调用方决定，默认沿用现有配置；只防卡死，不参与决策。
+var search_timeout_usec:int = Search.TIMEOUT_USEC
 
 func _init(source:SessionContext = null) -> void:
 	source_context = source if source != null else GameStart.startup_context()
@@ -93,6 +96,30 @@ func _next_phase_ability(bot_id:int) -> BaseEffect:
 			_phase_attempted_effect_ids[effect.get_instance_id()] = true
 			return effect
 	return null
+
+
+## 录像用：进程实例号换成对象引用（记录器再换成稳定编号）；已释放的对象不再参与规则，略去。
+static func replay_attempts() -> Dictionary:
+	var attempted:Array = []
+	for instance in _phase_attempted_effect_ids:
+		var object = instance_from_id(int(instance))
+		if object != null:
+			attempted.append(object)
+	return {"scope":_phase_attempt_scope, "attempted":attempted}
+
+
+## 回放写回用：对象引用换回本进程实例号。
+static func write_replay_attempts(value:Dictionary) -> bool:
+	if not value.get("scope") is String or not value.get("attempted") is Array:
+		return false
+	var attempts := {}
+	for object in value.attempted:
+		if not object is BaseEffect or attempts.has(object.get_instance_id()): return false
+		attempts[object.get_instance_id()] = true
+	_phase_attempt_scope = value.scope
+	_phase_attempted_effect_ids = attempts
+	return true
+
 
 func activate_phase_abilities(bot_id:int) -> void:
 	for _attempt in range(16):
@@ -188,10 +215,15 @@ func _command_spell_needed(pl_data:Dictionary) -> bool:
 func _play_regular_cards(host, bot_id: int) -> void:
 	if RegularPlay.completed(bot_id):
 		return
-	last_search = make_search(bot_id).run_sync()
+	var search = make_search(bot_id)
+	var started:int = Time.get_ticks_usec()
+	last_search = search.run_sync()
+	last_search["elapsed_usec"] = Time.get_ticks_usec() - started
 	_submit_search(host,bot_id,last_search)
 
+# 每次出牌搜索都把熔断标记、节点数与耗时写进日志：慢机器上看得出是否被熔断、算了多少步。
 func _submit_search(host, bot_id:int, result:Dictionary) -> void:
+	print("AI_SEARCH_DONE nodes=", int(result.get("nodes",0)), " timed_out=", bool(result.get("timed_out",false)), " exhausted=", bool(result.get("exhausted",false)), " elapsed_usec=", int(result.get("elapsed_usec",0)), " budget=", search_budget)
 	if result.cancelled or not SessionGeneration.validate_context(source_context).ok: return
 	var group:Dictionary = result.group
 	if not group.is_empty():
@@ -217,7 +249,7 @@ func resolve_active_effect(effect: BaseEffect, bot_id: int) -> void:
 
 func apply_effect_plan(effect:BaseEffect,plan:Dictionary) -> void:
 	if plan.get("cancelled",false): return
-	print("AI_EFFECT_ESTIMATE tier=B estimate=",plan.estimate," activate=",plan.activate)
+	print("AI_EFFECT_ESTIMATE tier=B estimate=",plan.estimate," activate=",plan.activate," nodes=",int(plan.get("nodes",0))," timed_out=",bool(plan.get("timed_out",false)))
 	if plan.activate and effect.has_options():
 		for index in plan.quantities: effect.set_option_quantity(index,plan.quantities[index])
 		EffectManager.submit_option_choice(effect,plan.selection)
@@ -228,76 +260,22 @@ func apply_effect_plan(effect:BaseEffect,plan:Dictionary) -> void:
 
 ## 等玩家挑牌：枚举声明范围内的组合，以印刷威力作 B 档启发价值。
 func resolve_card_selection(pending: Dictionary) -> void:
-	var eff: BaseEffect = pending.get("effect")
-	if eff == null:
-		return
-	var live: Dictionary = EffectManager.get_pending_card_selection()
-	if live.get("effect") != eff:
-		return
-	pending = live
-	var picks:Array = Planner.choose(pending.get("cards",[]),int(pending.get("min",1)),int(pending.get("max",1)),pending.get("required_cards",[]),func(card): return card._power.number if card is BaseHandCard else 0)
-	EffectManager.submit_card_selection(eff,picks)
-
+	Selection.resolve_card_selection(pending)
 
 
 ## 等玩家选位置：候选计算复用宿主的地图落点规则；没有合法位置时显式取消。
 ## 每战区只使用 UI 的一个合法落点，以地利数字作 B 档启发价值。
 func resolve_location_selection(pending: Dictionary, host) -> void:
-	var eff: BaseEffect = pending.get("effect")
-	if eff == null:
-		return
-	var query = SeatsQuery.new(Builder.new(),source_context)
-	var targets:Array = query.location_candidates(pending).values()
-	var picks:Array = Planner.choose(targets,1,1,[],func(location): return location._benefit.number)
-	print("AI_EFFECT_ESTIMATE tier=B location_candidates=",targets.size())
-	EffectManager.submit_location_selection(eff,picks[0] if not picks.is_empty() else null)
-
+	Selection.resolve_location_selection(pending, source_context)
 
 
 ## 等玩家选目标：枚举声明人数范围，以当前总威力作 B 档启发价值。
 func resolve_player_selection(pending: Dictionary) -> void:
-	var eff: BaseEffect = pending.get("effect")
-	if eff == null:
-		return
-	var spec: Dictionary = pending.get("spec", {})
-	var candidates: Array = pending.get("candidates", [])
-	var picks:Array = Planner.choose(candidates,int(spec.get("min",1)),int(spec.get("max",spec.get("min",1))),[],func(id): return GetPlayerTotalPower.breakdown(id).total)
-	EffectManager.submit_player_selection(eff,picks)
+	Selection.resolve_player_selection(pending)
+
 
 func resolve_selection_async(kind:String,pending:Dictionary,tree:SceneTree) -> void:
-	var effect:BaseEffect = pending.get("effect")
-	if effect == null or not effect.runtime_source_status().ok: return
-	var candidates:Array = []
-	var required:Array = []
-	var low:int = 1
-	var high:int = 1
-	var value:Callable
-	match kind:
-		"cards":
-			pending = EffectManager.get_pending_card_selection()
-			candidates = pending.get("cards",[])
-			required = pending.get("required_cards",[])
-			low = int(pending.get("min",1)); high = int(pending.get("max",1))
-			value = func(card): return card._power.number if card is BaseHandCard else 0
-		"players":
-			pending = EffectManager.get_pending_player_selection()
-			candidates = pending.get("candidates",[])
-			low = int(pending.get("spec",{}).get("min",1)); high = int(pending.get("spec",{}).get("max",low))
-			value = func(id): return GetPlayerTotalPower.breakdown(id).total
-		"location":
-			pending = EffectManager.get_pending_location_selection()
-			candidates = SeatsQuery.new(Builder.new(),source_context).location_candidates(pending).values()
-			value = func(location): return location._benefit.number
-		_: return
-	if pending.get("effect") != effect: return
-	var result:Dictionary = await Planner.choose_async(candidates,low,high,required,value,tree)
-	if result.cancelled or not effect.runtime_source_status().ok: return
-	var picks:Array = result.group.get("cards",[])
-	print("AI_EFFECT_ESTIMATE tier=B selection=",kind," nodes=",result.nodes)
-	match kind:
-		"cards": EffectManager.submit_card_selection(effect,picks)
-		"players": EffectManager.submit_player_selection(effect,picks)
-		"location": EffectManager.submit_location_selection(effect,picks[0] if not picks.is_empty() else null)
+	await Selection.resolve_selection_async(kind, pending, source_context, tree)
 
 func make_search(bot_id:int):
 	var query = SeatsQuery.new(Builder.new(),source_context)
@@ -331,7 +309,7 @@ func make_search(bot_id:int):
 		return str([card.get_script().resource_path,card._name,card._cost.number,card._cost_discount.number,card._power.number,card._attributes,card.get("_category"),card._is_concealed,card.get("_is_awakened"),card.get("_ignore_limit"),RegularPlay.in_play_zone(data,card)])
 	var current_query:Callable = func() -> bool:
 		return RegularPlay.payment_quote_is_current(bot_id,payment) and GameProgress.current_player_id == bot_id and GameProgress.current_round == round_id and GameProgress.current_phase_index == phase and not GameProgress.is_game_over and not data.get("is_out",false) and not EffectManager.is_waiting_for_choice()
-	return Search.new(candidates,modes_query,legal_query,score_query,upper_query,equivalent_query,current_query,search_budget)
+	return Search.new(candidates,modes_query,legal_query,score_query,upper_query,equivalent_query,current_query,search_budget,search_timeout_usec)
 
 func step_async(host,bot_id:int,tree:SceneTree) -> void:
 	if not SessionGeneration.validate_context(source_context).ok: return
@@ -345,7 +323,9 @@ func step_async(host,bot_id:int,tree:SceneTree) -> void:
 		if EffectManager.is_waiting_for_choice(): return
 		if not RegularPlay.completed(bot_id):
 			var search = make_search(bot_id)
+			var started:int = Time.get_ticks_usec()
 			last_search = await Planner.run_sliced(search,tree,true)
+			last_search["elapsed_usec"] = Time.get_ticks_usec() - started
 			_submit_search(host,bot_id,last_search)
 			if last_search.cancelled: return
 	elif str(GameProgress.get_current_phase().get("name","")) in ["battle","prepare"]:

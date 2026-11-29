@@ -1,4 +1,5 @@
 extends RefCounted
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 
 ## 开局前角色目录同步。文件内容快照识别新增、删除和同秒修改。
 var error: String = ""
@@ -94,14 +95,18 @@ func refresh(loader) -> bool:
 	var new_templates: Dictionary = {}
 	# 角色加载器还收集缓存 JSON；热更新不能向该启动缓存反复追加。
 	var stored: Array = loader.temp_stored_jsons_arr.duplicate()
+	var sink := Callable(loader, "record_card_problem") if loader.has_method("record_card_problem") else Callable()
 	for path in current:
 		if _templates.has(path) and current[path] == _files.get(path):
 			new_templates[path] = _templates[path]
 		else:
-			new_templates[path] = loader.load_master_file(path.get_base_dir(), path.get_file()) if _is_master(path) else loader.load_servant_file(path.get_base_dir(), path.get_file())
+			var template = loader.load_master_file(path.get_base_dir(), path.get_file(), sink) if _is_master(path) else loader.load_servant_file(path.get_base_dir(), path.get_file(), sink)
+			#被拒的角色不进名单，其余角色照常。
+			if template != null:
+				new_templates[path] = template
 	loader.temp_stored_jsons_arr = stored
 	for object in retired:
-		GameData.objects.erase(object)
+		object.discard_unpublished()
 	# 只更新模板库，不重置对局、不绑定角色效果、不发牌。
 	GameData.loaded_masters.clear()
 	GameData.loaded_servants.clear()

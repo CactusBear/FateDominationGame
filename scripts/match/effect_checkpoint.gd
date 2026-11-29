@@ -1,20 +1,20 @@
 extends "res://scripts/match/rule_checkpoint.gd"
 
-const RandomStream = preload("res://scripts/match/rule_random.gd")
+## 根效果事务身份与审计（S2.2）：不再拍整局快照，「做错了退回」交给撤回模块（打标记 → 倒写标记之后的改动）。
+## 本类只管：事务编号、成员编号、审计事件、是否已结算、这个事务持有的撤回标记号。
+## 撤回模块只通过 ReplayUndoSlot.active() 取，不 new、不碰内部。
+const UndoSlot = preload("res://scripts/match/replay_undo_slot.gd")
+const Recorder = preload("res://scripts/match/change_recorder.gd")
 var root:BaseEffect
-var random:Dictionary
-var statics:Dictionary
-# 不纳入规则对象图，避免票据归属反向遍历检查点自身。
-var continuation_transactions:Dictionary
-var transaction_bindings:Dictionary
-var batch_transactions:Array
-var continuation_queue:Array
-# 规则等待资格只捕获声明值；展示消费者不属于可回滚对象图。
-var broadcast_requires_confirm:bool
 var transaction_id:int
+## 撤回标记号；-1 = 没有持有（保护没开，或已释放）。
+var undo_token:int = -1
 var members:Dictionary = {}
+## 成功 child 审计的父边。冲突不改变结算规则，但不再允许用作续玩树。
+var member_parents:Dictionary = {}
+var parent_conflict:bool = false
 var settled:bool = false
-# 外壳原来源独立于通用图捕获，重新 capture 不能替换 RNG/日志/事务归属。
+# 事务创建时的原来源；审计与撤回都核它，缺参不补当前票。
 var _origin_context:Variant = null
 
 func _source_is_current() -> bool:
@@ -46,7 +46,14 @@ func audit(event:String, effect:BaseEffect = null, reason:String = "", parent:Ba
 		"player_id":effect._trigger_player_id if effect != null else -1,
 		"card_id":source.get_instance_id() if source != null else 0,
 		"reason":reason, "checkpoint_ready":ready}
-	return MatchJournal.audit_event(event, metadata)
+	if not MatchJournal.audit_event(event, metadata): return false
+	if event == "child" and effect != root:
+		var actual_parent = parent if parent != null else root
+		if member_parents.has(effect) and member_parents[effect] != actual_parent:
+			parent_conflict = true
+		else:
+			member_parents[effect] = actual_parent
+	return true
 
 func member_id(effect:BaseEffect) -> int:
 	if not _source_is_current() or not _effect_origin_is_current(effect): return 0
@@ -57,66 +64,52 @@ func member_id(effect:BaseEffect) -> int:
 func _init(effect:BaseEffect, capture_enabled:bool = true, context:Variant = null) -> void:
 	root = effect
 	_origin_context = context
-	# 首个审计编号/运行状态读取前验原来源，缺参不能补当前票。
+	# 首个审计编号读取前验原来源，缺参不能补当前票。
 	if not _source_is_current(): return
 	transaction_id = MatchJournal.next_audit_identity()
 	member_id(root)
-	var transactions:Dictionary = EffectManager.capture_transaction_state()
-	transaction_bindings = transactions.transaction_bindings
-	batch_transactions = transactions.batch_transactions
-	continuation_queue = transactions.continuation_queue
-	broadcast_requires_confirm = GameProgress.battle_broadcast_requires_confirm
-	continuation_transactions = transactions.continuation_transactions
-	random = RandomStream.snapshot()
 	if not capture_enabled:
 		error = "运行时回滚保护未启用"
 		return
-	if not random.get("known", false):
-		error = "规则随机状态未知，不能完整回滚"
+	# 保护开着才打撤回标记；打不了就具名报错，调用方据此拒绝该根效果开始。
+	var undo = UndoSlot.active()
+	if undo == null:
+		error = "无法建立撤回标记（没有对局录制）"
 		return
-	statics = {"journal":GameLog._journal, "trace":GameLog._trace,
-		"log_context":[GameLog.current_round, GameLog.current_phase, GameLog.max_rounds],
-		"restrictions":AbilityRestrictions.entries, "attributes":Attributes.custom_attributes,
-		"data_root":LoadHelper.session_data_dir,
-		"attacks":LoadAttack._attack_datas, "events":LoadEvent.events,
-		"situations":LoadSituation.situations, "climax":LoadSituation.climax_situations,
-		"spells":LoadCommandSpell.command_spells, "ai_attempts":DummyBot.capture_attempts()}
-	capture([GameData, GameProgress, MapData, TimePointChecker, GameStart, EffectManager, effect, statics],
-		{GameProgress:["_battle_broadcast_consumer", "battle_broadcast_requires_confirm", "_battle_broadcast_batch_serial"],
-		EffectManager:["_message_serial", "_guard_continuations", "_guard_transactions", "_transaction_scope", "_continuation_transactions",
-		"_batch_transactions", "_runtime_guard", "_guard_run", "_guard_frames", "_resume_frames"]}, context)
+	undo_token = undo.begin(Recorder.active())
+	if undo_token < 0:
+		error = "无法建立撤回标记：" + str(undo.error)
+		return
+	ready = true
 
-func restore() -> bool:
-	if not _source_is_current(): return false
-	if not ready or not random.get("known", false):
-		return false
-
-	for key in ["seed", "state"]:
-		if not random.get(key) is String or str(random[key].to_int()) != random[key]: return false
-	if not super.restore():
-		return false
-	GameProgress.battle_broadcast_requires_confirm = broadcast_requires_confirm
-	if not EffectManager.restore_transaction_state({"continuation_queue":continuation_queue,
-		"transaction_bindings":transaction_bindings, "batch_transactions":batch_transactions,
-		"continuation_transactions":continuation_transactions}):
-		error = "回滚事务归属令牌无效"
-		return false
-	GameLog._journal = statics.journal
-	GameLog._trace = statics.trace
-	GameLog.current_round = statics.log_context[0]
-	GameLog.current_phase = statics.log_context[1]
-	GameLog.max_rounds = statics.log_context[2]
-	LoadHelper.session_data_dir = statics.data_root
-	AbilityRestrictions.entries = statics.restrictions
-	Attributes.custom_attributes = statics.attributes
-	LoadAttack._attack_datas = statics.attacks
-	LoadEvent.events = statics.events
-	LoadSituation.situations = statics.situations
-	LoadSituation.climax_situations = statics.climax
-	LoadCommandSpell.command_spells = statics.spells
-	DummyBot.restore_attempts(statics.ai_attempts)
-	if not RandomStream.restore(random):
-		return false
-	# 恢复规则等待，但旧输送确认令牌不能重新获得资格。
-	GameProgress.renew_battle_broadcast_batch()
+## 新局已验证原窗口后，事务认领本进程撤回模块为该窗口创建的标记。
+func adopt_archive_undo(token:int) -> bool:
+	var undo = UndoSlot.active()
+	if transaction_id <= 0 or settled or ready or undo_token >= 0 or not _source_is_current() or undo == null or not undo.has_mark(token): return false
+	undo_token = token
+	ready = true
+	error = ""
 	return true
+
+## 倒写到根效果开始前；成功后标记已被撤回模块释放。失败时局面放回原样，标记保留，原因在 error。
+func rollback() -> bool:
+	if not _source_is_current(): return false
+	var undo = UndoSlot.active()
+	if not ready or undo == null or undo_token < 0 or not undo.has_mark(undo_token):
+		error = "撤回标记已失效，不能回退"
+		return false
+	var result:Dictionary = undo.undo(undo_token)
+	if not bool(result.get("ok", false)):
+		error = str(result.get("error", "撤回失败"))
+		return false
+	undo_token = -1
+	ready = false
+	return true
+
+## 事务结束（提交或跳过之后）释放自己持有的标记；只释放这一个，不碰别的事务的标记。幂等。
+func release() -> void:
+	if undo_token < 0: return
+	var undo = UndoSlot.active()
+	if undo != null and undo.has_mark(undo_token): undo.release(undo_token)
+	undo_token = -1
+	ready = false

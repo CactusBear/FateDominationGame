@@ -51,6 +51,7 @@ static func ready(validation:Dictionary, members:Dictionary, confirmed:Dictionar
 	for member in validation.required:
 		if not _is_player(members, member) or not members[member].get("connected") is bool or not members[member].connected:
 			return false
+		if members[member].get("ready") != true: return false
 		if revision > 0 and (not confirmed.get(member) is int or confirmed[member] != revision):
 			return false
 	return true

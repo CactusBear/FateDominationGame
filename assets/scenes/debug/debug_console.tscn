@@ -712,15 +712,6 @@ tooltip_text = "session.step_action"
 metadata/no_clickable_hint = true
 metadata/command = "session.step_action"
 
-[node name="session.step_ai" type="Button" parent="ConsolePanel/Layout/Body/Tabs/操作/Commands/Groups"]
-layout_mode = 2
-text = "单步：推进当前 AI"
-toggle_mode = true
-focus_mode = 0
-tooltip_text = "session.step_ai"
-metadata/no_clickable_hint = true
-metadata/command = "session.step_ai"
-
 [node name="wait.yes" type="Button" parent="ConsolePanel/Layout/Body/Tabs/操作/Commands/Groups"]
 layout_mode = 2
 text = "答复：发动"
@@ -2686,22 +2677,6 @@ text = "使用上方选定的目标玩家"
 theme_override_colors/font_color = Color(0.6, 0.68, 0.78, 1)
 
 [node name="Warning" type="Label" parent="ConsolePanel/Layout/Body/Tabs/操作/Editor/Body/Layout/Forms/session.step_action"]
-layout_mode = 2
-text = "该操作不可撤销，执行前请确认"
-theme_override_colors/font_color = Color(0.95, 0.7, 0.4, 1)
-
-[node name="session.step_ai" type="VBoxContainer" parent="ConsolePanel/Layout/Body/Tabs/操作/Editor/Body/Layout/Forms"]
-layout_mode = 2
-visible = false
-size_flags_horizontal = 3
-theme_override_constants/separation = 6
-
-[node name="PlayerHint" type="Label" parent="ConsolePanel/Layout/Body/Tabs/操作/Editor/Body/Layout/Forms/session.step_ai"]
-layout_mode = 2
-text = "使用上方选定的目标玩家"
-theme_override_colors/font_color = Color(0.6, 0.68, 0.78, 1)
-
-[node name="Warning" type="Label" parent="ConsolePanel/Layout/Body/Tabs/操作/Editor/Body/Layout/Forms/session.step_ai"]
 layout_mode = 2
 text = "该操作不可撤销，执行前请确认"
 theme_override_colors/font_color = Color(0.95, 0.7, 0.4, 1)

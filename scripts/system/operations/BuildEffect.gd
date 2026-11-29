@@ -13,5 +13,12 @@ func exec(effect_data:Dictionary, owner = null, context:Variant = null):
 	if owner == null:
 		owner = GetEffSourceCard.new().exec()
 	#每次建一份独立数据：同一块积木重复执行不能共用加载器写过的字典
-	var effects:Array = LoadHelper.load_effects([effect_data.duplicate(true)], owner, RegisterObjectEffects.captured_context(context))
-	return effects[0] if !effects.is_empty() else null
+	var declared:Array = [effect_data.duplicate(true)]
+	var frame_context = RegisterObjectEffects.captured_context(context)
+	var effects:Array = LoadHelper.load_effects(declared, owner, frame_context)
+	if effects.is_empty():
+		var card_name:String = str(owner.get("_name")) if owner != null and "_name" in owner else ""
+		var problem:Dictionary = EffectDescriptorCheck.card_problem(card_name, EffectDescriptorCheck.describe_effects_problem(declared, frame_context, owner))
+		EffectManager.push_message(EffectDescriptorCheck.problem_text(problem), EffectManager.resolve_player_id(-1))
+		return null
+	return effects[0]

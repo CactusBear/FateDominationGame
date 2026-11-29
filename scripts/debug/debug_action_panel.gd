@@ -136,7 +136,6 @@ const COMMAND_FIELDS:Dictionary = {
 	"session.resume": [],
 	"session.undo": [],
 	"session.step_action": [],
-	"session.step_ai": [],
 	"wait.yes": [],
 	"wait.no": [],
 	"wait.option": [{"key":"selection", "label":"选项", "kind":"pending_options"}],
@@ -208,7 +207,6 @@ const COMMAND_GROUPS:Array = [
 		{"name":"session.resume", "label":"恢复自动推进"},
 		{"name":"session.undo", "label":"撤销上一处局部编辑"},
 		{"name":"session.step_action", "label":"单步：结束当前行动"},
-		{"name":"session.step_ai", "label":"单步：推进当前 AI"},
 		{"name":"wait.yes", "label":"答复：发动"},
 		{"name":"wait.no", "label":"答复：放弃"},
 		{"name":"wait.option", "label":"答复：选择选项"},
@@ -370,7 +368,7 @@ func _command_label(command_name:String) -> String:
 
 func _needs_player(command_name:String) -> bool:
 	var spec:Dictionary = session.registry.schema(command_name)
-	return bool(spec.get("params", {}).get("player_required", false)) or command_name == "session.step_ai"
+	return bool(spec.get("params", {}).get("player_required", false))
 
 
 func _capture_saved_values() -> void:

@@ -61,7 +61,7 @@ def audit(package, frozen):
         parts=name.lower().removeprefix('res://').split('/')
         if any(p in {'data','operations','rules','tests','test','tools','reports','docs','native'} for p in parts) or name.endswith(('.gdextension','.dll')) or name.startswith(('res://scripts/match/','res://scripts/system/','res://scripts/game_scene/','res://assets/scenes/game_scene/')):forbidden.append(name)
     if forbidden:raise ValueError('signaling PCK contains forbidden resources: '+str(forbidden))
-    required=['scripts/net/server/server_bootstrap.gd','scripts/net/server/server_process_signals.gd','scripts/net/p2p/p2p_signal_server.gd','scripts/net/p2p/p2p_invite.gd','scripts/net/transport/webrtc_link.gd']
+    required=['scripts/net/server/server_bootstrap.gd','scripts/net/server/server_process_signals.gd','scripts/net/p2p/p2p_signal_server.gd','scripts/net/p2p/room_service_discovery.gd','scripts/net/p2p/p2p_invite.gd','scripts/net/transport/webrtc_link.gd']
     for name in required:
         if not any(k=='res://'+name or k=='res://'+name+'.remap' for k in index['files']):raise ValueError('missing packed native wrapper or signaling script: '+name)
     dependencies={DECLARATION:probe.sha(frozen/'native/fate_server_signals.gdextension'),'native/'+Path(probe.DLL).name:probe.sha(frozen/'native'/Path(probe.DLL).name)}

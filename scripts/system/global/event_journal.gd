@@ -1,6 +1,8 @@
 class_name EventJournal
 extends RefCounted
 
+const JournalQuery = preload("res://scripts/system/global/event_journal_query.gd")
+
 signal recorded(entry: Dictionary)
 
 #事实日志：按"回合 + 阶段"顺序记下发生过的、可查询的事实。
@@ -46,7 +48,7 @@ func managed_writer_snapshot(original_context:Variant = null) -> Dictionary:
 	if original_context != null and not ManagedGeneration.validate_context(original_context).get("ok", false):
 		return _managed_observation_result("UNSUPPORTED", "stale_original_context")
 	var backing:Array = _managed_writer_backing()
-	var covered:Array = [&"record", &"trim_rounds", &"reset", &"restore_rule_state", &"entries_identity_assignment"]
+	var covered:Array = [&"record", &"retract_last", &"reset", &"restore_rule_state", &"entries_identity_assignment"]
 	var uncovered:Array = [&"raw_root_contents", &"raw_retained_nested", &"generic_container_restore", &"legacy_F_install_without_version_plan", &"arbitrary_Object_native_thread_metadata"]
 	covered.make_read_only()
 	uncovered.make_read_only()
@@ -328,102 +330,43 @@ func record(entry:Dictionary) -> Dictionary:
 	return _isolate(stored)
 
 
+#只读：日志末尾这几条（facts 按日志顺序，旧→新）是否逐项等于给定的事实。
+#object 必须是同一个对象，其余键按值比；键集合也必须一致。不改任何东西。
+func tail_matches(facts:Array) -> bool:
+	if facts.is_empty() or facts.size() > entries.size(): return false
+	var start:int = entries.size() - facts.size()
+	for index in facts.size():
+		if not facts[index] is Dictionary or not _same_fact(entries[start + index], facts[index]): return false
+	return true
+
+#收回最后一条：末尾那条必须与 expected 逐项一致才收回，收回时不通知监听者（已推给界面的不收回）。
+#守卫与 record 一致：只读根、写版本耗尽、原子域都拒绝；原子域里没有对应的收回载体，直接拒绝。
+func retract_last(expected:Dictionary) -> bool:
+	if entries.is_read_only() or not _managed_can_advance(): return false
+	if _atomic_graph != null: return false
+	if not tail_matches([expected]): return false
+	entries.remove_at(entries.size() - 1)
+	_managed_advance()
+	return true
+
+func _same_fact(stored:Dictionary, fact:Dictionary) -> bool:
+	return JournalQuery.same_fact(stored, fact)
+
+
 #按条件查。filter 每个键都要求命中：type/actor/target/place 直接比，
 #tags 有交集即中，data 给定键值全等。
 #current_round 由调用方传入（journal 不自己维护回合）
 func query(filter:Dictionary, current_round:int, round_offset, limit:int = -1) -> Array:
-	var got:Array = []
-	if round_offset == null:
-		for entry in entries:
-			if _matches(entry, filter):
-				got.append(entry)
-	else:
-		var want_round:int = current_round + int(round_offset)
-		#倒序扫但绝不提前 break：日志允许补记/导入不同回合的事实，
-		#追加顺序不等于回合顺序，只有「条目回合 == 目标回合才收集」是安全的
-		for i in range(entries.size() - 1, -1, -1):
-			var entry:Dictionary = entries[i]
-			if int(entry.get("round", 0)) != want_round:
-				continue
-			if _matches(entry, filter):
-				got.append(entry)
-		got.reverse()
-	#先按 limit 截取再复制：只要最近几条时不必把命中的每一条都拷一遍
-	if limit > 0 and got.size() > limit:
-		got = got.slice(got.size() - limit)
-	var isolated:Array = []
-	for entry in got:
-		isolated.append(_isolate(entry))
-	return isolated
-
-
-#裁掉比 oldest 更旧的条目
-func trim_rounds(oldest:int) -> void:
-	if entries.is_read_only() or not _managed_can_advance(): return
-	var kept:Array = []
-	for entry in entries:
-		if int(entry.get("round", 0)) >= oldest:
-			kept.append(entry)
-	if kept.size() == entries.size(): return
-	_managed_advance()
-	entries.assign(kept)
+	return JournalQuery.query(entries, filter, current_round, round_offset, limit)
 
 
 func _matches(entry:Dictionary, filter:Dictionary) -> bool:
-	for key in filter.keys():
-		var want = filter[key]
-		match str(key):
-			"tags":
-				if !_shares_tag(entry.get("tags", []), want):
-					return false
-			"data":
-				if !_data_matches(entry.get("data", {}), want):
-					return false
-			_:
-				#与 data 同一个语义：字段不存在不算"显式为 null"，不能命中
-				if !entry.has(key) or entry[key] != want:
-					return false
-	return true
-
-
-func _shares_tag(has, want) -> bool:
-	var has_arr:Array = has if has is Array else []
-	var want_arr:Array = want if want is Array else [want]
-	for t in want_arr:
-		if has_arr.has(t):
-			return true
-	return false
-
-
-func _data_matches(data, want) -> bool:
-	#条件写错（如 data 给成字符串）不能当成"没有这个条件"放行，否则不匹配的也会算命中
-	if !(want is Dictionary):
-		push_warning("GameLog: data 条件必须是字典，收到 " + str(typeof(want)))
-		return false
-	if !(data is Dictionary):
-		return false
-	for k in want.keys():
-		if !(data as Dictionary).has(k) or data[k] != want[k]:
-			return false
-	return true
+	return JournalQuery.matches(entry, filter)
 
 
 func _isolate(entry:Dictionary) -> Dictionary:
-	var copied:Dictionary = entry.duplicate()
-	copied["tags"] = _deep_copy(entry.get("tags", []))
-	copied["data"] = _deep_copy(entry.get("data", {}))
-	return copied
+	return JournalQuery.isolate(entry)
 
 
 func _deep_copy(value, memo:Array = []):
-	if value is Array or value is Dictionary:
-		for pair in memo:
-			if is_same(pair[0], value): return pair[1]
-		var copied = [] if value is Array else {}
-		memo.append([value, copied])
-		if value is Array:
-			for item in value: copied.append(_deep_copy(item, memo))
-		else:
-			for key in value: copied[key] = _deep_copy(value[key], memo)
-		return copied
-	return value
+	return JournalQuery.deep_copy(value, memo)

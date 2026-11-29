@@ -7,3 +7,4 @@ func exec(map_area:BaseMapArea, add_event:BaseEvent):
 	add_event.from = map_area
 	var event_arr:Array = map_area._events
 	event_arr.append(add_event)
+	SetLocation.ReplayChanges.track_container(event_arr)

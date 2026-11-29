@@ -17,6 +17,7 @@ var max_packet_bytes: int = 1024 * 1024
 # webrtc-native 1.2.2 的数据通道声明 16384；底层预算显式配置。
 var max_webrtc_frame_bytes:int = 16384
 const PACKET_FRAGMENTS = preload("res://scripts/net/transport/packet_fragments.gd")
+const LoopbackPeer = preload("res://scripts/net/transport/loopback_peer.gd")
 ## 只允许分帧器声明的固定原因进入诊断，未知原因一律归类而不透传。
 const FRAGMENT_REJECTION_CODES = {
 	"底层消息分帧字段无效":"fragment_fields",
@@ -65,7 +66,8 @@ func _create_peer() -> void:
 
 ## 在握手开始前接管，保留后续 peer_connected 的真实连接身份。
 func attach_peer(peer: MultiplayerPeer) -> Error:
-	if peer == null or not (peer is ENetMultiplayerPeer or peer is WebRTCMultiplayerPeer):
+	# 回环端（D90.19-111）：进程内连接，发送由它自己的中转路由并回报能否送达，这里不另设就绪判断。
+	if peer == null or not (peer is ENetMultiplayerPeer or peer is WebRTCMultiplayerPeer or peer is LoopbackPeer):
 		return ERR_INVALID_PARAMETER
 	close()
 	_peer = peer

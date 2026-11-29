@@ -6,7 +6,7 @@ Owner reports stay separately hash-bound. New C++ stays unreleased.
 G05 uses this same entry, not a second release framework:
   --run-formal --run-phase client-startup --artifact-manifest <manifest.json>
   --artifact-manifest-sha256 <SHA> --root <fresh-E-scratch-child>
-  --approved-root E:/Caches/Hermes/cache/scratch
+  --approved-root E:/Hermes/cache-store/cache/scratch
 This delegates exactly once to round53_exported_runtime.run_client_startup.
 To consume an already executed same-manifest receipt without another EXE launch,
 add --client-startup-receipt <runtime.json> --client-startup-receipt-sha256 <SHA>.
@@ -473,8 +473,8 @@ def _build_packages(approved, godot, templates, *, diagnostic_snapshot_path=None
         plan = m['build_plan']['roles']['signaling']
         declared = role_declaration(snap, plan['preset'], 'signaling', plan['executable'])
         # Native placement stays governed by signaling's external-native receipt.
-        # Only these three explicitly named launcher/config destinations use copy_runtime.
-        launcher_targets = ('START-SIGNALING.cmd', 'Launch-HumanTest.ps1', 'signaling.json')
+        # Only this explicitly named config destination uses copy_runtime.
+        launcher_targets = ('signaling.json',)
         declaration = {**declared, 'runtime_files': [item for item in declared['runtime_files']
                                                    if item['target'] in launcher_targets]}
         if {item['target'] for item in declaration['runtime_files']} != set(launcher_targets):

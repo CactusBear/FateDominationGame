@@ -3,6 +3,7 @@ extends RefCounted
 
 const CardDescFormatter := preload("res://scripts/ui/text/card_desc_text.gd")
 const LogFormatter := preload("res://scripts/ui/text/game_log_text.gd")
+const CardsHelper := preload("res://scripts/match/view_builder_cards.gd")
 
 ## 传输视图只按白名单生成，绝不反射规则对象。-1 为公共观战。
 const Ids = preload("res://scripts/match/net_ids.gd")
@@ -35,12 +36,14 @@ func build(observer: int = -1, after_serial: int = -1) -> Dictionary:
 	for pid in EffectManager.get_player_order_ids():
 		var data: Dictionary = GameData.player_data_library.get(pid, {})
 		var own: bool = observer >= 0 and (pid == observer or int(data.get("controller", -1)) == observer)
-		var released: bool = ReleaseTrueName.is_released(pid)
+		var released: bool = true_name_ever_released(pid)
 		var player := {"id": pid, "controller": int(data.get("controller", -1)), "player_name": str(data.get("player_name", "")), "own": own}
 		for key in ["magic", "score", "lives", "power", "order", "command_spell_count"]:
 			player[key] = number(data.get(key))
 		player["magic_limit"] = number(GameData.player_magic_limit(pid))
 		player["servant_released"] = released
+		#当前是否处于真名解放（规则状态）；servant_released 是“曾公开、不再收回”。两者分开，UI 标签读前者。
+		player["servant_release_active"] = ReleaseTrueName.is_released(pid)
 		for key in ["is_out", "is_battle", "is_victory"]:
 			player[key] = bool(data.get(key, false))
 		var master = data.get("master")
@@ -55,7 +58,7 @@ func build(observer: int = -1, after_serial: int = -1) -> Dictionary:
 		var servant = data.get("servant")
 		player["servant_present"] = servant != null
 		player["servant"] = identity(servant, "_servant_card_img", own) if own or released else servant_placeholder(servant)
-		player["servant_class"] = str(servant._servant_class) if servant != null and (own or GameDataManager.can_see_servant_class(observer, pid)) else ""
+		player["servant_class"] = str(servant._servant_class) if servant != null and (own or released or GameDataManager.knows_servant_info(observer, pid)) else ""
 		player["deck_count"] = data.get("deck", []).size()
 		player["hand_count"] = data.get("hand_cards", []).size()
 		player["hand_cards"] = cards(data.get("hand_cards", []), true, observer) if own else []
@@ -69,7 +72,8 @@ func build(observer: int = -1, after_serial: int = -1) -> Dictionary:
 				if public_spell.get("visible", false):
 					public_special_spells.append(public_spell)
 		player["special_command_spells"] = public_special_spells
-		player["discard"] = cards(data.get("discard", []), own, observer)
+		#弃牌堆只有本人能看：曾暴露的牌进去后对他人只给数量与声明背面
+		player["discard"] = cards(data.get("discard", []), own, observer, true)
 		player["buffs"] = buff_views(data.get("buffs", []), own)
 		# 与现有游戏外浏览契约一致：仅攻击、技能、其他，不混入令咒。
 		var removed: Array = []
@@ -171,9 +175,21 @@ func event_discard_by_source() -> Dictionary:
 func public_battle_result() -> Dictionary:
 	var result: Dictionary = {}
 	var raw: Dictionary = GameProgress.last_battle_result if GameProgress else {}
-	for area_name in raw.get("details_by_area", {}).keys():
-		var detail: Dictionary = raw.details_by_area[area_name]
-		result[str(area_name)] = {"winners": detail.get("winners", []).duplicate(), "needs_win": bool(detail.get("needs_win", true)), "highest_power": float(detail.get("highest_power", 0)) if typeof(detail.get("highest_power", 0)) in [TYPE_INT, TYPE_FLOAT] else 0.0}
+	if raw.is_empty(): return result
+	for area in MapData.areas:
+		var detail: Dictionary = raw.get("details_by_area", {}).get(area._area_name, {})
+		var entry := {"needs_win": bool(detail.get("needs_win", area._score_need_win)), "powers": {}, "score_gained": {}}
+		for key in ["players", "effective_players", "winners"]:
+			entry[key] = detail.get(key, []).duplicate()
+		for key in ["highest_power", "event_score", "competition_score", "total_score"]:
+			entry[key] = detail.get(key, 0)
+		for pid in entry.players:
+			entry.score_gained[str(pid)] = detail.get("score_gained", {}).get(pid, 0)
+			if detail.get("powers", {}).has(pid):
+				entry.powers[str(pid)] = {}
+				for key in ["power", "bonus", "board", "location_benefit", "total"]:
+					entry.powers[str(pid)][key] = detail.powers[pid].get(key, 0)
+		result[str(area._area_name)] = entry
 	return result
 
 ## 持有展示来源由权威显式声明；不将升华技混入普通出牌卡位。
@@ -199,7 +215,7 @@ func held_cards(data: Dictionary, pid: int, observer: int = -1) -> Array:
 			if not _held_origins.has(view.id):
 				_held_origins[view.id] = {"group": group, "label": label, "order": _held_origins.size()}
 			var origin: Dictionary = _held_origins[view.id]
-			result.append({"card": view, "group": origin.group if played.has(card) else group, "label": origin.label if played.has(card) else label, "played": played.has(card), "unpublished": bool(card._is_concealed) or (card is BaseSkill and not ReleaseTrueName.is_released(pid))})
+			result.append({"card": view, "group": origin.group if played.has(card) else group, "label": origin.label if played.has(card) else label, "played": played.has(card), "unpublished": not MatchViewBuilder.card_face_visible(card, false)})
 	push.call(data.get("servant_skills", []), "servant", "从者技能")
 	push.call(data.get("master_skills", []), "master", "御主牌")
 	for card in data.get("side", {}).get("skills", []):
@@ -303,144 +319,31 @@ func notifications_for(observer: int, after_serial: int = -1) -> Array:
 
 ## 候选自身的权威牌面。仅自己实际拥有的牌可读私有面，别人的仍走公开过滤。
 func choice_cards(source: Array, observer: int) -> Array:
-	var data: Dictionary = GameData.player_data_library.get(observer,{})
-	var result: Array = []
-	for card in source:
-		if not card is BaseCard:
-			continue
-		result.append(card_view(card, _choice_owned(data,card)))
-	return result
+	return CardsHelper.choice_cards(ids, source, observer)
 
-func _choice_owned(data: Dictionary, card: BaseCard) -> bool:
-	if _contains_choice_card(data,card): return true
-	var source = card
-	var seen: Array = []
-	while source is BaseObject and not seen.has(source):
-		if source == data.get("master") or source == data.get("servant"): return true
-		seen.append(source)
-		source = source.get_from()
-	return false
+func cards(source: Array, own: bool, observer: int = -1, private_faces: bool = false) -> Array:
+	return CardsHelper.cards(ids, source, own, observer, private_faces)
 
-## 玩家数据是混合容器；仅卡牌叶节点参与对象身份比较，元数据不授予归属。
-func _contains_choice_card(value, card: BaseCard) -> bool:
-	if value is BaseCard:
-		return value == card
-	elif value is Array:
-		for item in value:
-			if _contains_choice_card(item,card): return true
-	elif value is Dictionary:
-		for item in value.values():
-			if _contains_choice_card(item,card): return true
-	return false
-
-func cards(source: Array, own: bool, observer: int = -1) -> Array:
-	var result: Array = []
-	for card in source:
-		if card is BaseCard:
-			result.append(card_view(card, own, observer))
-	return result
-
-func card_view(card, own: bool, observer: int = -1) -> Dictionary:
-	if card == null:
-		return {}
-	var concealed: bool = card._is_concealed
-	var visible: bool = own or (not concealed and publicly_identifiable(card))
-	if card is BaseSkill and not card._is_awakened:
-		visible = false
-	# 所有牌均保留模型已声明的自身卡背；缺声明保持空，不按类型或图片路径猜测。
-	var result := {"id": ids.id_for(card), "concealed": concealed, "visible": visible, "back_image": str(card._card_back_img)}
-	if visible:
-		result["name"] = card.get_shown_name()
-		result["zoom_kind"] = card.get_zoom_kind()
-		result["description"] = CardDescFormatter.card_desc(card) if own else public_description(card)
-		result["image"] = str(card._card_img)
-		result["kind"] = "skill" if card is BaseSkill else ("attack" if card is BaseAttack else "card")
-		result["cost"] = number(card.get("_cost"))
-		result["power"] = number(card.get("_power"))
-		# own 是旧牌面权限，可能包含 controller；历史只授予当前牌区所属席位。
-		# 无记录省略整个字段，不发数量/修改标志，不从原来源或明置推定授权。
-		if own and not concealed and observer >= 0 and card is BaseHandCard and CardZones.owner_of(card) == observer:
-			var history: Array[Dictionary] = []
-			for record in card.get_modification_details():
-				history.append({"type": record.type, "detail": record.detail})
-			if not history.is_empty():
-				result["modification_history"] = history
-		result["effects"] = []
-		var holders: Array = [card]
-		var related = card.get("_relate_buff")
-		if related != null:
-			holders.append(related)
-		for holder in holders:
-			for effect in holder._effects:
-				if own and effect is BaseEffect:
-					result.effects.append(ids.id_for(effect))
-	return result
+func card_view(card, own: bool, observer: int = -1, private_faces: bool = false) -> Dictionary:
+	return CardsHelper.card_view(ids, card, own, observer, private_faces)
 
 func servant_placeholder(servant) -> Dictionary:
-	if servant == null:
-		return {}
-	return {"present": true, "visible": false, "concealed": true, "placeholder_kind": "servant"}
+	return CardsHelper.servant_placeholder(servant)
 
 func identity(object, image_field: String, own: bool = false) -> Dictionary:
-	if object == null:
-		return {}
-	return {"name": object.get_shown_name(), "image": str(object.get(image_field)), "visible": true, "concealed": false, "zoom_kind": object.get_zoom_kind(image_field), "description": CardDescFormatter.card_desc(object) if own else public_description(object)}
+	return CardsHelper.identity(ids, object, image_field, own)
 
-## 按原规则对象来源判定，不依赖当前位置；转到出牌/弃牌区不能公开真名。
+static func card_face_visible(card, own: bool, identifiable: bool = true) -> bool:
+	return CardsHelper.card_face_visible(card, own, identifiable)
+
+static func true_name_ever_released(player_id:int) -> bool:
+	return CardsHelper.true_name_ever_released(player_id)
+
 func publicly_identifiable(card) -> bool:
-	var source = card
-	var seen: Array = []
-	var master_source: bool = false
-	while source is BaseObject and not seen.has(source):
-		seen.append(source)
-		for pid in GameData.player_data_library:
-			var data: Dictionary = GameData.player_data_library[pid]
-			if source == data.get("servant") or (card is BaseSkill and data.get("servant_skills", []).has(card)):
-				return ReleaseTrueName.is_released(pid)
-			if source == data.get("master") or (card is BaseSkill and data.get("master_skills", []).has(card)):
-				master_source = true
-		source = source.get_from()
-	# 未登记的从者来源不能按“查不到”视为公开。
-	for object in seen:
-		if object is BaseServant:
-			return false
-	return not card is BaseSkill or master_source
+	return CardsHelper.publicly_identifiable(card)
 
-## 公共说明只读取声明的卡面字段，绝不回退到内部效果名/诊断数据。
 static func public_description(object) -> String:
-	var lines: Array[String] = []
-	for field in ["_cost", "_power"]:
-		var value = object.get(field)
-		if value is BaseNumber:
-			lines.append("%s：%s" % ["魔力消耗" if field == "_cost" else "威力", BaseNumber.display_text(value.number)])
-	var attributes = object.get("_attributes")
-	if attributes is Array:
-		var labels: Array[String] = []
-		for attribute in attributes:
-			# 自定义属性只要显式登记展示名仍可公开，未知内部键不回退。
-			if attribute is String and Attributes.is_known_attribute(attribute):
-				labels.append(Attributes.get_shown_attribute(attribute))
-		if not labels.is_empty():
-			lines.append("属性：" + "、".join(labels))
-	var category = object.get("_category")
-	if category is String and CardDescFormatter.ATTACK_CATEGORY_LABELS.has(category):
-		lines.append("类别：" + str(CardDescFormatter.ATTACK_CATEGORY_LABELS[category]))
-	var notes = object.get("_shown_notes")
-	if notes is Array:
-		for note in notes:
-			if note is String and not note.is_empty(): lines.append(note)
-	var requirements = object.get("_play_requirements")
-	if requirements is Array:
-		for requirement in requirements:
-			if requirement is Dictionary and requirement.get("shown_note") is String and not requirement.shown_note.is_empty(): lines.append(requirement.shown_note)
-	var effects = object.get("_effects")
-	if effects is Array:
-		for effect in effects:
-			if not effect is BaseEffect: continue
-			if not effect._shown_name.is_empty(): lines.append(effect._shown_name)
-			for option in effect._options:
-				if option is Dictionary and option.get("shown_option_name") is String and not option.shown_option_name.is_empty(): lines.append(option.shown_option_name)
-	return "\n".join(lines)
+	return CardsHelper.public_description(object)
 
 static func number(value) -> float:
-	return float(value.number) if value is BaseNumber else 0.0
+	return CardsHelper.number(value)

@@ -1,5 +1,7 @@
 extends Node
 
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+
 
 # 数据驱动私有信息保存 RefCounted 从者对象身份；del() 仅注销，强引用保证比较安全。
 # is_instance_valid 同时防止异常主动 free 后的失效实例参与比较。公开信息仍由真名解放控制。
@@ -26,6 +28,7 @@ func get_player_data(id:int):
 	#按需建立玩家数据，避免访问尚未初始化的玩家时拿到null
 	if !GameData.player_data_library.has(id):
 		GameData.player_data_library[id] = GameData.new_player_data()
+		ReplayChanges.track_container(GameData.player_data_library)
 	var player_data = GameData.player_data_library[id]
 	return player_data
 

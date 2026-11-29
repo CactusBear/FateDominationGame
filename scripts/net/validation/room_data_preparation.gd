@@ -1,6 +1,9 @@
 extends RefCounted
 
 ## 仅准备并隔离校验显式选择的数据；是否批准、何时采用由调用方决定。
+const Reports = preload("res://scripts/net/validation/verified_room_reports.gd")
+var validation_version:String = ""
+var _report_key:String = ""
 const BlobReceiver = preload("res://scripts/net/content/blob_receiver.gd")
 var _settings:Callable
 var _humans:Callable
@@ -59,7 +62,8 @@ func start(selected:Array, base:Array, seconds:float) -> bool:
 	_simulation = preload("res://scripts/net/validation/rule_random_simulation.gd").room_options(_settings.call(), _humans.call())
 	_index = 0
 	var preparation_root:String = "user://net_session" if workspace_root.is_empty() else workspace_root
-	_assembled = preparation_root.path_join("%d-%d/data" % [OS.get_process_id(), Time.get_ticks_usec()])
+	_report_key = Reports.identity(plan.files, validation_version, _simulation)
+	_assembled = preparation_root.path_join("%d-%d/validation-data" % [OS.get_process_id(), Time.get_ticks_usec()])
 	validation.workspace_root = "user://room_validation" if workspace_root.is_empty() else workspace_root.path_join("room_validation")
 	_phase = "copy"
 	_entry_index = 0
@@ -89,7 +93,15 @@ func _poll_work(generation:int) -> void:
 		elif _assembler.complete:
 			_phase = "validate"
 			preparing = false
-			if not validation.start(_assembled, plan.files, _seconds, _simulation): _fail(validation.error)
+			var cached := Reports.read_result(_report_key)
+			if not cached.is_empty():
+				validation.directory = ProjectSettings.globalize_path(_assembled.get_base_dir())
+				validation.reused_manifest_digest = preload("res://scripts/net/content/content_cache.gd").digest(var_to_bytes(plan.files))
+				validation.approved_files = plan.files.duplicate(true)
+				validation.report = cached
+				validation.complete = true
+				status = "内容哈希未变化，已使用上次检查结果"
+			elif not validation.start(_assembled, plan.files, _seconds, _simulation): _fail(validation.error)
 		return
 	if preparing:
 		for _step in range(files_per_poll):
@@ -149,8 +161,9 @@ func _poll_work(generation:int) -> void:
 	if validation.running:
 		validation.poll()
 		status = validation.status_text()
-		if not validation.running and not validation.complete:
-			_fail(validation.error)
+		if not validation.running:
+			if validation.complete: Reports.remember(_report_key, validation.report)
+			else: _fail(validation.error)
 
 ## 每次只访问固定数量文件；条目身份校验也占一个步骤。
 func _verify_step(generation:int) -> void:

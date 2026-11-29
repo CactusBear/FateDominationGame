@@ -47,7 +47,7 @@ text = "取消搜索结果"
 
 [node name="Entries" type="Tree" parent="Margin/Content"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 420)
+custom_minimum_size = Vector2(0, 330)
 size_flags_vertical = 3
 hide_root = true
 theme_override_font_sizes/font_size = 22
@@ -72,6 +72,12 @@ custom_minimum_size = Vector2(0, 70)
 autowrap_mode = 2
 text = "请选择本机条目"
 
+[node name="CardProblems" type="Label" parent="Margin/Content"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 90)
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 18
+
 [node name="Actions" type="HBoxContainer" parent="Margin/Content"]
 layout_mode = 2
 
@@ -95,8 +101,8 @@ layout_mode = 2
 text = "查看服务器内容"
 
 [node name="RiskConfirmation" type="ConfirmationDialog" parent="."]
-title = "内容检查通过 · 运行检查提示"
-ok_button_text = "确认使用所选数据"
+title = "本局内容检查完成"
+ok_button_text = "在本局使用"
 cancel_button_text = "返回选择"
 
 [node name="Report" type="RichTextLabel" parent="RiskConfirmation"]

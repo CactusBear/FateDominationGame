@@ -9,6 +9,8 @@ var _mirror = preload("res://scripts/match/view_mirror.gd").new()
 var _pending_view: Dictionary = {}
 var _action_view: Dictionary = {}
 var _match_bound: bool = false
+## 最近一次作废的结果 {ok, reason}；空表示没有。由战板或大厅读取展示，读后不自动清除。
+var discard_report: Dictionary = {}
 
 ## 来源认证属于 Session；识别但无效的消息仍消费，不落入其他分支。
 func receive(message: Dictionary) -> bool:
@@ -18,7 +20,14 @@ func receive(message: Dictionary) -> bool:
 				group_preview_received.emit(message.request_id, message.result.duplicate(true))
 		"match_bind":
 			if message.get("observer") is int and not _match_bound:
+				discard_report.clear()
 				bind_local(message.observer)
+		"match_discard_result":
+			if message.get("ok") is bool and message.get("reason") is String:
+				discard_report = {"ok":message.ok, "reason":message.reason}
+				if message.get("vote_id") is String: discard_report["vote_id"] = message.vote_id
+				if message.get("leave_tag") is String: discard_report["leave_tag"] = message.leave_tag
+				changed.emit()
 		"match_reset":
 			reset()
 			selection_reset.emit()

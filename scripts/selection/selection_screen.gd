@@ -2,6 +2,7 @@ extends Control
 
 const MODE_INTERFACE = preload("res://scripts/selection/selection_mode.gd")
 const BATTLE_SCENE := "res://assets/scenes/game_scene/battle_board_v2.tscn"
+const LocalRoom = preload("res://scripts/net/session/local_room.gd")
 
 @onready var mode_picker: OptionButton = $Margin/Content/Settings/Mode
 @onready var player_count: SpinBox = $Margin/Content/Settings/Players
@@ -14,7 +15,9 @@ var session
 var _next_player := 0
 var _bot := DummyBot.new()
 @onready var roster: Label = $Margin/Content/RosterScroll/Roster
+@onready var card_problems: Label = $Margin/Content/CardProblems
 var _roster_signature: Array = []
+var _card_problem_text: String = ""
 var _refresh_elapsed := 0.0
 @export var roster_refresh_seconds := 1.0
 
@@ -50,6 +53,7 @@ func _process(delta: float) -> void:
 
 func _refresh_roster() -> void:
 	LoadGame.refresh_roster()
+	_update_card_problems()
 	var signature: Array = []
 	var master_names: PackedStringArray = []
 	var servant_names: PackedStringArray = []
@@ -72,6 +76,18 @@ func _refresh_roster() -> void:
 		enter_button.disabled = true
 	elif begin_button.disabled and mode_picker.selected >= 0:
 		_mode_changed(mode_picker.selected)
+
+
+#卡牌问题只列出来，不禁用开始；挡开局的仍是 roster_catalog.error。
+func _update_card_problems() -> void:
+	var lines: PackedStringArray = []
+	for problem in LoadGame.card_problems:
+		if problem is Dictionary:
+			lines.append(EffectDescriptorCheck.problem_text(problem))
+	var text: String = "" if lines.is_empty() else "卡牌问题（不参与本局，不影响开局）：\n" + "\n".join(lines)
+	if text != _card_problem_text:
+		_card_problem_text = text
+		card_problems.text = text
 
 func _mode_changed(index: int) -> void:
 	_clear_choices()
@@ -173,12 +189,23 @@ func enter_battle() -> void:
 		return
 	if session == null or not session.is_complete():
 		return
-	if not GameStart.game_start(session.player_ids, session.get_assignments(), session.get_initial_order()):
-		status.text = "阵容无效或对局已经启动"
+	# 本机单机局＝进程内一个房主会话（D90.19-115）：开局与录制都由会话完成，战板拿到会话后与联机房主同形态。
+	var room = LocalRoom.new()
+	var local_session = room.open(session, GameData.player_id, GameData.default_player_name_pattern % (GameData.player_id + 1), {"selection_mode": str(modes[mode_picker.selected].get("id", ""))})
+	if local_session == null:
+		status.text = "阵容无效或对局已经启动" if room.error.is_empty() else room.error
 		return
-	var result := get_tree().change_scene_to_file(BATTLE_SCENE)
-	if result != OK:
+	var board_scene := load(BATTLE_SCENE) as PackedScene
+	if board_scene == null:
+		local_session.close()
 		status.text = "无法进入对局"
+		return
+	var board = board_scene.instantiate()
+	board.network_session = local_session
+	var tree := get_tree()
+	tree.root.add_child(board)
+	tree.current_scene = board
+	queue_free()
 
 func _back() -> void:
 	get_tree().change_scene_to_file(GameStart.MAIN_MENU_SCENE)

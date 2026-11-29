@@ -9,8 +9,12 @@ var temp_stored_jsons_arr:Array#[String]
 var load_masters_finished:bool = false
 var load_servants_finished:bool = false
 var roster_catalog = preload("res://scripts/selection/roster_catalog.gd").new()
+#最近一次加载收集到的“卡牌问题”（非阻断）：{card, effect, option, operation, path, reason, blocking}。
+#大厅报告与单机选人界面读同一份；blocking=false 表示只影响这张卡/这个角色，不影响开局。
+var card_problems:Array = []
 
 const ProcessBootstrap = preload("res://scripts/net/server/server_bootstrap.gd")
+const EntityLoader = preload("res://scripts/system/global/load_game_entities.gd")
 var _load_on_ready:bool = true
 
 static func is_server_worker_process(arguments:PackedStringArray = OS.get_cmdline_user_args()) -> bool:
@@ -23,32 +27,52 @@ func _ready():
 	if _load_on_ready:
 		load_game()
 
-func load_game(error_sink:Callable = Callable()):
+#problem_sink：可选的问题收集回调（与 error_sink 同一 Callable 惯例）。卡被拒是非阻断信息，
+#与 error_sink 承载的“整份数据不可用”分开；缺省时只进 card_problems，供选人界面读取。
+func load_game(error_sink:Callable = Callable(), problem_sink:Callable = Callable()):
 	var data_dir := LoadHelper.get_data_dir()
 	masters_path = data_dir.path_join("masters")
 	servants_path = data_dir.path_join("servants")
 	tag_list_path = data_dir
+	card_problems.clear()
+	var sink := func(problem:Dictionary): _record_problem(problem, problem_sink)
 	LoadAttack.load_all()
-	LoadEvent.load_all()
-	LoadSituation.load_all()
-	LoadCommandSpell.load_all()
-	load_masters_from_jsons(masters_path, error_sink)
-	load_servants_from_jsons(servants_path, error_sink)
+	LoadEvent.load_all(sink)
+	LoadSituation.load_all(sink)
+	LoadCommandSpell.load_all(sink)
+	load_masters_from_jsons(masters_path, error_sink, sink)
+	load_servants_from_jsons(servants_path, error_sink, sink)
 	write_tag_list()
 	load_stored_jsons()
 	store_jsons()
 	roster_catalog.seed(GameData.loaded_masters, GameData.loaded_servants)
-	
+
+
+func _record_problem(problem:Dictionary, problem_sink:Callable = Callable()) -> void:
+	card_problems.append(problem)
+	if problem_sink.is_valid():
+		problem_sink.call(problem)
+
+
+#加载器只把问题交给收集方；是否保存、显示在哪由调用方决定（共享层不持有全局表）。
+func _emit_problem(problem:Dictionary, problem_sink:Callable) -> void:
+	if problem_sink.is_valid():
+		problem_sink.call(problem)
+
+
+#热加载（roster_catalog.refresh）用的问题出口：与整局加载共用同一份 card_problems。
+func record_card_problem(problem:Dictionary) -> void:
+	_record_problem(problem)
 
 
 #中途结束对局后重新加载全部模板。load_game 依赖的递归扫描标志与标签/缓存累加器
 #都是启动时一次性的状态，不复位就会跳过扫描或把标签重复追加，所以先清再加载
-func reload_game(error_sink:Callable = Callable()):
+func reload_game(error_sink:Callable = Callable(), problem_sink:Callable = Callable()):
 	load_masters_finished = false
 	load_servants_finished = false
 	tag_list.clear()
 	temp_stored_jsons_arr.clear()
-	load_game(error_sink)
+	load_game(error_sink, problem_sink)
 
 
 ## 仅在未开局时同步角色模板，不重跑全局加载与游戏初始化。
@@ -177,7 +201,7 @@ func load_tags(need_check:bool = false):
 	#check_tag(need_check)
 
 
-func load_masters_from_jsons(load_path:String, error_sink:Callable = Callable()):
+func load_masters_from_jsons(load_path:String, error_sink:Callable = Callable(), problem_sink:Callable = Callable()):
 	var files: Dictionary = {}
 	roster_catalog.error = ""
 	roster_catalog._scan(load_path, files)
@@ -188,11 +212,13 @@ func load_masters_from_jsons(load_path:String, error_sink:Callable = Callable())
 			push_error(roster_catalog.error)
 		return
 	for path in files:
-		GameData.loaded_masters.append(load_master_file(path.get_base_dir(), path.get_file()))
+		var master = load_master_file(path.get_base_dir(), path.get_file(), problem_sink)
+		if master != null:
+			GameData.loaded_masters.append(master)
 	load_masters_finished = true
 
 
-func load_servants_from_jsons(load_path:String, error_sink:Callable = Callable()):
+func load_servants_from_jsons(load_path:String, error_sink:Callable = Callable(), problem_sink:Callable = Callable()):
 	var files: Dictionary = {}
 	roster_catalog.error = ""
 	roster_catalog._scan(load_path, files)
@@ -203,7 +229,9 @@ func load_servants_from_jsons(load_path:String, error_sink:Callable = Callable()
 			push_error(roster_catalog.error)
 		return
 	for path in files:
-		GameData.loaded_servants.append(load_servant_file(path.get_base_dir(), path.get_file()))
+		var servant = load_servant_file(path.get_base_dir(), path.get_file(), problem_sink)
+		if servant != null:
+			GameData.loaded_servants.append(servant)
 	load_servants_finished = true
 
 
@@ -271,7 +299,7 @@ func load_stored_jsons():
 	var previous = read_json_snapshot(stored_jsons_path)
 	load_tags(previous == null or not same_json_snapshot(previous, temp_stored_jsons_arr))
 
-func load_master_file(path:String, master_file_name:String):
+func load_master_file(path:String, master_file_name:String, problem_sink:Callable = Callable()):
 	var master_file = FileAccess.open(path + "/" + master_file_name, FileAccess.READ)
 	var json = master_file.get_as_text()
 	master_file.close()
@@ -295,18 +323,23 @@ func load_master_file(path:String, master_file_name:String):
 	}
 	master._zoom_kind = str(master._zoom_kinds["_master_card_img"])
 	LoadHelper.load_object_extras(master, data)
-	var effects = load_effects(data["effects"], master)
+	var declared:Array = data["effects"]
+	var effects = load_effects(declared, master)
+	if effects.size() != declared.size():
+		_emit_problem(EffectDescriptorCheck.card_problem(master_name, EffectDescriptorCheck.describe_effects_problem(declared, null, master)), problem_sink)
+		LoadHelper.discard_rejected_card(master)
+		return null
 	var specials = data["specials"] as Dictionary
-	var upgrade_skill = load_skills(data.get("upgrade_skill", []), path, master, "upgrade_skill")
-	var other_things = load_other_master_things(data.get("other_master_things", []), path, master)
+	var upgrade_skill = load_skills(data.get("upgrade_skill", []), path, master, "upgrade_skill", null, problem_sink)
+	var other_things = load_other_master_things(data.get("other_master_things", []), path, master, null, problem_sink)
 	if specials.has("SKILLS") :
-		specials["SKILLS"] = load_skills(specials["SKILLS"], path, master)
+		specials["SKILLS"] = load_skills(specials["SKILLS"], path, master, "skill", null, problem_sink)
 	if specials.has("ATTACKS") :
 		#御主附带攻击牌的卡背要按"这张卡最终去哪"分类，搬进牌库的声明写在御主效果里，
 		#所以把御主效果原始数据传进去一起判定
-		specials["ATTACKS"] = load_attacks(specials["ATTACKS"], path, master, data.get("effects", []))
+		specials["ATTACKS"] = load_attacks(specials["ATTACKS"], path, master, data.get("effects", []), null, problem_sink)
 	if specials.has("BUFFS") :
-		specials["BUFFS"] = load_buffs(specials["BUFFS"], path, master)
+		specials["BUFFS"] = load_buffs(specials["BUFFS"], path, master, problem_sink)
 		#御主物品卡(黑泥、宝石等)是某个buff的卡面形态：接上buff实例，
 		#渲染时才能按它此刻的激活状态给卡面加深红遮罩。对应关系写在数据的relate_buff里
 		LoadHelper.bind_things_to_buffs(data.get("other_master_things", []), other_things, specials["BUFFS"])
@@ -315,7 +348,7 @@ func load_master_file(path:String, master_file_name:String):
 	if specials.has("LOCATIONS") :
 		specials["LOCATIONS"] = load_locations(specials["LOCATIONS"], master)
 	if specials.has("EVENTS") :
-		specials["EVENTS"] = load_events(specials["EVENTS"], path, master)
+		specials["EVENTS"] = load_events(specials["EVENTS"], path, master, null, problem_sink)
 	if specials.has("NPCS") :
 		specials["NPCS"]
 	#令咒：声明本角色专属令咒(card_name，或数组按顺序取)，界面按名从 LoadCommandSpell 池取用，
@@ -326,7 +359,7 @@ func load_master_file(path:String, master_file_name:String):
 		specials["MASTERS"]
 	if specials.has("SERVANTS") :
 		specials["SERVANTS"]
-	master._effects = effects
+	master.set_effects(effects)
 	master._specials = specials
 	master._upgrade_skill = upgrade_skill
 	master._other_things = other_things
@@ -340,7 +373,7 @@ func load_master_file(path:String, master_file_name:String):
 	return master
 
 
-func load_servant_file(path:String, servant_file_name:String):
+func load_servant_file(path:String, servant_file_name:String, problem_sink:Callable = Callable()):
 	var servant_file = FileAccess.open(path + "/" + servant_file_name, FileAccess.READ)
 	var json = servant_file.get_as_text()
 	servant_file.close()
@@ -363,15 +396,20 @@ func load_servant_file(path:String, servant_file_name:String):
 	}
 	servant._zoom_kind = str(servant._zoom_kinds["_servant_card_img"])
 	LoadHelper.load_object_extras(servant, data)
-	var effects = load_effects(data["effects"], servant)
+	var declared:Array = data["effects"]
+	var effects = load_effects(declared, servant)
+	if effects.size() != declared.size():
+		_emit_problem(EffectDescriptorCheck.card_problem(servant_name, EffectDescriptorCheck.describe_effects_problem(declared, null, servant)), problem_sink)
+		LoadHelper.discard_rejected_card(servant)
+		return null
 	var specials = data["specials"] as Dictionary
 	if specials.has("SKILLS") :
-		specials["SKILLS"] = load_skills(specials["SKILLS"], path, servant)
+		specials["SKILLS"] = load_skills(specials["SKILLS"], path, servant, "skill", null, problem_sink)
 	if specials.has("ATTACKS") :
-		specials["ATTACKS"] = load_attacks(specials["ATTACKS"], path, servant)
+		specials["ATTACKS"] = load_attacks(specials["ATTACKS"], path, servant, [], null, problem_sink)
 	if specials.has("BUFFS") :
-		specials["BUFFS"] = load_buffs(specials["BUFFS"], path, servant)
-	servant._effects = effects
+		specials["BUFFS"] = load_buffs(specials["BUFFS"], path, servant, problem_sink)
+	servant.set_effects(effects)
 	servant._specials = specials
 
 	var tags = data["tags"] as Array
@@ -391,247 +429,26 @@ func load_number(number:Dictionary):
 	return LoadHelper.load_number(number)
 
 
-func load_skills(skills:Array, pic_path:String, from, type_name:String = "skill", source_context:Variant = null):
-	var source:Dictionary = LoadHelper.validate_source_context(source_context)
-	if not source.ok:
-		return []
-	var ski_arr:Array
-	for ski:Dictionary in skills:
-		var skill_name = ski["skill_name"]
-		var skill_card_img = pic_path + "/" + ski["skill_card_img"]
-		var attributes = ski["attributes"]
-		var cost = load_number(ski["cost"])
-		var power = load_number(ski["power"])
-		var ignore_limit = ski["ignore_limit"]
-		var skill = BaseSkill.new(skill_name, skill_card_img, attributes, cost, power, ignore_limit, [], source.context == null)
-		skill._shown_name = ski.get("shown_skill_name", "")
-		skill._effects = load_effects(ski["effects"], skill, source.context)
-		skill.from = from
-		skill._card_back_img = LoadHelper.resolve_card_back(ski.get("card_back_img", ""), pic_path, type_name)
-		skill._zoom_kind = LoadHelper.resolve_zoom_kind(ski, "skill_card_img")
-		#升华技默认未觉醒(要靠特定从者激活)，其它技能牌默认已获得
-		skill._is_awakened = bool(ski.get("is_awakened", type_name != "upgrade_skill"))
-		LoadHelper.load_object_extras(skill, ski)
-		if not LoadHelper.finalize_loaded_card(skill, source.context):
-			return []
-		ski_arr.append(skill)
+func load_skills(skills:Array, pic_path:String, from, type_name:String = "skill", source_context:Variant = null, problem_sink:Callable = Callable()):
+	return EntityLoader.load_skills(self, skills, pic_path, from, type_name, source_context, problem_sink)
 
-	return ski_arr
-	
+func load_attacks(attacks:Array, pic_path:String, from, owner_effects_data:Array = [], source_context:Variant = null, problem_sink:Callable = Callable()):
+	return EntityLoader.load_attacks(self, attacks, pic_path, from, owner_effects_data, source_context, problem_sink)
 
-#owner_effects_data 是持有者(御主)的效果原始 JSON：御主附带攻击牌的卡背要按"这张卡最终去哪"分类，
-#而"加入牌库"的声明写在持有者效果里而不是这张卡上，所以要一并传进来判定。从者牌库不传，走默认
-func load_attacks(attacks:Array, pic_path:String, from, owner_effects_data:Array = [], source_context:Variant = null):
-	var source:Dictionary = LoadHelper.validate_source_context(source_context)
-	if not source.ok:
-		return []
-	var att_arr:Array
-	for att in attacks:
-		if att is String:
-			#牌库构成引用："attribute:power"（如 strength:2）或 "special:name"（如 special:surveil）
-			var card: BaseAttack = LoadAttack.resolve(att, source.context)
-			if card != null:
-				card.from = from
-				att_arr.append(card)
-			continue
-		var attack_name = att["attack_name"]
-		var attack_card_img = pic_path + "/" + att["attack_card_img"]
-		var attributes = att["attributes"]
-		var cost = load_number(att["cost"])
-		var power = load_number(att["power"])
-		var attack = BaseAttack.new(attack_name, attack_card_img, attributes, cost, power, [], source.context == null)
-		attack._shown_name = att.get("shown_attack_name", "")
-		#写了类别就按写的，没写保持构造时的默认
-		attack._category = att.get("category", attack._category)
-		var effects = load_effects(att["effects"], attack, source.context)
-		attack._effects = effects
-		attack.from = from
-		#会被持有者效果搬进牌库的（如葛木的蛇）印攻击牌卡背，留在持有者身上随时打出的
-		#（如凛的阴炁弹）印技能牌卡背；JSON 写了 card_back_img 的走同目录特殊卡背
-		var back_type := "skill"
-		if LoadHelper.is_card_inserted_to_deck(str(attack_name), owner_effects_data):
-			back_type = "attack"
-		attack._card_back_img = LoadHelper.resolve_card_back(att.get("card_back_img", ""), pic_path, back_type)
-		attack._zoom_kind = LoadHelper.resolve_zoom_kind(att, "attack_card_img")
-		LoadHelper.load_object_extras(attack, att)
-		if not LoadHelper.finalize_loaded_card(attack, source.context):
-			return []
-		att_arr.append(attack)
+func load_buffs(buffs:Array, pic_path:String, from, problem_sink:Callable = Callable()):
+	return EntityLoader.load_buffs(self, buffs, pic_path, from, problem_sink)
 
-	return att_arr
-
-
-func load_buffs(buffs:Array, pic_path:String, from):
-	var buff_arr:Array
-	for buf:Dictionary in buffs:
-		var buff_name = buf["buff_name"]
-		#buff一般没有卡图，有也是头像/token规格，buff_img为空就留空
-		var buff_img = ""
-		if buf.get("buff_img", "") != "":
-			buff_img = pic_path + "/" + buf["buff_img"]
-		var is_active = buf["is_active"]
-		var buff_level = load_number(buf["buff_level"])
-		var buff = BaseBuff.new(buff_name, buff_img)
-		buff._shown_name = buf.get("shown_buff_name", "")
-		buff._related_effect_names = (buf.get("related_effect_names", []) as Array).duplicate()
-		buff._zoom_kind = LoadHelper.resolve_zoom_kind(buf, "buff_img")
-		var effects = load_effects(buf["effects"], buff)
-		buff._effects = effects
-		buff._is_active = is_active
-		buff._buff_level = buff_level
-		buff.from = from
-		LoadHelper.load_object_extras(buff, buf)
-		buff_arr.append(buff)
-	
-	return buff_arr
-
-
-#不能归类为技能/攻击/buff的御主附带物件(如宝石卡)。用BaseCard承载卡面/卡背/效果，
-#卡背默认走skill卡背，JSON可写card_back_img覆盖
-func load_other_master_things(things:Array, pic_path:String, from, source_context:Variant = null):
-	var source:Dictionary = LoadHelper.validate_source_context(source_context)
-	if not source.ok:
-		return []
-	var thing_arr:Array
-	for thing:Dictionary in things:
-		#同一张附带物有几份由数据的 count 声明（缺省 1）；每份是独立的牌对象，效果按张移动
-		for copy_i in LoadHelper.thing_count(thing):
-			var card = _load_one_master_thing(thing, pic_path, from, source.context)
-			if card == null:
-				return []
-			thing_arr.append(card)
-	
-	return thing_arr
-
-
-func _load_one_master_thing(thing:Dictionary, pic_path:String, from, context):
-	var thing_name = thing["thing_name"]
-	var card = BaseCard.new()
-	card._name = thing_name
-	card._shown_name = thing.get("shown_thing_name", "")
-	card._card_img = pic_path + "/" + thing["card_img"]
-	card._card_back_img = LoadHelper.resolve_card_back(thing.get("card_back_img", ""), pic_path, "skill")
-	card._zoom_kind = LoadHelper.resolve_zoom_kind(thing, "card_img")
-	card._effects = load_effects(thing.get("effects", []), card, context)
-	card._attributes = []
-	card.from = from
-	LoadHelper.load_object_extras(card, thing)
-	if not LoadHelper.finalize_loaded_card(card, context):
-		return null
-	return card
-
+func load_other_master_things(things:Array, pic_path:String, from, source_context:Variant = null, problem_sink:Callable = Callable()):
+	return EntityLoader.load_other_master_things(self, things, pic_path, from, source_context, problem_sink)
 
 func load_map_areas(map_areas:Array, from):
-	var map_area_arr:Array
-	var map_links:Array
-	for area:Dictionary in map_areas:
-		var area_name = area["area_name"]
-		var score = load_number(area["score"])
-		var move_cost = load_number(area["move_cost"])
-		var map_area = BaseMapArea.new(area_name, score, move_cost)
-		#是否接受前哨阶段部署由地图数据声明，不在代码里按战区名/下标写死
-		map_area._can_deploy = bool(area.get("can_deploy", false))
-		var locations = load_locations(area["locations"], map_area)
-		#读出来的席位要挂回战区，否则新战区没有任何席位（之前 MAP_AREAS 没有使用方，这一步一直缺着）
-		map_area.set_map_area_locations(locations)
-		var linked_map_area_name = area["linked_map_area_name"]
-		var link_dic:Dictionary = {
-			map_area : linked_map_area_name
-		}
-		map_links.append(link_dic)
-		map_area.from = from
-		map_area_arr.append(map_area)
-	
-	for link_dic:Dictionary in map_links:
-		var area:BaseMapArea
-		for key in link_dic.keys():
-			area = key
-			for a:BaseMapArea in map_area_arr:
-				if a._area_name == link_dic[key]:
-					area._linked_map_area = a
-	
-	return map_area_arr
+	return EntityLoader.load_map_areas(self, map_areas, from)
 
 func load_locations(locations:Array, from):
-	var location_arr:Array
-	for loc:Dictionary in locations:
-		var magic = load_number(loc["magic"])
-		var benefit = load_number(loc["benefit"])
-		var pl_num_limit = loc["player_num_limit"]
-		var will_move_to = loc["will_move_to"]
-		var location = BaseLocation.new(magic, benefit, pl_num_limit, will_move_to)
-		location_arr.append(location)
-		location.from = from
-		
-	return location_arr
+	return EntityLoader.load_locations(self, locations, from)
 
-
-func load_events(events:Array, pic_path:String, from, source_context:Variant = null):
-	var source:Dictionary = LoadHelper.validate_source_context(source_context)
-	if not source.ok:
-		return []
-	var event_arr:Array
-	for even:Dictionary in events:
-		var card_name = even["card_name"]
-		var card_img = pic_path + "/" + even["card_img"]
-		var score = load_number(even["score"])
-		var event = BaseEvent.new(card_name, card_img, score, [], source.context == null)
-		event._effects = load_effects(even["effects"], event, source.context)
-		event.from = from
-		if not LoadHelper.finalize_loaded_card(event, source.context):
-			return []
-		event_arr.append(event)
-
-	return event_arr
-	
-
+func load_events(events:Array, pic_path:String, from, source_context:Variant = null, problem_sink:Callable = Callable()):
+	return EntityLoader.load_events(self, events, pic_path, from, source_context, problem_sink)
 
 func load_masters(masters:Array, pic_path:String, from):
-	var master_arr:Array
-	for mas:Dictionary in masters:
-		var master_name = mas["master_name"]
-		var shown_master_name = mas["shown_master_name"]
-		var header_img = pic_path + "/" + mas["header_img"]
-		var master_card_img = pic_path + "/" + mas["master_card_img"]
-		var command_spell_img = pic_path + "/" + mas["command_spell_img"]
-		
-		var master = BaseMaster.new(master_name, shown_master_name, header_img, master_card_img, command_spell_img)
-		var effects = load_effects(mas["effects"], master)
-		var specials = mas["specials"] as Dictionary
-		var upgrade_skill = load_skills(mas.get("upgrade_skill", []), pic_path, master, "upgrade_skill")
-		
-		if specials.has("SKILLS") :
-			specials["SKILLS"] = load_skills(specials["SKILLS"], pic_path, master)
-		if specials.has("ATTACKS") :
-			specials["ATTACKS"] = load_attacks(specials["ATTACKS"], pic_path, master)
-		if specials.has("BUFFS") :
-			specials["BUFFS"] = load_buffs(specials["BUFFS"], pic_path, master)
-		if specials.has("MAP_AREAS") :
-			specials["MAP_AREAS"] = load_map_areas(specials["MAP_AREAS"], master)
-		if specials.has("LOCATIONS") :
-			specials["LOCATIONS"] = load_locations(specials["LOCATIONS"], master)
-		if specials.has("EVENTS") :
-			specials["EVENTS"] = load_events(specials["EVENTS"], pic_path, master)
-		if specials.has("NPCS") :
-			specials["NPCS"]
-		#令咒：specials.COMMAND_SPELLS 里声明本角色专属令咒(card_name，或数组按顺序取)，
-		#界面按名从 LoadCommandSpell 池取用，未声明时回退通用常规令咒，这里无需额外处理
-		if specials.has("COMMAND_SPELLS") :
-			pass
-		if specials.has("MASTERS") :
-			specials["MASTERS"] = load_masters(specials["MASTERS"], pic_path, master)
-		if specials.has("SERVANTS") :
-			specials["SERVANTS"]
-		master._effects = effects
-		master._specials = specials
-		master._upgrade_skill = upgrade_skill
-		
-		var tags = mas["tags"] as Array
-		#同上，存名字避免循环引用
-		for tag in tags:
-			tag["from"] = master._name
-		tag_list.append_array(tags)
-		
-		master_arr.append(master)
-	
-	return master_arr
+	return EntityLoader.load_masters(self, masters, pic_path, from)

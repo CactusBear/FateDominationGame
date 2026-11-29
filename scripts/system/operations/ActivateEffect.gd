@@ -1,5 +1,6 @@
 class_name ActivateEffect
 extends RefCounted
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 
 #让一项已经存在的效果作为某名玩家的一次使用进入结算（"再用一次某能力""组合使用""发动对手的能力"）。
 #不看它的时点是否命中——发动时机由调用方决定；但仍遵守效果自己的规则：
@@ -43,17 +44,16 @@ static func reject_registration(effect:BaseEffect) -> bool:
 	#只撤销此次追加的成员，不注销此前已登记对象或摘其既有队列/等待。
 	if !state.pool_had: (state.pool as Array).erase(effect)
 	if !state.self_had: (state.self_effects as Array).erase(effect)
-	effect._trigger_player_id = state.owner
+	effect.set_trigger_player_id(state.owner)
 	if state.context_written:
 		if state.matched_had: EffectManager.matched_time_points[effect] = state.matched
 		else: EffectManager.matched_time_points.erase(effect)
 		if state.resolved_had: EffectManager.resolved_effects[effect] = state.resolved
 		else: EffectManager.resolved_effects.erase(effect)
-		effect._trigger_time_points = state.trigger
+		effect.set_trigger_time_points(state.trigger)
 	if state.created_clone:
 		#CloneObject 构造时还加入两个对象表，只删除此次创建的确切 clone。
-		GameData.effects.erase(effect)
-		GameData.objects.erase(effect)
+		effect.discard_unpublished()
 	#前置已经验过本栈顶；恢复 owner 后不能再按激活 owner 复验而遗留本条。
 	(attempts[effect] as Array).pop_back()
 	if (attempts[effect] as Array).is_empty(): attempts.erase(effect)
@@ -118,7 +118,7 @@ func exec(effect:BaseEffect, player_id:int = -1, context:Variant = null):
 		if target == null:
 			return null
 		created_clone = true
-		target._remove_after_trigger = true
+		target.set_remove_after_trigger(true)
 	var owner_data:Dictionary = GameDataManager.find_player_data(id) if id != -1 else {}
 	var self_effects:Array = owner_data.get("self_effects", [])
 	var state:Dictionary = {
@@ -141,23 +141,20 @@ func exec(effect:BaseEffect, player_id:int = -1, context:Variant = null):
 	#先登记而留下管理器的身份保活 metadata。原对象不临时换主。
 	var card_allowed:bool = true
 	if created_clone:
-		target._trigger_player_id = id
+		target.set_trigger_player_id(id)
 		card_allowed = EffectManager.card_state_allows(target)
 		if !_source_is_current(effect, context, effect_context) or !_source_is_current(target, context, state.target_context) or !card_allowed:
-			GameData.effects.erase(target)
-			GameData.objects.erase(target)
+			target.discard_unpublished()
 			return null
 	#只有实际登记成功且原来源仍有效才建立补偿尝试。
 	if !_source_is_current(effect, context, effect_context) or !_source_is_current(target, context, state.target_context):
 		if created_clone:
-			GameData.effects.erase(target)
-			GameData.objects.erase(target)
+			target.discard_unpublished()
 		return null
 	if not EffectManager.register_effect(target, id):
 		#审计故障由原完整恢复门处理，不在普通拒绝分支撤销审计对象。
 		if created_clone and not bool(EffectManager.runtime_guard_status().get("paused", false)):
-			GameData.effects.erase(target)
-			GameData.objects.erase(target)
+			target.discard_unpublished()
 		return null
 	if !_activation_is_current(target, state, in_frame): return null
 	var attempts:Dictionary = registration_attempts()
@@ -185,7 +182,7 @@ func exec(effect:BaseEffect, player_id:int = -1, context:Variant = null):
 		return null
 	#不按时点匹配：命中集合直接记成它自己的时点，关闭时点时照样能被打断
 	EffectManager.matched_time_points[target] = target._time_points.duplicate()
-	target._trigger_time_points = target._time_points.duplicate()
+	target.set_trigger_time_points(target._time_points.duplicate())
 	EffectManager.resolved_effects.erase(target)
 	state.context_written = true
 	state.written_matched = EffectManager.matched_time_points[target]

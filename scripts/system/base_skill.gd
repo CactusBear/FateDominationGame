@@ -35,4 +35,6 @@ func _init(card_name:String, card_img:String, attributes:Array, cost:BaseNumber 
 
 
 func set_ignore_limit(T_or_F:bool):
+	var before := _ignore_limit
 	_ignore_limit = T_or_F
+	ReplayChanges.track(self, "BaseSkill._ignore_limit", before, _ignore_limit, "bool")

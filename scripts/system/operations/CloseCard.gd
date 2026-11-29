@@ -48,6 +48,7 @@ func exec(card:BaseHandCard, player_id:int = -1, context:SessionContext = null) 
 		if not SetCardConcealed.target_is_current(card, context, id, players, player_data, pl_power, played_cards):
 			return false
 		played_cards.erase(card)
+		SetLocation.ReplayChanges.track_container(played_cards)
 		#区迁移例外：离场后恢复明置，不另登记翻面来源。
 		card.set_concealed(false)
 		if not SetCardConcealed.target_is_current(card, context, id, players, player_data, pl_power, played_cards):

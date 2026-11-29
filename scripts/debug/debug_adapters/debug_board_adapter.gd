@@ -112,7 +112,11 @@ func replace_situation(template_name:String, grant_printed_magic:bool = false, s
 	MapData.active_situation = situation
 	if grant_printed_magic:
 		for id in GameDataManager.get_active_player_ids():
-			EditMagic.new().exec(null, situation._magic, int(id))
+			# 原来源独立第六槽；局势已替换，收益拒绝/待续不能伪报无写或完成。
+			var edited:Dictionary = EditMagic.new().exec_result(null, situation._magic, int(id), "", null, source_context)
+			if edited.status != "COMPLETED" and edited.status != "CANCELLED":
+				return {"ok":false, "changed":true, "object_id":situation.get_instance_id(), "value":_summary(situation),
+					"error":"局势已替换；玩家 %s 印刷魔力 %s，实际增量 %s，资源写入 %s：%s" % [id, edited.status, edited.actual_delta, edited.wrote, edited.reason]}
 	var ids:Array = GameDataManager.get_active_player_ids()
 	if !ids.is_empty():
 		RegisterObjectEffects.new().exec(situation, int(ids[0]), source_context)

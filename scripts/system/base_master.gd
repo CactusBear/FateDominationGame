@@ -5,7 +5,7 @@ func clone_data(context):
 	var cloned = BaseMaster.new(_name, get_shown_name(), _header_img, _master_card_img, _command_spell_img)
 	copy_clone_fields(cloned, context)
 	cloned._card_back_img = _card_back_img
-	cloned._effects = context.copy_effects(_effects, cloned)
+	cloned.set_effects(context.copy_effects(_effects, cloned))
 	cloned._specials = context.copy_specials(_specials, cloned)
 	cloned._upgrade_skill = context.copy(_upgrade_skill)
 	cloned._other_things = context.copy(_other_things)
@@ -25,7 +25,7 @@ var _other_things:Array
 
 
 
-func _init(master_name:String, shown_master_name:String, header_img:String, master_card_img:String, command_spell_img:String):
+func _init(master_name:String, shown_master_name:String, header_img:String, master_card_img:String, command_spell_img:String, register_object:bool = true):
 	_name = master_name
 	_shown_name = shown_master_name
 	_header_img = header_img
@@ -36,5 +36,12 @@ func _init(master_name:String, shown_master_name:String, header_img:String, mast
 	_upgrade_skill = []
 	_other_things = []
 	
-	super.add_object()
+	if register_object:
+		super.add_object()
 	
+
+
+func set_effects(effects:Array):
+	var before = _effects
+	_effects = effects
+	ReplayChanges.track(self, "BaseMaster._effects", before, effects, "array")

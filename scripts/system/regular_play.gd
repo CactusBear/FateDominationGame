@@ -1,392 +1,71 @@
 class_name RegularPlay
 extends RefCounted
 
-# 常规出牌逐张提交；play 日志是已提交事实，regular_play 是流程完成事实。
-static func candidates(id: int) -> Array:
-	var d: Dictionary = GameDataManager.find_player_data(id)
-	if d.is_empty(): return []
-	#"视为手牌"的牌区由玩家数据 regular_play_zones 声明（缺省只有手牌）；技能区一直可以常规出牌
-	var zone_cards: Array = play_zone_cards(d)
-	var cards: Array = zone_cards.duplicate()
-	cards.append_array(d.servant_skills)
-	cards.append_array(d.master_skills)
-	cards.append_array(d.side.skills)
-	var master = d.get("master")
-	if master != null:
-		cards.append_array(master._specials.get("SKILLS", []))
-		cards.append_array(master._specials.get("ATTACKS", []))
-	#升华技不参与常规出牌：它只有觉醒后才算可用，而项目里没有觉醒入口，
-	#放进来会让这些牌长出"现在能出"的金框
-	var unique: Array = []
-	for card in cards:
-		if not (card is BaseHandCard) or card._is_activating or d.played_cards.has(card) or unique.has(card):
-			continue
-		#牌库、弃牌堆里的牌只有在它们被声明为出牌区时才算候选
-		if (d.deck.has(card) or d.discard.has(card)) and not zone_cards.has(card):
-			continue
-		unique.append(card)
-	return unique
+const Rules = preload("res://scripts/system/regular_play_rules.gd")
+const Queries = preload("res://scripts/system/regular_play_queries.gd")
 
-#玩家"视为手牌"的各牌区里的全部牌（按 regular_play_zones 的顺序），路径格式同 CardZones 的区路径
-static func play_zone_cards(d: Dictionary) -> Array:
-	var result: Array = []
-	for zone in play_zone_arrays(d):
-		for card in zone:
-			if not result.has(card):
-				result.append(card)
-	return result
+static func candidates(id: int) -> Array: return Rules.candidates(id)
+static func play_zone_cards(d: Dictionary) -> Array: return Rules.play_zone_cards(d)
+static func play_zone_arrays(d: Dictionary) -> Array: return Rules.play_zone_arrays(d)
+static func in_play_zone(d: Dictionary, card) -> bool: return Rules.in_play_zone(d, card)
+static func _operation(func_name:String) -> RefCounted: return Rules._operation(func_name)
+static func _take_from_source(d: Dictionary, card) -> void: Rules.take_from_source(d, card)
+static func completed(id: int) -> bool: return Rules.completed(id)
+static func played_count(id: int) -> int: return Rules.played_count(id)
+static func minimum(id: int) -> int: return Rules.minimum(id)
+static func limit(id: int, source:Variant = null) -> int: return Rules.limit(id, source)
+static func battlefield(d: Dictionary) -> bool: return Rules.battlefield(d)
+static func cost(card: BaseHandCard, d: Dictionary) -> float: return Rules.cost(card, d)
+static func _start_magic(id: int) -> float: return Rules.start_magic(id)
+static func _has_faceup(id: int) -> bool: return Rules.has_faceup(id)
+static func payment_quote(id:int, source:Variant = null) -> Dictionary: return Rules.payment_quote(id, source)
+static func payment_quote_is_current(id:int, payment:Dictionary) -> bool: return Rules.payment_quote_is_current(id, payment)
+static func faceup_allowed(card: BaseHandCard, id: int, start_magic = null, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool: return Rules.faceup_allowed(card, id, start_magic, allow_magic_overdraft, payment)
+static func _mode_basic(id: int, card, hidden: bool, magic: float, start_magic: float, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool: return Rules.mode_basic(id, card, hidden, magic, start_magic, allow_magic_overdraft, payment)
+static func _path_exists(id: int, cards: Array, magic: float, count: int, faceup: bool, start_magic: float, payment:Dictionary) -> bool: return Rules.path_exists(id, cards, magic, count, faceup, start_magic, payment)
+static func can_add(id: int, card, hidden: bool, payment:Dictionary = {}) -> bool: return Rules.can_add(id, card, hidden, payment)
+static func modes(id: int, card, payment:Dictionary = {}) -> Array: return Rules.modes(id, card, payment)
+static func _batch_extra_qualifies(card, cards:Array, hidden_flags:Array, extra:Array) -> bool: return Queries.batch_extra_qualifies(card, cards, hidden_flags, extra)
+static func batch_extra_cards(id:int, cards:Array, hidden_flags:Array) -> Array: return Queries.batch_extra_cards(id, cards, hidden_flags)
+static func pending_modes(id:int, pending_cards:Array, pending_hidden:Array, card, payment:Dictionary = {}) -> Array: return Queries.pending_modes(id, pending_cards, pending_hidden, card, payment)
+static func pending_has_legal_add(id:int, pending_cards:Array, pending_hidden:Array, payment:Dictionary = {}) -> bool: return Queries.pending_has_legal_add(id, pending_cards, pending_hidden, payment)
+static func has_legal_add(id: int, payment:Dictionary = {}) -> bool: return Queries.has_legal_add(id, payment)
+static func can_play_group_prefix(id:int, cards:Array, hidden_flags:Array, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool: return Queries.can_play_group_prefix(id, cards, hidden_flags, allow_magic_overdraft, payment)
+static func can_submit_group(id:int, cards:Array, hidden_flags:Array, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool: return Queries.can_submit_group(id, cards, hidden_flags, allow_magic_overdraft, payment)
+static func find_group(id:int, candidate_order:Array = [], payment:Dictionary = {}) -> Dictionary: return Queries.find_group(id, candidate_order, payment)
+static func _find_pending_group(id:int, cards:Array, hidden_flags:Array, ordered:Array, payment:Dictionary) -> Dictionary: return Queries.find_pending_group(id, cards, hidden_flags, ordered, payment)
+static func _member_context(id:int, source:Variant) -> Dictionary: return Rules.member_context(id, source)
+static func _source_member_is_current(context:Dictionary) -> bool: return Rules.source_member_is_current(context)
+static func _context_is_current(context:Dictionary) -> bool: return Rules.context_is_current(context)
 
-#regular_play_zones 解析成真实数组；找不到的路径跳过。字段缺失时退回手牌，与原行为一致
-static func play_zone_arrays(d: Dictionary) -> Array:
-	var paths = d.get("regular_play_zones", ["hand_cards"])
-	if not (paths is Array):
-		paths = ["hand_cards"]
-	var arrays: Array = []
-	for path in paths:
-		var node = d
-		for part in str(path).split("/"):
-			node = node.get(part) if node is Dictionary else null
-		if node is Array and not arrays.has(node):
-			arrays.append(node)
-	return arrays
-
-#这张牌是否在"视为手牌"的区里：暗置打出与技能区魔力门槛都以它代替原来的"在手牌中"
-static func in_play_zone(d: Dictionary, card) -> bool:
-	for zone in play_zone_arrays(d):
-		if zone.has(card):
-			return true
-	return false
-
-# 不经过效果执行器，避免新增预算、日志或事务边界。
-static func _operation(func_name:String) -> RefCounted:
-	return AllOperations.create_instance_of(func_name)
-
-#打出时从来源区移除：出牌区与技能区都查，不假设牌来自手牌
-static func _take_from_source(d: Dictionary, card) -> void:
-	for zone in play_zone_arrays(d):
-		_operation("remove_from_array").exec(card, zone)
-	_operation("remove_from_array").exec(card, d.hand_cards); _operation("remove_from_array").exec(card, d.servant_skills); _operation("remove_from_array").exec(card, d.master_skills); _operation("remove_from_array").exec(card, d.side.skills)
-
-static func completed(id: int) -> bool:
-	return not GameLog.query({"type": "regular_play", "actor": id}, 0).is_empty()
-
-static func played_count(id: int) -> int:
-	return GameLog.query({"type":"play", "actor":id, "data":{"extra":false}}, 0).size()
-
-# 未知主体返回 -1；合法成员缺字段仍按原规则回退到 2，消费者须先验成员。
-static func minimum(id: int) -> int:
-	var d: Dictionary = GameDataManager.find_player_data(id)
-	if d.is_empty(): return -1
-	var n = d.get("regular_play_min", BaseNumber.new(2))
-	return maxi(0, int(n.number if n is BaseNumber else n))
-
-# 未知主体返回 -1；查询不创建玩家，合法成员的动态上限与缺字段默认值保持不变。
-static func limit(id: int, source:Variant = null) -> int:
-	# 裸 ID 是即时只读查询；保存的查询 Callable 必须显式绑定原来源。
-	if source != null and not SessionGeneration.validate_context(source).ok: return -1
-	var d: Dictionary = GameDataManager.find_player_data(id)
-	if d.is_empty(): return -1
-	var n = d.get("play_limit", BaseNumber.new(2))
-	return maxi(0, int(n.number if n is BaseNumber else n))
-
-static func battlefield(d: Dictionary) -> bool:
-	var loc = d.get("location")
-	if loc == null or !(loc.get_from() is BaseMapArea):
-		return false
-	# 常规出牌看区域是否为战场；交战状态只用于移动等独立规则。
-	return loc.get_from()._score_need_win
-
-static func cost(card: BaseHandCard, d: Dictionary) -> float:
-	var discount: float = card._cost_discount.number
-	if card is BaseAttack:
-		discount += d.attack_cost_discount.number
-	return maxf(0, card._cost.number - discount)
-
-static func _start_magic(id: int) -> float:
-	var logs := GameLog.query({"type":"regular_play_start", "actor":id}, 0, 1)
-	if logs.is_empty():
-		return GameDataManager.get_player_data(id).magic.number
-	return float(logs[0].data.get("magic", 0))
-
-static func _has_faceup(id: int) -> bool:
-	for e in GameLog.query({"type":"play", "actor":id, "data":{"extra":false}}, 0):
-		if not bool(e.data.get("concealed", false)):
-			return true
-	return false
-
-# 报价创建者捕获原来源/成员/magic；递归搜索及保存的报价复用同一快照。
-# 无显式来源时只继承已验函数帧，不从 current 或卡牌消费口领票。
-static func payment_quote(id:int, source:Variant = null) -> Dictionary:
-	return _member_context(id, RegisterObjectEffects.captured_context(source))
-
-# 查询创建者保存报价；消费时仅验原来源/成员/magic，不重新捕获或补票。
-static func payment_quote_is_current(id:int, payment:Dictionary) -> bool:
-	return _source_member_is_current(payment) and payment.id == id
-
-static func faceup_allowed(card: BaseHandCard, id: int, start_magic = null, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool:
-	if payment.is_empty(): payment = payment_quote(id)
-	if payment.is_empty() or not _source_member_is_current(payment) or payment.id != id: return false
-	var d: Dictionary = payment.data
-	if not PlayRules.can_play(card, d): return false
-	if card is BaseSkill and not card._is_awakened: return false
-	#明置与暗置共用 PlayRules 的场面禁令。
-	var threshold: float = d.magic.number if start_magic == null else float(start_magic)
-	if not in_play_zone(d, card) and not d.is_magic_immune and not d.ignore_skill_zone_magic_limit:
-		if not (card is BaseSkill and card._ignore_limit) and threshold < GameData.skill_zone_magic_limit.number: return false
-	return PayMagic.can_pay(BaseNumber.new(cost(card, d)), id, minf(d.magic.number, GameData.player_magic_limit(id).number), allow_magic_overdraft, payment.source, payment.data, payment.magic)
-
-static func _mode_basic(id: int, card, hidden: bool, magic: float, start_magic: float, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool:
-	var d: Dictionary = GameDataManager.find_player_data(id)
-	if d.is_empty(): return false
-	if not candidates(id).has(card) or not PlayRules.board_allows(card, d): return false
-	if hidden:
-		return in_play_zone(d, card) and card is BaseAttack and not card._need_extra_play
-	return faceup_allowed(card, id, start_magic, allow_magic_overdraft, payment) and PayMagic.can_pay(BaseNumber.new(cost(card, d)), id, magic, allow_magic_overdraft, payment.get("source"), payment.get("data"), payment.get("magic"))
-
-static func _path_exists(id: int, cards: Array, magic: float, count: int, faceup: bool, start_magic: float, payment:Dictionary) -> bool:
-	var d: Dictionary = GameDataManager.find_player_data(id)
-	if d.is_empty(): return false
-	if count >= minimum(id) and (not battlefield(d) or faceup): return true
-	if count >= limit(id): return false
-	for card in cards:
-		for hidden in [false, true]:
-			if not _mode_basic(id, card, hidden, magic, start_magic, false, payment): continue
-			var left := cards.duplicate(); left.erase(card)
-			var next_magic := magic if hidden or d.is_magic_immune else magic - cost(card, d)
-			if _path_exists(id, left, next_magic, count + 1, faceup or not hidden, start_magic, payment): return true
-	return false
-
-static func can_add(id: int, card, hidden: bool, payment:Dictionary = {}) -> bool:
-	if payment.is_empty(): payment = payment_quote(id)
-	if not GameData.player_data_library.has(id) or completed(id): return false
-	var d: Dictionary = GameDataManager.get_player_data(id)
-	if d.is_out or GameProgress.current_player_id != id or not GameProgress.is_phase_for(id, "action"): return false
-	if PlayerBuffsHaveEffect.new().exec(CannotPlayCardsEffect.EFFECT_NAME, id): return false
-	var count := played_count(id)
-	if count >= limit(id): return false
-	var start_magic := _start_magic(id)
-	if not _mode_basic(id, card, hidden, d.magic.number, start_magic, false, payment): return false
-	var left := candidates(id); left.erase(card)
-	var next_magic: float = d.magic.number if hidden or d.is_magic_immune else d.magic.number - cost(card, d)
-	return _path_exists(id, left, next_magic, count + 1, _has_faceup(id) or not hidden, start_magic, payment)
-
-static func modes(id: int, card, payment:Dictionary = {}) -> Array:
-	if payment.is_empty(): payment = payment_quote(id)
-	var result := []
-	for hidden in [false, true]:
-		if can_add(id, card, hidden, payment): result.append(hidden)
-	return result
-
-# 同批追加资格只由明置、非追加的攻击支撑，不能互相循环授权追加。
-static func _batch_extra_qualifies(card, cards:Array, hidden_flags:Array, extra:Array) -> bool:
-	for requirement in card._play_requirements:
-		if not requirement is Dictionary or str(requirement.get("type", "")) != "extra_with_batch": continue
-		var count:int = 0
-		for j in range(cards.size()):
-			var other = cards[j]
-			if extra.has(other) or other == card or not (other is BaseAttack or other is BaseSkill) or bool(hidden_flags[j]): continue
-			var matches:bool = true
-			for attribute in requirement.get("attributes", []):
-				if not other._attributes.has(attribute): matches = false
-			if matches: count += 1
-		if count >= int(requirement.get("count", 1)): return true
-	return false
-
-static func batch_extra_cards(id:int, cards:Array, hidden_flags:Array) -> Array:
-	if GameDataManager.find_player_data(id).is_empty(): return []
-	var extra:Array = []
-	for i in range(cards.size()):
-		var card = cards[i]
-		if not card is BaseHandCard or bool(hidden_flags[i]): continue
-		var proposed:Array = extra.duplicate()
-		proposed.append(card)
-		if played_count(id) + cards.size() - proposed.size() < minimum(id): continue
-		var valid:bool = true
-		for candidate in proposed:
-			if not _batch_extra_qualifies(candidate, cards, hidden_flags, proposed): valid = false
-		if valid: extra = proposed
-	return extra
-static func pending_modes(id:int, pending_cards:Array, pending_hidden:Array, card, payment:Dictionary = {}) -> Array:
-	if payment.is_empty(): payment = payment_quote(id)
-	var result:Array = []
-	if not can_play_group_prefix(id, pending_cards, pending_hidden, false, payment):
-		return result
-	var d:Dictionary = GameDataManager.find_player_data(id)
-	var committed_count:int = played_count(id)
-	if pending_cards.has(card):
-		return result
-	var used_magic:float = 0.0
-	for i in range(pending_cards.size()):
-		if not bool(pending_hidden[i]) and not d.is_magic_immune:
-			used_magic += cost(pending_cards[i], d)
-	var remaining:float = d.magic.number - used_magic
-	var start_magic:float = _start_magic(id)
-	for hidden in [false, true]:
-		if not _mode_basic(id, card, hidden, remaining, start_magic, false, payment):
-			continue
-		var proposed:Array = pending_cards.duplicate()
-		var proposed_hidden:Array = pending_hidden.duplicate()
-		proposed.append(card); proposed_hidden.append(hidden)
-		var next_count:int = committed_count + proposed.size() - batch_extra_cards(id, proposed, proposed_hidden).size()
-		if next_count > limit(id):
-			continue
-		var has_faceup:bool = _has_faceup(id) or not hidden
-		for pending_flag in pending_hidden:
-			if not bool(pending_flag):
-				has_faceup = true
-				break
-		#交战战场的待确认组合一旦达到最低张数，必须已有至少一张明置。
-		#不能只验证单张合法性，否则第二张暗置会在界面上错误出现。
-		if battlefield(d) and next_count >= minimum(id) and not has_faceup:
-			continue
-		var left:Array = candidates(id)
-		for pending_card in pending_cards:
-			left.erase(pending_card)
-		left.erase(card)
-		var next_magic:float = remaining if hidden or d.is_magic_immune else remaining - cost(card, d)
-		if not _path_exists(id, left, next_magic, next_count, has_faceup, start_magic, payment):
-			continue
-		result.append(hidden)
-	return result
-
-
-static func pending_has_legal_add(id:int, pending_cards:Array, pending_hidden:Array, payment:Dictionary = {}) -> bool:
-	if payment.is_empty(): payment = payment_quote(id)
-	if GameDataManager.find_player_data(id).is_empty(): return false
-	for card in candidates(id):
-		if not pending_modes(id, pending_cards, pending_hidden, card, payment).is_empty():
-			return true
-	return false
-
-
-static func has_legal_add(id: int, payment:Dictionary = {}) -> bool:
-	if payment.is_empty(): payment = payment_quote(id)
-	if GameDataManager.find_player_data(id).is_empty(): return false
-	for card in candidates(id):
-		if not modes(id, card, payment).is_empty(): return true
-	return false
-
-# 只重验前缀已有牌的模式资格与顺序费用；空前缀可开始选择，不代表可提交。
-# 不检查最低/上限或补齐路径：这些仍由 pending_modes / can_submit_group 判定。
-static func can_play_group_prefix(id:int, cards:Array, hidden_flags:Array, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool:
-	if payment.is_empty(): payment = payment_quote(id)
-	if !GameData.player_data_library.has(id) or completed(id):
-		return false
-	if cards.size() != hidden_flags.size():
-		return false
-	var d:Dictionary = GameDataManager.find_player_data(id)
-	if d.is_out or GameProgress.current_player_id != id or not GameProgress.is_phase_for(id, "action"):
-		return false
-	if PlayerBuffsHaveEffect.new().exec(CannotPlayCardsEffect.EFFECT_NAME, id):
-		return false
-	var seen:Array = []
-	var magic:float = d.magic.number
-	var start_magic:float = _start_magic(id)
-	for i in range(cards.size()):
-		var card = cards[i]
-		var hidden:bool = bool(hidden_flags[i])
-		if seen.has(card) or not candidates(id).has(card):
-			return false
-		if not _mode_basic(id, card, hidden, magic, start_magic, allow_magic_overdraft, payment):
-			return false
-		seen.append(card)
-		if not hidden and not d.is_magic_immune:
-			magic -= cost(card, d)
-	return true
-
-static func can_submit_group(id:int, cards:Array, hidden_flags:Array, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool:
-	if payment.is_empty(): payment = payment_quote(id)
-	if cards.is_empty() or not can_play_group_prefix(id, cards, hidden_flags, allow_magic_overdraft, payment):
-		return false
-	var d:Dictionary = GameDataManager.find_player_data(id)
-	var total_count:int = played_count(id) + cards.size() - batch_extra_cards(id, cards, hidden_flags).size()
-	if total_count < minimum(id) or total_count > limit(id):
-		return false
-	var faceup:bool = _has_faceup(id)
-	for hidden in hidden_flags:
-		faceup = faceup or not bool(hidden)
-	return not battlefield(d) or faceup
-
-
-# 为 AI 查找当前可提交的整组牌。搜索只读，不扣费、不触发效果；
-# 选择策略优先尽量多出牌，规则限制仍全部由 pending_modes / can_submit_group 判断。
-static func find_group(id:int, candidate_order:Array = [], payment:Dictionary = {}) -> Dictionary:
-	if payment.is_empty(): payment = payment_quote(id)
-	if not GameData.player_data_library.has(id):
-		return {}
-	var available: Array = candidates(id)
-	var ordered: Array = []
-	for card in candidate_order:
-		if available.has(card) and not ordered.has(card):
-			ordered.append(card)
-	for card in available:
-		if not ordered.has(card):
-			ordered.append(card)
-	return _find_pending_group(id, [], [], ordered, payment)
-
-static func _find_pending_group(id:int, cards:Array, hidden_flags:Array, ordered:Array, payment:Dictionary) -> Dictionary:
-	if cards.size() < ordered.size():
-		for card in ordered:
-			if cards.has(card):
-				continue
-			for hidden in pending_modes(id, cards, hidden_flags, card, payment):
-				var next_cards := cards.duplicate()
-				var next_hidden := hidden_flags.duplicate()
-				next_cards.append(card)
-				next_hidden.append(hidden)
-				var found := _find_pending_group(id, next_cards, next_hidden, ordered, payment)
-				if not found.is_empty():
-					return found
-	if can_submit_group(id, cards, hidden_flags, false, payment):
-		return {"cards":cards, "hidden":hidden_flags}
-	return {}
-
-# 保存原会话来源、事务及成员身份；这三个维度不可互相替代。
-static func _member_context(id:int, source:Variant) -> Dictionary:
-	if not SessionGeneration.validate_context(source).ok: return {}
-	var d:Dictionary = GameDataManager.find_player_data(id)
-	if d.is_empty(): return {}
-	if not d.get("magic") is BaseNumber: return {}
-	return {"id":id, "data":d, "source":source, "magic":d.magic}
-
-static func _source_member_is_current(context:Dictionary) -> bool:
-	if typeof(context.get("id")) != TYPE_INT or not context.get("data") is Dictionary or not context.get("magic") is BaseNumber: return false
-	if not SessionGeneration.validate_context(context.get("source")).ok: return false
-	var d:Dictionary = GameDataManager.find_player_data(context.id)
-	return not d.is_empty() and is_same(d, context.data) and is_same(d.get("magic"), context.magic)
-
-static func _context_is_current(context:Dictionary) -> bool:
-	if context.is_empty() or not _source_member_is_current(context): return false
-	var ticket:Dictionary = GameLog.fact_transaction_status(context.transaction_id)
-	if ticket.status != GameLog.FactTransactionStatus.PENDING or ticket.generation != context.generation: return false
-	var d:Dictionary = GameDataManager.find_player_data(context.id)
-	return not d.is_empty() and is_same(d, context.data) and is_same(d.get("magic"), context.magic)
+# 释放撤回标记（成功提交、或来源失效而丢弃）；标记已不在（已撤回/换了一局）时什么都不做。
+static func _release_undo(state:Dictionary) -> void:
+	var undo = preload("res://scripts/match/replay_undo_slot.gd").active()
+	if undo != null and state.has("undo_mark") and undo.has_mark(int(state.undo_mark)):
+		undo.commit(int(state.undo_mark))
 
 static func _discard_group(state:Dictionary) -> void:
 	state.phase = "rejected"
+	_release_undo(state)
 	# 失效来源只终止本地游标，不写事实事务，也不还原旧检查点。
 	if not _source_member_is_current(state.context): return
 	var ticket:Dictionary = GameLog.fact_transaction_status(state.transaction_id)
 	if ticket.status == GameLog.FactTransactionStatus.PENDING and ticket.generation == state.context.generation:
 		GameLog.abort_fact_transaction(state.transaction_id)
 
-# 复用现有规则对象图检查点与事实事务，不用反向补魔力/逐项撤销。
+# 出牌取消靠撤回模块：开始时在录制器上打标记，被拒绝就把标记之后的改动倒着写回，不再复制整局。
+# 没有对局录制（没有撤回模块）时不出牌：撤回标记开不出来，就没有「做错了能退回」的保证。
 static func _begin_group(id:int, cards:Array, hidden_flags:Array, finish:Callable, allow_magic_overdraft:bool, source:Variant) -> Dictionary:
 	var context:Dictionary = _member_context(id, source)
 	if context.is_empty(): return {}
-	var checkpoint
-	if preload("res://scripts/match/rule_random.gd").snapshot().get("known", false):
-		checkpoint = preload("res://scripts/match/effect_checkpoint.gd").new(null, true, context.source)
-	else:
-		# 旧入口没有可恢复的随机流；沿用通用对象图检查点，不伪造随机状态。
-		checkpoint = preload("res://scripts/match/rule_checkpoint.gd").new()
-		checkpoint.capture([GameData, GameProgress, MapData, TimePointChecker, GameStart, EffectManager, cards,
-			GameLog._journal, GameLog._trace, AbilityRestrictions.entries, Attributes.custom_attributes],
-			{GameProgress:["_battle_broadcast_consumer", "battle_broadcast_requires_confirm", "_battle_broadcast_batch_serial"],
-			EffectManager:["_message_serial", "_guard_continuations", "_guard_transactions", "_transaction_scope", "_continuation_transactions",
-			"_batch_transactions", "_runtime_guard", "_guard_run", "_guard_frames", "_resume_frames"]}, context.source)
-	if not checkpoint.ready:
-		EffectManager.push_message("无法建立完整出牌检查点，未执行出牌", id)
+	var undo = preload("res://scripts/match/replay_undo_slot.gd").active()
+	var undo_mark:int = -1
+	if undo == null:
+		EffectManager.push_message("无法建立撤回标记（没有对局录制），未执行出牌", id)
+		return {}
+	undo_mark = undo.begin(preload("res://scripts/match/change_recorder.gd").active())
+	if undo_mark < 0:
+		EffectManager.push_message("无法建立撤回标记，未执行出牌：" + undo.error, id)
 		return {}
 	if not _source_member_is_current(context): return {}
 	var transaction_id:int = MatchJournal.next_audit_identity()
@@ -394,7 +73,7 @@ static func _begin_group(id:int, cards:Array, hidden_flags:Array, finish:Callabl
 	context["transaction_id"] = transaction_id
 	context["generation"] = GameLog.fact_transaction_status(transaction_id).generation
 	return {"id":id, "cards":cards.duplicate(), "hidden":hidden_flags.duplicate(), "phase":"extras", "index":0,
-		"context":context, "finish":finish.bind(context), "allow_magic_overdraft":allow_magic_overdraft, "checkpoint":checkpoint, "transaction_id":transaction_id, "transactions":EffectManager.capture_transaction_state()}
+		"context":context, "finish":finish.bind(context) if finish.is_valid() else Callable(), "allow_magic_overdraft":allow_magic_overdraft, "undo_mark":undo_mark, "transaction_id":transaction_id, "transactions":EffectManager.capture_transaction_state()}
 
 static func _reject_group(state:Dictionary, message:String = "魔力不足，已取消本次出牌") -> void:
 	if not _context_is_current(state.context):
@@ -403,7 +82,10 @@ static func _reject_group(state:Dictionary, message:String = "魔力不足，已
 	# 先终止游标；迟到的同一续行即便被再次调用也不能扣费。
 	state.phase = "rejected"
 	GameLog.abort_fact_transaction(state.transaction_id)
-	if not state.checkpoint.restore() or not EffectManager.restore_transaction_state(state.transactions):
+	var undo = preload("res://scripts/match/replay_undo_slot.gd").active()
+	var undone:Dictionary = undo.undo(int(state.undo_mark)) if undo != null else {"ok": false}
+	if not bool(undone.get("ok", false)) or not EffectManager.restore_transaction_state(state.transactions):
+		_release_undo(state)
 		EffectManager.mark_guard_audit_failed(EffectManager.active_transaction_root())
 		return
 	EffectManager.push_message(message, state.id)
@@ -414,7 +96,7 @@ static func submit_group(id:int, cards:Array, hidden_flags:Array, allow_magic_ov
 	if not SessionGeneration.validate_context(source).ok: return false
 	if !can_submit_group(id, cards, hidden_flags, allow_magic_overdraft, payment_quote(id, source)):
 		return false
-	var state:Dictionary = _begin_group(id, cards, hidden_flags, Callable(RegularPlay, "_finish_group"), allow_magic_overdraft, source)
+	var state:Dictionary = _begin_group(id, cards, hidden_flags, Callable(), allow_magic_overdraft, source)
 	if state.is_empty():
 		return false
 	var d:Dictionary = GameDataManager.get_player_data(id)
@@ -459,6 +141,9 @@ static func _resume_group(state:Dictionary) -> void:
 				state.phase = "cost"
 			"cost":
 				if state.index >= cards.size():
+					# 整组已同时打出。打出时的移区、改上限或待答不能重新开放这次选牌。
+					if not state.finish.is_valid():
+						GameLog.record("regular_play", id, -1, "", null, [], {"count":played_count(id), "forced":false})
 					state.index = 0
 					state.phase = "played"
 					continue
@@ -475,6 +160,9 @@ static func _resume_group(state:Dictionary) -> void:
 					_discard_group(state)
 					return
 				_operation("set_property").exec(card, "_is_concealed", hidden)
+				#明置打出是规则要求向他人展示这张牌：永久标记曾暴露（暗置打出不算）
+				if not hidden:
+					card.mark_revealed()
 				_operation("set_property").exec(card, "_is_activating", not hidden)
 				_take_from_source(d, card)
 				_operation("add_to_array").exec(card, d.played_cards, -1)
@@ -504,7 +192,7 @@ static func _resume_group(state:Dictionary) -> void:
 				#整批入场及 play 日志完成后才逐张派发，保持同时打出口径。
 				if state.index >= cards.size():
 					state.phase = "finishing"
-					var reply = state.finish.call()
+					var reply = state.finish.call() if state.finish.is_valid() else true
 					if not _context_is_current(state.context):
 						_discard_group(state)
 						return
@@ -512,11 +200,14 @@ static func _resume_group(state:Dictionary) -> void:
 						if EffectManager.is_waiting_for_choice():
 							# 待续不是完成或最终拒绝；保留原游标/来源，不恢复正在等待的图。
 							state.phase = "played"
-							EffectManager.defer_until_runtime_guard_complete(Callable(RegularPlay, "_resume_group").bind(state), state.context.source)
+							# 续行没排上（guard 没暂停）＝这组状态再没人接手：整组牌已打出，标记不能一直留在录制器里。
+							if not EffectManager.defer_until_runtime_guard_complete(Callable(RegularPlay, "_resume_group").bind(state), state.context.source):
+								_release_undo(state)
 							return
 						_reject_group(state, "出牌完成被拒绝，已取消本次出牌")
 						return
 					GameLog.commit_fact_transaction(state.transaction_id)
+					_release_undo(state)
 					if not _source_member_is_current(state.context):
 						_discard_group(state)
 						return
@@ -527,14 +218,6 @@ static func _resume_group(state:Dictionary) -> void:
 				TimePointChecker.dynamic_time_point([TimePoints.PLAYED_CARD], id, card, state.context.source)
 		if EffectManager.defer_until_runtime_guard_complete(Callable(RegularPlay, "_resume_group").bind(state), state.context.source):
 			return
-
-static func _finish_group(context:Dictionary) -> bool:
-	if not _context_is_current(context): return false
-	var id:int = context.id
-	if EffectManager.is_waiting_for_choice(): return false
-	if completed(id): return true
-	GameLog.record("regular_play", id, -1, "", null, [], {"count":played_count(id), "forced":false})
-	return _context_is_current(context)
 
 static func _finish_incremental(context:Dictionary) -> bool:
 	if not _context_is_current(context): return false

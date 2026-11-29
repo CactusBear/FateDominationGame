@@ -63,7 +63,7 @@ func configure_rules(changes: Dictionary) -> bool:
 	return true
 
 func set_ready(actor: int, ready: bool) -> bool:
-	if phase != "lobby" or not _connected(actor) or members[actor].spectator:
+	if phase not in ["lobby", "restoring"] or not _connected(actor) or members[actor].spectator:
 		return _reject("当前不能准备")
 	members[actor].ready = ready
 	revision += 1

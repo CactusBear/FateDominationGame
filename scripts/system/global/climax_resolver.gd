@@ -2,6 +2,7 @@ class_name ClimaxResolver
 extends RefCounted
 
 const operation_router = preload("res://scripts/system/operation_router.gd")
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 
 
 #高潮按战果排名淘汰玩家。保留线上的同分玩家全部保留。
@@ -48,6 +49,7 @@ func eliminate_player(player_id:int, context:Variant = null) -> bool:
 		TimePointChecker.dynamic_time_point([TimePoints.SURVIVE_ELIMINATION], player_id, null, context)
 		return false
 	player_data["is_out"] = true
+	ReplayChanges.track_container(player_data)
 	#日志：谁被淘汰（供"当时场上有被淘汰的玩家吗"这类历史查询）。
 	#带上当时的战果：事后核对"为什么是他被淘汰"不必再翻别的记录
 	var score:int = (player_data["score"] as BaseNumber).number

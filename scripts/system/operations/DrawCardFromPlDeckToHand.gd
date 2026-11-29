@@ -29,6 +29,8 @@ func exec(from_index = 0, player_id:int = -1, context:SessionContext = null):
 		return rejection(context, &"unbound_origin")
 	deck.pop_at(index)
 	hand.append(card)
+	SetLocation.ReplayChanges.track_container(deck)
+	SetLocation.ReplayChanges.track_container(hand)
 	#日志：抽牌事实（谁在第几回合哪个阶段抽了哪张），排查"手牌莫名多出来"时的第一手依据
 	GameLog.record("draw", player_id, -1, "", card, ["draw"],
 		{"card_name": card_name, "from_index": index})
@@ -47,7 +49,10 @@ static func _notify_moved(card:BaseCard, player_id:int, player_data:Dictionary, 
 	if not source.ok: return source
 	if not target_is_current(player_id, player_data, deck, hand):
 		return rejection(context, &"unbound_origin")
-	CardZones.notify_moved(card, {"player_id": player_id, "zone": "deck"}, {"player_id": player_id, "zone": "hand_cards"})
+	var from_info:Dictionary = {"player_id": player_id, "zone": "deck"}
+	var to_info:Dictionary = {"player_id": player_id, "zone": "hand_cards"}
+	CardZones.record_moved(card, from_info, to_info)
+	CardZones.notify_moved(card, from_info, to_info)
 	var returned:Dictionary = source_status(context)
 	if not returned.ok: return returned
 	if not target_is_current(player_id, player_data, deck, hand):

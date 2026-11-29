@@ -18,10 +18,14 @@ func clone_value(context):
 	return clone_data(context)
 
 
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 var number
 var is_float:bool
 var can_change:bool
 var is_pure_number:bool
+
+func _track_number(before, after) -> void:
+	ReplayChanges.track(self, "BaseNumber.number", before, after, "number")
 
 
 func _init(_number, _can_change:bool = true, _is_pure_number:bool = true):
@@ -39,33 +43,43 @@ func add(num:BaseNumber) -> BaseNumber:
 	if !can_change:
 		#show("此数字不可被更改")
 		return
+	var before = number
 	number += num.number
+	_track_number(before, number)
 	return self
 	
 func minus(num:BaseNumber) -> BaseNumber:
 	if !can_change:
 		#show("此数字不可被更改")
 		return
+	var before = number
 	number -= num.number
+	_track_number(before, number)
 	return self
 
 func multiply(num:BaseNumber) -> BaseNumber:
 	if !can_change:
 		#show("此数字不可被更改")
 		return
+	var before = number
 	number *= num.number
+	_track_number(before, number)
 	return self
 
 func divide(num:BaseNumber) -> BaseNumber:
 	if !can_change:
 		#show("此数字不可被更改")
 		return
+	var before = number
 	number /= num.number
+	_track_number(before, number)
 	return self
 
 func set_num(num:BaseNumber) -> BaseNumber:
 	if !can_change:
 		#show("此数字不可被更改")
 		return
+	var before = number
 	number = num.number
+	_track_number(before, number)
 	return self

@@ -57,6 +57,8 @@ func poll() -> void:
 			response = ledger.install(request) if ledger != null else {"ok":false,"code":"identity_ledger_unavailable","executed":false}
 		elif request.get("action") == "restore":
 			response = await _archive_restore.execute(self,request)
+		elif request.get("action") == "restore_local_solo":
+			response = await _archive_restore.execute_local(self,request)
 		elif request.size() == 5 and request.get("room") == room_id and request.get("pid") == OS.get_process_id() and request.get("instance") == instance_id and request.get("authority_host_mode") == authority_host_mode and request.get("action") in ["save","seed","close","close_empty","pause","resume"]:
 			if session._restore_in_progress or session._begin_in_progress or session.match_authority._archive_pulse_running: continue
 			if session.room.phase == "restoring" and request.action != "close_empty": continue
@@ -76,7 +78,7 @@ func poll() -> void:
 			if request.get("action") == "identity_context" and response.get("ok") == true and response.get("result",{}).get("identity_context_installed") == true:
 				identity_receipt_sequence = int(response.result.request_seq)
 			DirAccess.remove_absolute(path)
-			if request.get("action") == "restore" and session._restore_failed_closed:
+			if request.get("action") in ["restore","restore_local_solo"] and session._restore_failed_closed:
 				shutdown_ready.emit()
 				return
 			if request.get("action") in ["close","close_empty"] and response.get("ok",false):
@@ -95,7 +97,7 @@ func set_paused(value:bool) -> Dictionary:
 	session._publish_match()
 	return {"ok":true,"result":{"management_paused":value}}
 
-func prepare_close() -> Dictionary:
+func prepare_close(normal:bool = true) -> Dictionary:
 	if not session.match_authority.confirm_audit(): return {"ok":false,"error":session.match_authority.error}
 	var result:Dictionary
 	if session.match_authority.started:
@@ -107,6 +109,8 @@ func prepare_close() -> Dictionary:
 		result = {"ok":true,"result":{"saved":false,"room_state_saved":true}}
 	if not session.match_authority.confirm_audit(): return {"ok":false,"error":session.match_authority.error}
 	if not session.match_authority.close_archive(): return {"ok":false,"error":"对局日志关闭未确认"}
+	if session.match_authority.started:
+		preload("res://scripts/match/managed_archive_claim.gd").retire_recording(session.match_authority.archive_claim,normal)
 	result.result["closing"] = true
 	return result
 
@@ -115,16 +119,7 @@ func seed_value() -> Dictionary:
 	return {"ok":true,"result":{"seed":str(session.match_authority._restart_seed)}}
 
 func save() -> Dictionary:
-	var authority = session.match_authority
-	if not authority.confirm_audit(): return {"ok":false,"error":authority.error}
-	if not authority.started or authority.recorder == null: return {"ok":false,"error":"当前对局未启用录制，不能声明存档成功"}
-	var recorder = authority.recorder
-	if not recorder.error.is_empty(): return {"ok":false,"error":recorder.error}
-	if recorder.state_hash() != recorder._last_hash: return {"ok":false,"error":"存在尚未记入存档的状态，未保存"}
-	if not recorder.journal.flush(): return {"ok":false,"error":"对局日志刷新失败"}
-	if not session._persist_recovery_state(): return {"ok":false,"error":"房间恢复状态写入失败"}
-	if not authority.confirm_audit(): return {"ok":false,"error":authority.error}
-	return {"ok":true,"result":{"state_hash":recorder._last_hash,"records":recorder.journal._sequence,"saved":true}}
+	return preload("res://scripts/net/authority/match_archive_save.gd").save(session.match_authority, session._persist_recovery_state)
 
 ## 内部握手适配器调用此方法取得账本；只管理可信上下文，不解除恢复门禁。
 func identity_context():

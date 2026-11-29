@@ -28,6 +28,9 @@ func exec(from:Array, to:Array, from_index = 0, to_index = -1):
 		to.append(card)
 	else:
 		to.insert(index, card)
+	SetLocation.ReplayChanges.track_container(from)
+	SetLocation.ReplayChanges.track_container(to)
+	CardZones.record_moved(card, from_info, to_info)
 	CardZones.notify_moved(card, from_info, to_info)
 
 

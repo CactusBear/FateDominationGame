@@ -3,6 +3,8 @@ extends Node
 var _progress_path:String = ""
 var _progress_sequence:int = 0
 var _progress_second:int = -1
+## 报告里的卡牌问题最多带这么多条，避免一份错得很多的数据把转发消息撑出预算。
+const MAX_CARD_PROBLEMS:int = 50
 
 ## 独立进程入口：参数与输出位置仅由本机任务管理器提供。
 func _ready() -> void:
@@ -27,7 +29,7 @@ func _ready() -> void:
 	var validator = preload("res://scripts/net/validation/room_data_validator.gd").new()
 	validator.profile_enabled = true
 	var manifest = validator.parse_manifest(FileAccess.get_file_as_string(args[1]))
-	var report := {"ok": false, "errors": [], "masters": 0, "servants": 0}
+	var report := {"ok": false, "errors": [], "masters": 0, "servants": 0, "card_problems": [], "card_problems_truncated": false}
 	if not manifest is Array:
 		report.errors.append("批准清单不是数组")
 	else:
@@ -128,12 +130,20 @@ func _inspect_loaded_content(report: Dictionary, args: PackedStringArray, isolat
 	var environment = preload("res://scripts/system/global/content_environment.gd")
 	var token: Dictionary = environment.install(isolated_root, args[2].get_base_dir().path_join("stored_jsons.dat"))
 	var load_usec:int = Time.get_ticks_usec()
-	LoadGame.reload_game(func(message:String): report.errors.append(message))
+	LoadGame.reload_game(func(message:String): report.errors.append(message), _collect_card_problem.bind(report))
 	report.performance.load_usec = Time.get_ticks_usec() - load_usec
 	report.masters = GameData.loaded_masters.size()
 	report.servants = GameData.loaded_servants.size()
 	if GameData.loaded_masters.is_empty() or GameData.loaded_servants.is_empty():
 		report.errors.append("所选数据缺少可加载的御主或从者")
+	if report.errors.is_empty():
+		var template_usec:int = Time.get_ticks_usec()
+		var template_check:Dictionary = preload("res://scripts/net/validation/template_creation_check.gd").inspect(isolated_root)
+		report.performance.template_creation_usec = Time.get_ticks_usec() - template_usec
+		if not bool(template_check.get("ok", false)):
+			report.errors.append(str(template_check.get("error", "静态模板恢复创建预检失败")))
+			if template_check.has("diagnostic"):
+				report["creation_diagnostic"] = template_check.diagnostic
 	if report.errors.is_empty() and args.size() == 4:
 		var simulation_options = JSON.parse_string(FileAccess.get_file_as_string(args[3]))
 		report.ok = true
@@ -158,6 +168,13 @@ func _inspect_loaded_content(report: Dictionary, args: PackedStringArray, isolat
 	assert(LoadHelper.session_data_dir == token.session_data_dir and LoadGame.stored_jsons_path == token.stored_jsons_path, "中途失败后全局值已恢复")
 	report.performance.environment_restore_usec = Time.get_ticks_usec() - restore_usec
 	return true
+
+## 卡牌问题只进报告的非阻断列表；超出预算的部分不转发，只标截断。
+func _collect_card_problem(problem:Dictionary, report:Dictionary) -> void:
+	if report.card_problems.size() < MAX_CARD_PROBLEMS:
+		report.card_problems.append(problem)
+	else:
+		report.card_problems_truncated = true
 
 func _write_report(path:String, report:Dictionary) -> bool:
 	var temporary:String = path + ".tmp"

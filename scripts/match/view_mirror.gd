@@ -1,12 +1,15 @@
 class_name MatchViewMirror
 extends RefCounted
 
+const Validators = preload("res://scripts/match/view_mirror_validators.gd")
+
 ## 镜像只存基础类型副本；调用者必须只接收主机来源消息。
 var error: String = ""
 var _view: Dictionary = {}
 var _observer: int = -1
 const ROOT := ["v", "seq", "observer", "round", "phase", "current_player", "game_over", "players", "areas", "situation", "public_log", "event_discard", "event_discard_by_source", "situation_discard", "battle_result", "state", "notifications", "battle_broadcast"]
-const PLAYER := ["id", "controller", "player_name", "avatar", "own", "magic", "magic_limit", "score", "lives", "power", "power_breakdown", "total_power", "order", "command_spell_count", "command_spells", "special_command_spells", "is_out", "is_battle", "is_victory", "master", "servant", "servant_present", "servant_class", "servant_released", "deck_count", "hand_count", "hand_cards", "discard", "buffs", "out_of_game_cards", "zone_hand_entries", "played_cards", "residue_cards", "master_skills", "servant_skills", "held_cards", "location"]
+const PLAYER := ["id", "controller", "player_name", "avatar", "own", "magic", "magic_limit", "score", "lives", "power", "power_breakdown", "total_power", "order", "command_spell_count", "command_spells", "special_command_spells", "is_out", "is_battle", "is_victory", "master", "servant", "servant_present", "servant_class", "servant_released", "servant_release_active", "deck_count", "hand_count", "hand_cards", "discard", "buffs", "out_of_game_cards", "zone_hand_entries", "played_cards", "residue_cards", "master_skills", "servant_skills", "held_cards", "location"]
+const IDENTITY_FIELDS := ["name", "image", "visible", "concealed", "zoom_kind", "description", "id", "back_image"]
 const ROOT_TYPES := {"v": TYPE_INT, "seq": TYPE_INT, "observer": TYPE_INT, "round": TYPE_INT, "phase": TYPE_STRING, "current_player": TYPE_INT, "game_over": TYPE_BOOL, "players": TYPE_ARRAY, "areas": TYPE_ARRAY, "situation": TYPE_DICTIONARY}
 const PLAYER_TYPES := {"id": TYPE_INT, "controller": TYPE_INT, "player_name": TYPE_STRING, "avatar": TYPE_STRING, "own": TYPE_BOOL, "is_out": TYPE_BOOL, "is_battle": TYPE_BOOL, "is_victory": TYPE_BOOL, "servant_class": TYPE_STRING, "deck_count": TYPE_INT, "hand_count": TYPE_INT, "location": TYPE_INT}
 
@@ -86,6 +89,8 @@ func accept(view: Dictionary) -> bool:
 			return reject("从者存在声明无效")
 		if player.has("servant_released") and not player.servant_released is bool:
 			return reject("真名公开状态无效")
+		if player.has("servant_release_active") and not player.servant_release_active is bool:
+			return reject("解放状态无效")
 		if not player.get("servant") is Dictionary:
 			return reject("从者视图无效")
 		if player.get("servant_present", false) and not _servant_view(player.servant, player.get("servant_released", false), own):
@@ -109,9 +114,9 @@ func accept(view: Dictionary) -> bool:
 			if key == "servant" and not own and not player.get("servant_released", false) and not player.servant.is_empty():
 				if not _servant_view(player.servant, false, false): return reject("从者占位视图无效")
 				continue
-			if not player.get(key) is Dictionary or not _keys(player[key], ["name", "image", "visible", "concealed", "zoom_kind", "description"]) or (not player[key].is_empty() and not _types(player[key], {"name": TYPE_STRING, "image": TYPE_STRING})):
+			if not player.get(key) is Dictionary or not _keys(player[key], IDENTITY_FIELDS) or (not player[key].is_empty() and not _types(player[key], {"name": TYPE_STRING, "image": TYPE_STRING})):
 				return reject("身份视图无效")
-			if player[key].has("visible") or player[key].has("concealed") or player[key].has("zoom_kind") or player[key].has("description"):
+			if player[key].has("visible") or player[key].has("concealed") or player[key].has("zoom_kind") or player[key].has("description") or player[key].has("id") or player[key].has("back_image"):
 				if not _identity(player[key]):
 					return reject("身份查看声明无效")
 		for key in ["hand_cards", "discard", "played_cards", "master_skills", "servant_skills"]:
@@ -250,151 +255,28 @@ static func _source_discard(value: Dictionary) -> bool:
 	return true
 
 static func _battle_result(value: Dictionary) -> bool:
-	for area in value:
-		var detail = value[area]
-		if not detail is Dictionary or not _keys(detail, ["winners", "needs_win", "highest_power"]) or not _types(detail, {"winners":TYPE_ARRAY, "needs_win":TYPE_BOOL}) or not detail.has("highest_power"):
-			return false
-		if not detail.needs_win is bool or typeof(detail.highest_power) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(detail.highest_power)):
-			return false
-		for winner in detail.winners:
-			if not winner is int or winner < 0:
-				return false
-	return true
+	return Validators.battle_result(value)
 
 static func _zone_entries(value, private_view: bool, history_private: bool = false) -> bool:
-	if not value is Array:
-		return false
-	var seen: Dictionary = {}
-	for entry in value:
-		if not entry is Dictionary or not _keys(entry, ["card", "group", "label"]) or not _types(entry, {"card":TYPE_DICTIONARY, "group":TYPE_STRING, "label":TYPE_STRING}):
-			return false
-		if entry.group not in ["servant", "master", "other", "upgrade"] or not _card(entry.card, private_view, history_private) or entry.card.is_empty():
-			return false
-		if seen.has(entry.card.id): return false
-		seen[entry.card.id] = true
-	return true
+	return Validators.zone_entries(value, private_view, history_private)
 
 static func _held_cards(value, history_private: bool = false) -> bool:
-	if not value is Array:
-		return false
-	var seen: Array = []
-	for entry in value:
-		if not entry is Dictionary or not _keys(entry, ["card", "group", "label", "played", "unpublished"]) or not _types(entry, {"card": TYPE_DICTIONARY, "group": TYPE_STRING, "label": TYPE_STRING, "played": TYPE_BOOL, "unpublished": TYPE_BOOL}):
-			return false
-		if entry.group not in ["hand", "master", "servant"] or not _card(entry.card, true, history_private) or not entry.card.has_all(["id", "kind", "cost", "power", "back_image", "description"]) or not entry.card.get("visible", false):
-			return false
-		if seen.has(entry.card.id):
-			return false
-		seen.append(entry.card.id)
-	return true
+	return Validators.held_cards(value, history_private)
 
 static func _cards(value, private_view: bool = false, history_private: bool = false) -> bool:
-	if not value is Array:
-		return false
-	var seen: Dictionary = {}
-	for card in value:
-		if not _card(card, private_view, history_private) or card.is_empty():
-			return false
-		if seen.has(card.id): return false
-		seen[card.id] = true
-	return true
+	return Validators.cards(value, private_view, history_private)
 
-## ID 指向对象，不指向展示位；同一容器不可重复，跨容器引用可以重复。
-## 比较共同已声明的身份/卡面事实；私有效果、说明与卡背经过隐私投影，不可要求相等。
-## 本函数只在全部容器通过类型/隐私校验后执行，不读取或反查客户端规则对象。
 static func _card_references_consistent(view: Dictionary) -> bool:
-	var cards: Array = []
-	for player in view.players:
-		for key in ["hand_cards", "discard", "played_cards", "residue_cards", "master_skills", "servant_skills", "out_of_game_cards", "command_spells", "special_command_spells"]:
-			cards.append_array(player.get(key, []))
-		for key in ["zone_hand_entries", "held_cards"]:
-			for entry in player.get(key, []): cards.append(entry.card)
-	for area in view.areas: cards.append_array(area.events)
-	if not view.situation.is_empty(): cards.append(view.situation)
-	for key in ["event_discard", "situation_discard"]: cards.append_array(view.get(key, []))
-	for entries in view.get("event_discard_by_source", {}).values(): cards.append_array(entries)
-	var seen: Dictionary = {}
-	for card in cards:
-		if not seen.has(card.id): seen[card.id] = {}
-		var facts: Dictionary = seen[card.id]
-		# 可见性可因 own/public 不同；暗置状态来自同一规则对象，不随容器改变。
-		for key in ["concealed", "name", "image", "kind", "cost", "power", "zoom_kind"]:
-			if not card.has(key): continue
-			if facts.has(key) and facts[key] != card[key]: return false
-			facts[key] = card[key]
-	return true
+	return Validators.card_references_consistent(view)
 
 static func _identity(value) -> bool:
-	if not value is Dictionary or not _keys(value, ["name", "image", "visible", "concealed", "zoom_kind", "description"]):
-		return false
-	return _types(value, {"name": TYPE_STRING, "image": TYPE_STRING, "visible": TYPE_BOOL, "concealed": TYPE_BOOL, "description": TYPE_STRING}) and (not value.has("zoom_kind") or value.zoom_kind is String) and value.visible and not value.concealed
+	return Validators.identity(value)
 
 static func _card(value, private_view: bool = false, history_private: bool = false) -> bool:
-	if not value is Dictionary or not _keys(value, ["id", "concealed", "visible", "name", "image", "back_image", "kind", "cost", "power", "effects", "zoom_kind", "description", "modification_history"]):
-		return false
-	if value.is_empty():
-		return true
-	if not _types(value, {"id": TYPE_INT, "concealed": TYPE_BOOL, "visible": TYPE_BOOL}) or value.id <= 0:
-		return false
-	if value.has("back_image") and not value.back_image is String:
-		return false
-	# 缺字段兼容旧快照；任何越权字段（包括空数组）拒绝整份投影。
-	# 候选提示是混合牌源，private_view=true 不代表每张牌属于观察者。
-	if value.has("modification_history"):
-		if not private_view or not history_private or not value.visible or value.concealed:
-			return false
-		if not value.modification_history is Array:
-			return false
-		for record in value.modification_history:
-			if not record is Dictionary or not _keys(record, ["type", "detail"]) or not _types(record, {"type": TYPE_STRING, "detail": TYPE_STRING}):
-				return false
-	if not private_view:
-		if value.concealed and value.visible:
-			return false
-		if value.has("effects") and (not value.effects is Array or not value.effects.is_empty()):
-			return false
-	if not value.visible:
-		# 所有隐藏牌允许自身声明的卡背字符串；协议不按图片地址推断身份。
-		# back_image 的 String 类型已在上方校验，未授权正面字段仍全部拒绝。
-		for field in ["name", "image", "kind", "cost", "power", "effects", "zoom_kind", "description"]:
-			if value.has(field):
-				return false
-		return true
-	if not _types(value, {"name": TYPE_STRING, "image": TYPE_STRING}):
-		return false
-	for field in ["zoom_kind", "description"]:
-		if value.has(field) and not value[field] is String:
-			return false
-	if value.has("kind") and (not value.kind is String or value.kind not in ["card", "attack", "skill"]):
-		return false
-	for field in ["cost", "power"]:
-		if value.has(field) and (typeof(value[field]) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(value[field]))):
-			return false
-	if value.has("effects"):
-		if not value.effects is Array:
-			return false
-		for id in value.effects:
-			if not id is int or id <= 0:
-				return false
-	return true
+	return Validators.card(value, private_view, history_private)
 
 static func _types(value: Dictionary, required: Dictionary) -> bool:
-	for key in required:
-		if not value.has(key) or typeof(value[key]) != required[key]:
-			return false
-	return true
+	return Validators._types(value, required)
 
 static func _primitive(value, depth: int = 0) -> bool:
-	if depth > 32:
-		return false
-	if value is Array:
-		for item in value:
-			if not _primitive(item, depth + 1):
-				return false
-		return true
-	if value is Dictionary:
-		for key in value:
-			if not key is String or not _primitive(value[key], depth + 1):
-				return false
-		return true
-	return typeof(value) in [TYPE_NIL, TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING]
+	return Validators._primitive(value, depth)

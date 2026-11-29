@@ -125,12 +125,14 @@ func execute_action(command_name:String, args:Dictionary = {}) -> Dictionary:
 
 # 只观察 adapter 保存的原 resolver 回执，不重新派发业务或补当前票。
 static func _wait_pending_state(reference:WeakRef, generation:int, command_name:String, result:Dictionary, entry:Dictionary, context:SessionContext) -> void:
-	var outcome:Dictionary = await GameProgress.wait_progress_state(result.state, context)
-	if not outcome.ok:
-		result.pending = false
-		result.ok = false
-		result.changed = false
-		result["error"] = str(outcome.get("reason", ""))
+	await GameProgress.wait_progress_state(result.state, context)
+	# adapter 是唯一最终回执写者。来源失效时 GP observer 可能先返回；
+	# 等原 adapter 收尾，而非覆盖其 partial/error 或提前完成审计。
+	while result.get("pending", false):
+		var session:DebugSession = reference.get_ref()
+		if session == null or session._generation != generation:
+			return
+		await GameProgress.get_tree().process_frame
 	_finish_pending_action(reference, generation, command_name, result, entry)
 
 
@@ -184,23 +186,11 @@ func undo_last() -> Dictionary:
 	return result
 
 
-func step_ai(player_id:int) -> Dictionary:
-	if !is_paused():
-		return _rejected("AI 单步只能在调试暂停期间执行")
-	if EffectManager.is_running or EffectManager.is_waiting_for_choice():
-		return _rejected("效果管线忙碌或等待答复，不能推进 AI")
-	if player_id != GameProgress.current_player_id:
-		return _rejected("只能单步推进当前行动者")
-	if player_id == GameData.player_id:
-		return _rejected("当前行动者是本地玩家，不能按 AI 单步推进")
-	if host == null or !host.has_method("_run_dummy_bot_turn"):
-		return _rejected("宿主未提供 _run_dummy_bot_turn")
-	host.call("_run_dummy_bot_turn", player_id)
-	return {"ok":true, "changed":true, "player_id":player_id}
-
-
 func refresh_host() -> void:
-	if host != null and host.has_method("refresh_all_ui"):
+	# 控制台直接改了规则数据：宿主能「先重新发布再刷新」就用它，否则退回只刷新（旧宿主、测试替身）。
+	if host != null and host.has_method("republish_and_refresh_ui"):
+		host.call("republish_and_refresh_ui")
+	elif host != null and host.has_method("refresh_all_ui"):
 		host.call("refresh_all_ui")
 
 

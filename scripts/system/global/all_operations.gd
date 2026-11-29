@@ -231,6 +231,9 @@ const TABLE := {
 	"refill_hand" : { "category": ACTION, "class": "RefillHand", "summary": "把玩家手牌补充到上限" },
 	"played_cards" : { "category": ACTION, "class": "PlayedCards", "summary": "派发出牌时点" },
 	"end_game" : { "category": ACTION, "class": "EndGame", "summary": "立刻结束对局并指定胜者" },
+	"edit_total_rounds" : { "category": ACTION, "class": "EditTotalRounds", "summary": "改总回合数(只改数字，不推进回合、不判终局)" },
+	"end_current_phase" : { "category": ACTION, "class": "EndCurrentPhase", "summary": "结束当前阶段(整根撤销这张牌的效果后结束阶段；需运行时保护)" },
+	"skip_phase" : { "category": ACTION, "class": "SkipPhase", "summary": "登记某回合跳过某阶段(只登记，不推进；被跳阶段整个不发生)" },
 	"add_player" : { "category": ACTION, "class": "AddPlayer", "summary": "新建分身棋子/NPC等玩家条目" },
 
 	"manage_buff" : { "category": BUFF, "class": "ManageBuff", "summary": "给玩家加或删buff" },
@@ -261,7 +264,7 @@ const TABLE := {
 
 	"create_buff" : { "category": CONSTRUCT, "class": "CreateBuff", "summary": "新建buff" },
 	"create_base_number" : { "category": CONSTRUCT, "class": "CreateBaseNumber", "summary": "新建数字" },
-	"create_func" : { "category": CONSTRUCT, "class": "CreateFunc", "summary": "新建BaseFunc" },
+	"create_func" : { "category": CONSTRUCT, "class": "CreateFunc", "summary": "按操作名和参数新建BaseFunc，不执行" },
 	"clone_object" : { "category": CONSTRUCT, "class": "CloneObject", "summary": "复制对象，不放进区域" },
 	"create_card" : { "category": CONSTRUCT, "class": "CreateCard", "summary": "按内部名从卡库新建一张牌，不放进区域" },
 	"build_card" : { "category": CONSTRUCT, "class": "BuildCard", "summary": "按完整卡牌数据新建一张自定义牌，不放进区域" },
@@ -275,10 +278,12 @@ const TABLE := {
 	"while_func" : { "category": CONTROL, "class": "WhileFunc", "summary": "条件循环" },
 	"do_nothing" : { "category": CONTROL, "class": "DoNothing", "summary": "空操作" },
 
+	"set_number" : { "category": MATH, "class": "SetNumber", "summary": "给原数字赋值，保留修改限制与变化记录" },
 	"edit_num_and_return" : { "category": MATH, "class": "EditNumAndReturn", "summary": "就地加减乘并返回原对象" },
 	"calculate_number" : { "category": MATH, "class": "CalculateNumber", "summary": "运算后返回新数字，不改原值" },
 	"random_int" : { "category": MATH, "class": "RandomInt", "summary": "随机整数" },
 	"random_float" : { "category": MATH, "class": "RandomFloat", "summary": "随机浮点" },
+	"format_player_results" : { "category": MESSAGE, "class": "FormatPlayerResults", "summary": "将玩家结果整理为文字，不发布消息" },
 	"show_message" : { "category": MESSAGE, "class": "ShowMessage", "summary": "产生一条提示消息" },
 	"show_cards" : { "category": MESSAGE, "class": "ShowCards", "summary": "把一组牌展示给指定玩家看" }
 }

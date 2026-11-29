@@ -11,4 +11,5 @@ func exec(item, arr:Array, index = -1):
 		arr.append(item)
 	else:
 		arr.insert(at, item)
+	SetLocation.ReplayChanges.track_container(arr)
 	return arr

@@ -4,6 +4,8 @@ extends RefCounted
 ## 与连接无关的座位只读投影；builder 与视图共享稳定对象 ID。
 var builder
 var _payments: Dictionary = {}
+# 构造时保存的原来源；位置查询（部署/移动候选）沿用它，不在查询时取当前票。
+var _context: SessionContext = null
 
 # 可信查询创建边界：本地缺省只交接成功开局保存的原值；其它创建者显式注入。
 # 构造时捕获成员/magic 身份，延期不重新取当前票或重新报价。
@@ -12,6 +14,7 @@ func _init(view_builder, original_context: Variant = null) -> void:
 	var source: Variant = original_context if original_context != null else GameStart.startup_context()
 	if not SessionGeneration.validate_context(source).ok:
 		return
+	_context = source
 	for seat in GameData.player_data_library:
 		var payment: Dictionary = RegularPlay.payment_quote(seat, source)
 		if not payment.is_empty():
@@ -112,30 +115,37 @@ func actions(seat: int) -> Dictionary:
 	var data: Dictionary = GameDataManager.find_player_data(seat)
 	if data.is_empty():
 		return {}
-	var result := {"deploy_areas": [], "move_areas": [], "move_costs": {}, "cards": [], "effects": [], "flip_cards": [], "can_end": false}
+	var result := {"deploy_areas": [], "move_areas": [], "move_costs": {}, "cards": [], "effects": [], "flip_cards": [], "can_end": false, "end_block_reason": ""}
 	if EffectManager.is_waiting_for_choice():
 		return result
+	# required：该效果被「尚未满足的行动完成要求」指名（如必须使用令咒）。只有当前轮到本座位时才有意义
+	var required: Array = ActionRules.required_effects(seat) if GameProgress.current_player_id == seat else []
 	for effect in EffectManager.manual_activations(seat):
-		result.effects.append({"id": builder.ids.id_for(effect), "label": effect.get_shown_name()})
+		result.effects.append({"id": builder.ids.id_for(effect), "label": effect.get_shown_name(), "required": required.has(effect)})
 	for card in RegularPlay.candidates(seat):
 		var modes: Array = flip_modes(seat, card)
 		if not modes.is_empty():
 			result.flip_cards.append({"id": builder.ids.id_for(card), "modes": modes})
 	if GameProgress.current_player_id != seat:
 		return result
-	result.can_end = GameProgress.can_end_current_player_action()
+	var quote: Dictionary = payment_quote(seat)
+	result.can_end = GameProgress.can_end_current_player_action(quote)
+	# 结束被「行动完成条件」拦住时，把还差什么随视图带出（与真实推进入口共用同一判据）：
+	# 客户端没有规则状态，算不出原因。空串＝不是被完成条件拦住（如管线等待、对局已结束）
+	if not result.can_end:
+		result.end_block_reason = GameProgress.action_completion_block_reason(seat, quote)
 	if GameProgress.is_phase_for(seat, "outpost") and data.get("location") == null:
 		for area in DeployRules.deployable_areas():
 			result.deploy_areas.append(builder.ids.id_for(area))
 	if GameProgress.is_phase_for(seat, "action"):
 		for area in MapData.areas:
-			if AreaActionRules.block_reason(seat, MapData.areas.find(area)).is_empty():
+			if AreaActionRules.block_reason(seat, MapData.areas.find(area), _context).is_empty():
 				result.move_areas.append(builder.ids.id_for(area))
 				var origin: BaseLocation = data.get("location")
 				var steps: int = MapData.areas.find(area) - MapData.areas.find(origin.get_from())
 				result.move_costs[str(builder.ids.id_for(area))] = AreaActionRules.estimate_move_cost(data, steps)
 		for card in RegularPlay.candidates(seat):
-			var modes: Array = RegularPlay.modes(seat, card)
+			var modes: Array = RegularPlay.modes(seat, card, quote)
 			if not modes.is_empty():
 				result.cards.append({"id": builder.ids.id_for(card), "modes": modes})
 	return result

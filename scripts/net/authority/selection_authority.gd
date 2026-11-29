@@ -31,6 +31,26 @@ func setup(mode, seats: Dictionary, masters: Array, servants: Array, config: Dic
 				return _reject("AI 无法选择御主")
 	return true
 
+## 接收一份已经选完的结果（本机单机局：选人界面已用同一套规则选完）。
+## 只收规则对象与座位归属两样数据，不重复选人；座位必须与规则里的玩家编号一一对应。
+func adopt(mode, seats: Dictionary) -> bool:
+	if not is_instance_of(mode, preload("res://scripts/selection/selection_mode.gd")) or seats.is_empty():
+		return _reject("选人规则或座位无效")
+	if not mode.is_complete():
+		return _reject("选人尚未完成")
+	for id in seats:
+		if not id is int or id < 0 or not seats[id] is int or seats[id] < 0:
+			return _reject("座位控制声明无效")
+	var seat_ids: Array = seats.keys()
+	var player_ids: Array = mode.player_ids.duplicate()
+	seat_ids.sort()
+	player_ids.sort()
+	if seat_ids != player_ids:
+		return _reject("座位与选人结果的玩家不一致")
+	rules = mode
+	controllers = seats.duplicate()
+	return true
+
 func choose(sender: int, seat: int, master_name: String) -> bool:
 	if rules == null or sender <= 0 or controllers.get(seat, -1) != sender:
 		return _reject("不能操作该座位")

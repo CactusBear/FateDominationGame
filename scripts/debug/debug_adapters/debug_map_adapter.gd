@@ -33,20 +33,20 @@ func inspect_board() -> Dictionary:
 	}}
 
 
-func deploy(player_id:int, area_name:String) -> Dictionary:
+func deploy(player_id:int, area_name:String, context:SessionContext = null) -> Dictionary:
 	var readiness := _rule_action_ready(player_id, "outpost")
 	if !readiness.ok:
 		return readiness
 	var area = find_area(area_name)
 	if area == null:
 		return _fail("战区不存在")
-	var location = DeployRules.deploy_to_area(area, player_id)
+	var location = DeployRules.deploy_to_area(area, player_id, context)
 	return {"ok":location != null, "changed":location != null, "player_id":player_id,
 		"object_id":location.get_instance_id() if location != null else null,
 		"value":_object_summary(location), "error":"部署被规则拒绝" if location == null else ""}
 
 
-func move(player_id:int, steps:int, ignore_limit:bool = false, ignore_battle:bool = false) -> Dictionary:
+func move(player_id:int, steps:int, ignore_limit:bool = false, ignore_battle:bool = false, context:SessionContext = null) -> Dictionary:
 	var readiness := _rule_action_ready(player_id, "action")
 	if !readiness.ok:
 		return readiness
@@ -57,31 +57,31 @@ func move(player_id:int, steps:int, ignore_limit:bool = false, ignore_battle:boo
 	if !AreaActionRules.magic_enough_for_move(data, cost):
 		return _fail("魔力不足，不能执行常规移动")
 	var before = GameData.player_data_library[player_id].get("location")
-	Move.new().exec(BaseNumber.new(steps), player_id, ignore_limit, ignore_battle)
+	Move.new().exec(BaseNumber.new(steps), player_id, ignore_limit, ignore_battle, context)
 	var after = GameData.player_data_library[player_id].get("location")
 	return {"ok":after != before, "changed":after != before, "player_id":player_id,
 		"before":_object_summary(before), "value":_object_summary(after),
 		"error":"移动被规则拒绝" if after == before else ""}
 
 
-func teleport(player_id:int, location_id:int) -> Dictionary:
+func teleport(player_id:int, location_id:int, context:SessionContext = null) -> Dictionary:
 	if !GameData.player_data_library.has(player_id):
 		return _fail("玩家不存在")
 	var location = find_location(location_id)
 	if location == null:
 		return _fail("位置实例不存在")
 	var before = GameData.player_data_library.get(player_id, {}).get("location")
-	var ok:bool = SetLocation.new().exec(location, player_id, false)
+	var ok:bool = SetLocation.new().exec(location, player_id, false, false, true, context)
 	var after = GameData.player_data_library.get(player_id, {}).get("location")
 	return {"ok":ok and after == location, "changed":after != before, "player_id":player_id,
 		"object_id":location_id, "value":_object_summary(after), "error":"瞬移失败" if after != location else ""}
 
 
-func leave(player_id:int) -> Dictionary:
+func leave(player_id:int, context:SessionContext = null) -> Dictionary:
 	if !GameData.player_data_library.has(player_id):
 		return _fail("玩家不存在")
 	var before = GameData.player_data_library[player_id].get("location")
-	RemoveFromBoard.new().exec(player_id)
+	RemoveFromBoard.new().exec(player_id, context)
 	var after = GameData.player_data_library[player_id].get("location")
 	return {"ok":after == null, "changed":before != null, "player_id":player_id, "value":null,
 		"error":"" if after == null else "未能离板"}
@@ -105,7 +105,7 @@ func regular_play(player_id:int, card_ids:Array, hidden:Array) -> Dictionary:
 	return {"ok":ok, "changed":ok, "player_id":player_id, "value":ok}
 
 
-func extra_play(player_id:int, card_id:int, kind:String) -> Dictionary:
+func extra_play(player_id:int, card_id:int, kind:String, context:SessionContext = null) -> Dictionary:
 	var card = cards.find_card(card_id)
 	var owner:Dictionary = cards.find_card_owner(card)
 	if owner.is_empty() or int(owner.player_id) != player_id:
@@ -113,16 +113,29 @@ func extra_play(player_id:int, card_id:int, kind:String) -> Dictionary:
 	if str(owner.path) == "played_cards" or (card is BaseHandCard and card._is_activating):
 		return _fail("卡牌已经打出，不能重复追加")
 	var ok:bool = false
+	# PlayAttack/PlaySkill 只认已验证函数帧：经 GameProgress 现成的进函数帧入口执行，不在控制台里另造帧。
 	if kind == "attack" and card is BaseAttack:
-		ok = bool(PlayAttack.new().exec(card, player_id, null, null, true))
+		var attack_op:Dictionary = GameProgress.start_progress_operation("play_attack", [card, player_id, null, null, true], context)
+		ok = _progress_returned_true(attack_op)
 	elif kind == "skill" and card is BaseSkill:
-		ok = bool(PlaySkill.new().exec(card, player_id, true))
+		var skill_op:Dictionary = GameProgress.start_progress_operation("play_skill", [card, player_id, true], context)
+		ok = _progress_returned_true(skill_op)
 		if ok and !owner.is_empty() and str(owner.get("path", "")) != "played_cards":
 			RemoveFromArray.new().exec(card, owner.array)
 	else:
 		return _fail("牌型与命令不匹配")
 	return {"ok":ok, "changed":ok, "player_id":player_id, "object_id":card_id, "value":ok,
 		"error":"" if ok else "出牌原语拒绝了这次追加打出（阶段、行动者或卡面条件不满足）"}
+
+
+## 进函数帧入口同步执行完根效果，operation 的返回值落在根效果的第 0 个自变量里；入口被拒或没有返回值一律算失败。
+func _progress_returned_true(operation:Dictionary) -> bool:
+	if !bool(operation.get("ok", false)):
+		return false
+	var root = operation.get("root")
+	if root == null or root._self_vars.is_empty():
+		return false
+	return bool(root._self_vars[0])
 
 
 func release_name(player_id:int, context:SessionContext = null) -> Dictionary:

@@ -1,0 +1,111 @@
+extends RefCounted
+
+## 大厅高级预算/随机模拟表单解析刷新与身份输入偏好持久化（LobbyScreen 单职责子模块）。
+
+static func load_identity_preferences(screen) -> void:
+	if FileAccess.file_exists(screen.identity_profile_path):
+		var profile = JSON.parse_string(FileAccess.get_file_as_string(screen.identity_profile_path))
+		if profile is Dictionary and profile.get("username") is String and profile.get("nickname") is String and username_error(profile.username).is_empty():
+			screen.get_node("Margin/Content/Identity/Username").text = profile.username
+			screen.get_node("Margin/Content/Connection/Name").text = profile.nickname
+			screen._saved_identity_profile = profile.duplicate(true)
+	var preference := ConfigFile.new()
+	if preference.load(screen.identity_profile_path.get_basename() + "-input.cfg") == OK:
+		var last = preference.get_value("input", "username", "")
+		if last is String and username_error(last).is_empty():
+			screen.get_node("Margin/Content/Identity/Username").text = last
+
+static func persist_authenticated_identity(screen) -> void:
+	if not screen.session.identity_authenticated: return
+	var profile:Dictionary = {"username":screen.session.identity_profile.username, "nickname":screen.session.identity_profile.nickname}
+	if profile != screen._saved_identity_profile and preload("res://scripts/net/server/server_console_channel.gd").write_json(screen.identity_profile_path, profile) == OK:
+		screen._saved_identity_profile = profile
+
+static func read_guard_config(screen) -> Dictionary:
+	var step_text:String = screen.get_node("Margin/Content/Guard/Fields/Steps").text.strip_edges()
+	if not step_text.is_valid_int():
+		return {"ok":false, "error":"步骤预算必须是整数"}
+	var normalized := step_text.trim_prefix("+").trim_prefix("-").lstrip("0")
+	if normalized.is_empty():
+		normalized = "0"
+	if step_text.begins_with("-") and normalized != "0":
+		return {"ok":false, "error":"步骤预算不能为负数"}
+	if normalized.length() > 19 or (normalized.length() == 19 and normalized > "9223372036854775807"):
+		return {"ok":false, "error":"步骤预算超出整数范围"}
+	var seconds_text:String = screen.get_node("Margin/Content/Guard/Fields/Seconds").text.strip_edges()
+	if not seconds_text.is_valid_float():
+		return {"ok":false, "error":"时间预算必须是有限非负数"}
+	var config := {"enabled":screen.get_node("Margin/Content/Guard/Fields/Enabled").button_pressed,
+		"steps":normalized.to_int(), "seconds":seconds_text.to_float()}
+	if not preload("res://scripts/match/rule_budget.gd").new().configure(config):
+		return {"ok":false, "error":"时间预算必须是有限非负数"}
+	return {"ok":true, "config":config}
+
+static func read_simulation_config(screen) -> Dictionary:
+	var text:String = screen.get_node("Margin/Content/Simulation/Seconds").text.strip_edges()
+	if not text.is_valid_float() or not is_finite(text.to_float()) or text.to_float() < 0 or text.to_float() >= 9223372036854775.0:
+		return {"ok":false, "error":"模拟时间必须是有限非负数"}
+	return {"ok":true, "config":{"random_sim_enabled":screen.get_node("Margin/Content/Simulation/Enabled").button_pressed, "random_sim_budget_sec":text.to_float()}}
+
+static func refresh_guard_config(screen, view:Dictionary) -> void:
+	var fields = screen.get_node("Margin/Content/Guard/Fields")
+	var editable:bool = view.is_empty() or (screen._owner and view.get("phase") == "lobby")
+	var simulation = screen.get_node("Margin/Content/Simulation")
+	simulation.get_node("Enabled").disabled = not editable
+	simulation.get_node("Seconds").editable = editable
+	simulation.get_node("Apply").disabled = view.is_empty() or not editable
+	if view.is_empty():
+		screen._shown_simulation_config.clear()
+	else:
+		var simulation_config:Dictionary = {"random_sim_enabled":view.settings.get("random_sim_enabled", false), "random_sim_budget_sec":view.settings.get("random_sim_budget_sec", 0.0)}
+		if simulation_config != screen._shown_simulation_config:
+			screen._shown_simulation_config = simulation_config.duplicate(true)
+			simulation.get_node("Enabled").set_pressed_no_signal(simulation_config.random_sim_enabled)
+			simulation.get_node("Seconds").text = BaseNumber.display_text(simulation_config.random_sim_budget_sec)
+	fields.get_node("Enabled").disabled = not editable
+	fields.get_node("Steps").editable = editable
+	fields.get_node("Seconds").editable = editable
+	fields.get_node("Apply").disabled = view.is_empty() or not editable
+	if view.is_empty():
+		screen._shown_guard_config.clear()
+		return
+	var config:Dictionary = view.get("settings", {}).get("runtime_guard", {"enabled":false, "steps":0, "seconds":0.0})
+	if config == screen._shown_guard_config:
+		return
+	screen._shown_guard_config = config.duplicate(true)
+	fields.get_node("Enabled").set_pressed_no_signal(config.enabled)
+	fields.get_node("Steps").text = str(config.steps)
+	fields.get_node("Seconds").text = BaseNumber.display_text(config.seconds)
+
+static func username_error(value:String) -> String:
+	return preload("res://scripts/net/identity/player_name_rules.gd").username_error(value)
+
+static func prepare_identity(screen) -> bool:
+	if not validate_username(screen): return false
+	if not screen.session.configure_identity(screen.identity_key_path, screen.get_node("Margin/Content/Identity/Username").text, screen.get_node("Margin/Content/Connection/Name").text):
+		screen.status.text = screen.session.error
+		return false
+	return true
+
+static func remember_username(screen) -> void:
+	var value:String = screen.get_node("Margin/Content/Identity/Username").text
+	if not username_error(value).is_empty(): return
+	var path:String = screen.identity_profile_path.get_basename() + "-input.cfg"
+	var pref := ConfigFile.new()
+	if pref.load(path) == OK and pref.get_value("input", "username", "") == value: return
+	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir())) != OK: return
+	pref.set_value("input", "username", value)
+	pref.save(path)
+
+static func username_changed(screen, value:String) -> void:
+	var reason:String = username_error(value)
+	screen.get_node("Margin/Content/Identity/Hint").text = reason if not reason.is_empty() else "格式正确，用户名区分大小写，是否重复须由服务端核对"
+
+static func validate_username(screen) -> bool:
+	var username_box = screen.get_node("Margin/Content/Identity/Username")
+	var reason:String = username_error(username_box.text)
+	if not reason.is_empty():
+		screen.status.text = reason
+		username_box.grab_focus()
+		return false
+	return true

@@ -54,12 +54,19 @@ func add(id: int, hidden: bool) -> bool:
 		if player.id != _session.read_match().get("observer", -1):
 			continue
 		for entry in player.get("held_cards", []):
-			if entry.card.id == id and entry.card.get("visible", false) and not entry.played and entry.card.concealed == hidden:
+			if entry.card.id == id and entry.card.get("visible", false) and not entry.played:
 				owned = true
 	if not owned:
 		return false
 	_cards.append(id)
 	_hidden.append(hidden)
+	_request_preview()
+	return true
+
+func set_hidden(id: int, hidden: bool) -> bool:
+	var index := _cards.find(id)
+	if index < 0 or _submitted: return false
+	_hidden[index] = hidden
 	_request_preview()
 	return true
 
@@ -92,7 +99,7 @@ func _state_changed() -> void:
 	_submit_sequence = 0
 	_preview_sequence = 0
 	_view_seq = sequence
-	# 非提交刷新（例如右键翻面）保留仍持有的选择，并采用权威最新朝向。
+	# 朝向是本地出牌意图；权威刷新只剔除已不再持有的牌。
 	var live: Dictionary = {}
 	for player in _session.read_match().get("players", []):
 		if player.id == _session.read_match().get("observer", -1):
@@ -105,7 +112,7 @@ func _state_changed() -> void:
 		for id in _cards:
 			if live.has(id):
 				preserved.append(id)
-				flags.append(live[id])
+				flags.append(_hidden[_cards.find(id)])
 	_cards = preserved
 	_hidden = flags
 	_submitted = false

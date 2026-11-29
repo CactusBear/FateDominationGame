@@ -35,6 +35,8 @@ static func _resume_add(state:Dictionary):
 	while true:
 		var source:Dictionary = _state_source_status(state)
 		if not source.ok: return source
+		# 原来源复核优先；业务拒绝已经终止这个游标，预算恢复不能把它重试成成功。
+		if not state.get("ok", true): return state
 		if state.placed >= state.count: break
 		if not EffectManager.runtime_guard_checkpoint(state):
 			var checkpoint_source:Dictionary = _state_source_status(state)
@@ -44,6 +46,7 @@ static func _resume_add(state:Dictionary):
 			break
 		var template = state.deck.pop_front()
 		state.deck.append(template)
+		SetLocation.ReplayChanges.track_container(state.deck)
 		var event = CloneObject.new().exec(template) as BaseEvent
 		var cloned:Dictionary = _state_source_status(state)
 		if not cloned.ok: return cloned
@@ -59,9 +62,18 @@ static func _resume_add(state:Dictionary):
 		if concealed != true: return DrawCardFromPlDeckToHand.rejection(state.context, &"unbound_origin")
 		#暗置牌放置时不派发"本牌亮出时"：牌没亮出，提前执行等于泄露暗置信息（ActionPhase 翻开时才派）
 		state.placed += 1
-		if not state.concealed: EventResolver.new().register_entered(event)
+		var entered_ok:bool = true
+		if not state.concealed: entered_ok = EventResolver.new().register_entered(event, state.context)
 		var entered:Dictionary = _state_source_status(state)
 		if not entered.ok: return entered
+		if not entered_ok:
+			# 同一个原生游标保存终止拒绝；placed 是已落事实，不是完成证明。
+			# completed 保持 false，既有原生帧恢复器会拒绝未完成尾部，不能宣布数量成功。
+			state["ok"] = false
+			state["status"] = "REJECTED"
+			state["reason"] = &"unbound_origin"
+			state["changed"] = state.placed > 0
+			return state
 		if EffectManager.defer_until_runtime_guard_complete(Callable(AddEventFromDeck, "_resume_add").bind(state)):
 			return
 	state.completed = true

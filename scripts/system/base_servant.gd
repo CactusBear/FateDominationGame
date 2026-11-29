@@ -5,7 +5,7 @@ func clone_data(context):
 	var cloned = BaseServant.new(_name, get_shown_name(), _servant_class, _header_img, _servant_card_img)
 	copy_clone_fields(cloned, context)
 	cloned._card_back_img = _card_back_img
-	cloned._effects = context.copy_effects(_effects, cloned)
+	cloned.set_effects(context.copy_effects(_effects, cloned))
 	cloned._specials = context.copy_specials(_specials, cloned)
 	return cloned
 
@@ -20,7 +20,7 @@ var _effects:Array
 var _specials:Dictionary
 
 
-func _init(servant_name:String, shown_servant_name:String, servant_class:String, header_img:String, servant_card_img:String):
+func _init(servant_name:String, shown_servant_name:String, servant_class:String, header_img:String, servant_card_img:String, register_object:bool = true):
 	_name = servant_name
 	_shown_name = shown_servant_name
 	_servant_class = servant_class
@@ -29,4 +29,11 @@ func _init(servant_name:String, shown_servant_name:String, servant_class:String,
 	_effects = []
 	_specials = {}
 
-	super.add_object()
+	if register_object:
+		super.add_object()
+
+
+func set_effects(effects:Array):
+	var before = _effects
+	_effects = effects
+	ReplayChanges.track(self, "BaseServant._effects", before, effects, "array")

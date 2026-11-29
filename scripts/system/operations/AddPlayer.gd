@@ -1,6 +1,8 @@
 class_name AddPlayer
 extends RefCounted
 
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+
 #新建一个玩家条目（分身棋子、NPC、代理实体……），返回它的玩家 id。只做"建条目"这一件事：
 #放上版图用 deploy / set_location，设威力用 edit_power，登记效果用 register_object_effects，
 #移除用 remove_from_board + set_player_data("is_out", true)——都由调用方组合。
@@ -43,6 +45,7 @@ func exec(controller_id:int = -2, shared_keys:Array = [], overrides:Dictionary =
 		data[key] = value
 	var id:int = _next_id()
 	GameData.player_data_library[id] = data
+	ReplayChanges.track_container(GameData.player_data_library)
 	GameLog.record("player_added", controller_id, id, "", null, ["player_added"],
 		{"controller": controller_id, "shared_keys": shared_keys.duplicate()})
 	return id

@@ -16,29 +16,9 @@ func exec(min_value, max_value, player_id:int = -1, shown_name:String = "") -> B
 	#上下限相同就没有可选的，直接给出
 	if high == low:
 		return result
-	var choice:BaseEffect = preload("res://scripts/system/operation_router.gd").exec_registered("ask_player_option", [[{
+	preload("res://scripts/system/operation_router.gd").exec_registered("ask_player_option", [[{
 		"shown_option_name": shown_name,
 		"quantity_range": [low, high],
-		"funcs": []
+		"funcs": [{"func_name":"set_number", "parameters":[result, {"option_quantity_index":0}]}]
 	}], shown_name, player_id])
-	#选择结算时把玩家定的数量写进 result。直接挂一个内部 func，不经 JSON
-	var writer := _QuantityWriter.new()
-	writer.target = result
-	writer.choice = choice
-	var f := BaseFunc.new(Callable(writer, "exec"), [], -1, null)
-	f._instance = writer
-	f._name = "ask_player_number_result"
-	(choice._options[0]["funcs"] as Array).append(f)
 	return result
-
-
-class _QuantityWriter extends RefCounted:
-	var target:BaseNumber
-	var choice
-	func exec():
-		if choice == null or target == null:
-			return null
-		var qty:int = choice.get_option_quantity(0)
-		if qty > 0:
-			target.set_num(BaseNumber.new(qty))
-		return target

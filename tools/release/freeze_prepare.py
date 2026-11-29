@@ -26,6 +26,7 @@ SIGNALING_SEEDS = (
     'scripts/net/server/server_bootstrap.gd',
     'scripts/net/server/server_process_signals.gd',
     'scripts/net/p2p/p2p_signal_server.gd',
+    'scripts/net/p2p/room_service_discovery.gd',
     'scripts/net/p2p/p2p_invite.gd',
     'scripts/net/transport/webrtc_link.gd',
     'addons/fate_server_signals/fate_server_signals.gdextension',
@@ -87,7 +88,7 @@ def inventory(root, runtime_files=None, role=None, *, cold=False):
         for path in base.rglob('*'):
             if path.is_file() and (directory == 'data' or path.suffix.lower() in EXTENSIONS) and not (set(p.lower() for p in path.relative_to(root).parts) & EXCLUDED):
                 result.add(path.relative_to(root).as_posix())
-    for rel in ('addons/fate_server_signals/fate_server_signals.gdextension', 'addons/webrtc_native/webrtc_native.gdextension'):
+    for rel in ('addons/fate_server_signals/fate_server_signals.gdextension', 'addons/webrtc_native/webrtc_native.gdextension', 'addons/fate_archive_read/fate_archive_read.gdextension'):
         if role == 'signaling' and rel not in result: continue
         descriptor = root / rel
         if not descriptor.is_file(): continue

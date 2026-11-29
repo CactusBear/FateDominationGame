@@ -1,6 +1,8 @@
 class_name EditLives
 extends RefCounted
 
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+
 func exec(set_num:BaseNumber = null, vary_num:BaseNumber = BaseNumber.new(0), player_id:int = -1):
 
 	var id = EffectManager.resolve_player_id(player_id)
@@ -23,6 +25,7 @@ func exec(set_num:BaseNumber = null, vary_num:BaseNumber = BaseNumber.new(0), pl
 			TimePointChecker.dynamic_time_point([TimePoints.SURVIVE_ELIMINATION], id)
 			return
 		player_data["is_out"] = true
+		ReplayChanges.track_container(player_data)
 		TimePointChecker.dynamic_time_point([TimePoints.ELIMINATED], id)
 	elif lives.number == 1:
 		TimePointChecker.dynamic_time_point([TimePoints.LAST_LIFE], id)

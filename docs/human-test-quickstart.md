@@ -8,39 +8,17 @@
 
 | 程序 | 用途 | 同机最小测试是否手动启动 |
 | --- | --- | --- |
-| `client/START-CLIENT.cmd` | 玩家界面；双击启动脚本，不直接双击 `FateDomination.exe` | 是，两个独立身份的客户端 |
-| `server/START-SERVER.cmd` | 独立游戏服务启动脚本：管理房间，启动执行规则和保存对局的权威子进程 | 否；局域网房主客户端自行管理本机权威子进程 |
-| `signaling/START-SIGNALING.cmd` | 信令启动脚本：为「房间码直连」交换连接信息；不运行规则、不保存对局、不转发游戏流量 | 否；「局域网」模式不用信令 |
+| `client/FateDomination.exe` | 玩家界面；直接双击 | 是，两个独立身份的客户端 |
+| `server/FateServer.console.exe` | 独立游戏服务：管理房间，启动执行规则和保存对局的权威子进程；双击即读同目录 `server.cfg` | 否；局域网房主客户端自行管理本机权威子进程 |
+| `signaling/FateSignaling.console.exe` | 信令：为「房间码直连」交换连接信息；不运行规则、不保存对局、不转发游戏流量；双击即读同目录 `signaling.json` | 否；「局域网」模式不用信令 |
 
 若包只包含 client，不需要寻找另两个目录。仅测试同机局域网不需要公网地址、路由器映射或 STUN。
 
 ## 同一台 Windows 电脑，两个客户端
 
-**用脚本隔离身份目录**：启动脚本调用同目录的 `Launch-HumanTest.ps1`，将本次进程及其子进程的 `APPDATA`、`LOCALAPPDATA`、`TEMP`、`TMP`、`TMPDIR` 隔离到包下 `test-users/<身份或角色>/`，不修改系统永久环境变量。包须解压到非系统盘、非 UNC、无目录链接的位置。客户端双击 `START-CLIENT.cmd` 后按提示选 `host` 或 `guest`；双开时分别选这两个身份目录，同一身份目录不能代替两个独立身份。服务端和信令分别使用 `server`、`signaling` 目录。
+**没有启动脚本，直接双击 `client/FateDomination.exe`**。包里的 `client/test-users/` 文件夹是测试包声明：客户端启动时自动使用第一个空闲的身份目录 `test-users/player1`，同时再开一个就自动用 `player2`，依此类推，不需要输入、也不用区分房主或客机；客户端关闭（包括闪退）后，该目录自动空出来给下一次启动使用。身份密钥、设置、存档都在各自的 `playerN` 里，不修改系统环境变量。同一台电脑要两个客户端，就双击两次 `FateDomination.exe`。
 
-同一 Windows 用户直接双开 EXE 会共用 `user://net_identity/`；改昵称或复制 EXE 不等于新身份。也可使用以下两个独立 CMD 窗口，每个窗口先进入同一个包根目录，再执行对应命令；脚本识别这里成对设置的 host/guest 环境路径，并补齐临时目录隔离。`<包根目录>` 必须替换为实际解压目录。测试数据保留在包下的 `test-users/`，请勿删除或上传。
-
-房主窗口：
-
-```bat
-cd /d "<包根目录>"
-set "APPDATA=%CD%\test-users\host\appdata"
-set "LOCALAPPDATA=%CD%\test-users\host\localappdata"
-if not exist "%APPDATA%" mkdir "%APPDATA%"
-if not exist "%LOCALAPPDATA%" mkdir "%LOCALAPPDATA%"
-client\START-CLIENT.cmd
-```
-
-客机窗口：
-
-```bat
-cd /d "<包根目录>"
-set "APPDATA=%CD%\test-users\guest\appdata"
-set "LOCALAPPDATA=%CD%\test-users\guest\localappdata"
-if not exist "%APPDATA%" mkdir "%APPDATA%"
-if not exist "%LOCALAPPDATA%" mkdir "%LOCALAPPDATA%"
-client\START-CLIENT.cmd
-```
+测试数据保留在包下的 `test-users/`，请勿删除或上传；删除 `test-users/` 文件夹后客户端会退回系统默认用户目录（双开即为同一身份）。
 
 1. 两边进入「开始游戏 → 联机大厅」，协议选「局域网」。分别填写不同的合法用户名和昵称；身份密钥由正常 UI 自动生成，不要手工复制。取消勾选「观战」。
 2. 房主保持「自动保存对局」开启；电脑玩家数量设为 0，选择可容纳两名玩家的选人模式。双方端口相同（界面当前默认 `24680`）；房主在「高级设置 → 开放连接的网卡」填 `127.0.0.1`，点「创建局域网房间」。
@@ -52,7 +30,7 @@ client\START-CLIENT.cmd
 
 ## 保存与正常退出
 
-- 大厅「自动保存对局」默认开启；当前联机没有单独的手动「保存」按钮。局域网对局实际由房主的权威子进程录制，目录为 `user://authority_rooms/<房间目录>/matches/<对局目录>/match.log`。上述房主命令或双击脚本选择 `host` 时对应 `test-users/host/appdata/FateDomination/authority_rooms/`；双击脚本选择 `guest` 时，`user://` 位于 `test-users/guest/appdata/FateDomination/`。不要直接双击 EXE 绕过隔离。
+- 大厅「自动保存对局」默认开启；当前联机没有单独的手动「保存」按钮。局域网对局实际由房主的权威子进程录制，目录为 `user://authority_rooms/<房间目录>/matches/<对局目录>/match.log`。每个客户端的 `user://` 位于它所用的 `test-users/playerN/appdata/FateDomination/`，房主的存档就在房主那个 `playerN` 目录的 `authority_rooms/` 下（客户端启动时控制台和 `test-users/playerN/launcher-evidence/` 里的记录会写明本次是哪个 `playerN`）。不要直接双击 EXE 绕过隔离。
 - 不要把大厅存档选择器初始打开的 `user://match_saves/` 当作所有局域网存档的实际落点。需要试恢复时，在「从存档继续」中定位原存档的 `match.log`，按 UI 指定座位；需要原身份与本机认证元数据，不能只凭昵称恢复。本包恢复链路仍待最终包验证，既不承诺成功，也不据旧报告认定失败。
 - 默认保留存档；自动清理默认关闭。不要手工删除身份、房间目录或保存中的临时文件；「清理联机缓存」不是保存或备份。
 - 大厅退出房间用「离开房间」。对局中先关掉卡牌/日志等浮层，再按 Esc 打开暂停菜单，选择「退出游戏」；「返回主菜单」提示会作废本局进度，不是保存按钮。暂停菜单只暂停本地界面，不暂停权威规则。
@@ -60,14 +38,18 @@ client\START-CLIENT.cmd
 
 ## 独立服务：仅部署者需要
 
-在包根目录的 CMD 执行。部署者须先审核并准备 `server/server.cfg` 和 `signaling/signaling.json`（仅启动所需角色）；脚本固定读取 EXE 同目录的对应配置，不接受命令行参数。不要猜地址或端口，配置中的输出路径也须落在批准的隔离目录：
+部署者须先审核并准备 `server/server.cfg` 和 `signaling/signaling.json`（仅启动所需角色），然后直接双击 `server/FateServer.console.exe`、`signaling/FateSignaling.console.exe`（带控制台窗口显示日志；不带 `.console` 的 EXE 没有窗口）；不带参数时固定读取 EXE 同目录的对应配置。不要猜地址或端口，配置中的输出路径也须落在批准的隔离目录。需要显式指定配置时仍可在命令行运行：
 
 ```bat
-server\START-SERVER.cmd
-signaling\START-SIGNALING.cmd
+server\FateServer.exe --headless -- --server-gateway --config server.cfg
+signaling\FateSignaling.exe --headless -- --server-signaling --config signaling.json
 ```
 
-游戏服务客户端选「服务器」，按部署者给出的地址、端口创建/加入；信令客户端选「房间码直连」，使用部署者提供的连接服务地址与房间码。纯信令配置必须显式 `roles=["relay"]`，不可拿游戏服务配置直接替代。独立游戏服务正常停机用管理控制台的 `stop`，等待保存和关闭完成；不要强杀。
+短码联机只需启动 `server/FateServer.console.exe`；默认配置已启用 `game` 和 `relay`。前者通过 UDP 提供专服玩法，后者用同号 TCP 端口为房主和朋友交换 WebRTC 握手。P2P 建连后对局数据直达房主，不经过这台服务器；它不是 TURN，不能保证所有 NAT 环境都能直连。只有打算单独部署信令的管理员才需要独立信令包。
+
+房主在大厅选择发现的服务，或填写局域网地址（例如 `ws://192.168.1.20:24680`）。首次使用或更换地址要先和服务提供者核对再确认；局域网明文连接和发现结果都不证明服务身份。公网上必须使用 `wss://`，由部署者提供受信证书和 TLS 反向代理，不能只把 `ws` 改成 `wss`。把明文信令监听限制在可信网络，防火墙不要向公网暴露后端 TCP 端口。
+
+房主把邀请发给朋友，默认八位码十分钟有效；点「更换房间码」可立即作废旧码。到期或换码不会断开已建立的直连；要重新加入，请索取新邀请。升级保留旧配置时，把 `[relay]` 中的 `room_code_ttl_sec = 0.0` 改为正数（推荐 `600.0`），要使用八位码则设 `room_code_length = 8`。
 
 ## 已知限制与反馈
 

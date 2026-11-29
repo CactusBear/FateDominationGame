@@ -21,6 +21,7 @@ func exec(buff, player_id:int = -1, add_or_del:bool = true, context:Variant = nu
 		if buffs.has(buff):
 			return false
 		buffs.append(buff)
+		SetLocation.ReplayChanges.track_container(buffs)
 		if buff is BaseBuff:
 			EffectManager.register_effects(buff._effects, id)
 			TimePointChecker.dynamic_time_point([TimePoints.BUFF_START], id, null, context)
@@ -36,4 +37,5 @@ func exec(buff, player_id:int = -1, add_or_del:bool = true, context:Variant = nu
 	if not RegisterObjectEffects.source_is_current(context, buff):
 		return false
 	buffs.erase(buff)
+	SetLocation.ReplayChanges.track_container(buffs)
 	return true

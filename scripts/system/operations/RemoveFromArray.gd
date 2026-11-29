@@ -10,4 +10,5 @@ func exec(item, arr:Array):
 	if i == -1:
 		return false
 	arr.remove_at(i)
+	SetLocation.ReplayChanges.track_container(arr)
 	return true

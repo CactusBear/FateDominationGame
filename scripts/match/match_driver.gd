@@ -17,6 +17,7 @@ var _answering_selection:bool = false
 var _location_query_source: Dictionary = {}
 var _location_query_spec: Dictionary = {}
 var source_context: SessionContext = null
+var _seat_query: MatchSeatQuery
 # AI 每次出牌搜索的节点预算；默认与正式 AI 相同，调用方可调小（测试墙钟）。
 var ai_search_budget: int = preload("res://scripts/system/ai/group_search.gd").NODE_BUDGET
 
@@ -69,7 +70,7 @@ func step(delta: float) -> bool:
 		return false
 	var action:String = prepare_step(delta)
 	if action == "end_current_player_action":
-		return GameProgress.end_current_player_action(source_context)
+		return GameProgress.end_current_player_action(source_context, true)
 	if action == "ai_turn":
 		run_bot_turn(GameProgress.current_player_id)
 		return true
@@ -80,23 +81,31 @@ func prepare_step(delta: float) -> String:
 	if not _source_is_current() or _acting or GameProgress.is_game_over or EffectManager.is_waiting_for_choice():
 		return ""
 	var id: int = GameProgress.current_player_id
-	if id < 0 or (not seats.is_ai(id) and not seats.is_local(id)):
+	if id < 0 or seats.kind_of(id) not in [Seats.LOCAL, Seats.REMOTE, Seats.AI]:
 		return ""
-	var phase_name: String = str(GameProgress.get_current_phase().get("name", ""))
-	var acts_here: bool = GameProgress.is_phase_for(id, "outpost") or GameProgress.is_phase_for(id, "action")
-	if (phase_name == "battle" or phase_name == "prepare") and not acts_here:
-		if not EffectManager.has_manual_activation(id):
-			return "end_current_player_action"
-		if seats.is_local(id):
-			return ""
-	elif seats.is_local(id):
-		_cooldown = 0.0
-		return ""
+	# 复用既有推进节奏，不在每个绘制帧重新枚举动作与整组出牌。
 	_cooldown -= delta
 	if _cooldown > 0.0:
 		return ""
 	_cooldown = step_interval
-	return "ai_turn"
+	if _has_no_available_action(id):
+		return "end_current_player_action"
+	return "ai_turn" if seats.is_ai(id) else ""
+
+func _has_no_available_action(id: int) -> bool:
+	if _seat_query == null:
+		_seat_query = MatchSeatQuery.new(MatchViewBuilder.new(), source_context)
+	var actions: Dictionary = _seat_query.actions(id)
+	if not actions.get("can_end", false):
+		return false
+	for key in ["effects", "deploy_areas", "move_areas"]:
+		if not actions.get(key, []).is_empty():
+			return false
+	if GameProgress.is_phase_for(id, "action"):
+		var preview: Dictionary = _seat_query.preview(id, [], [])
+		if not preview.get("ok", false) or not preview.get("candidates", []).is_empty():
+			return false
+	return true
 
 ## 保留手动 AI 单步入口；正常自动推进必须先通过座位类型判断。
 func run_bot_turn(player_id: int) -> void:

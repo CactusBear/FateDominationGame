@@ -61,6 +61,10 @@ value = 1.0
 layout_mode = 2
 autowrap_mode = 3
 
+[node name="CardProblems" type="Label" parent="Margin/Content"]
+layout_mode = 2
+autowrap_mode = 3
+
 [node name="Scroll" type="ScrollContainer" parent="Margin/Content"]
 layout_mode = 2
 size_flags_vertical = 3

@@ -9,4 +9,5 @@ func exec(dict, key, value):
 	if !(dict is Dictionary) or key == null:
 		return null
 	dict[key] = value
+	SetLocation.ReplayChanges.track_container(dict)
 	return value

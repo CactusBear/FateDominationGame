@@ -18,10 +18,12 @@ func copy_clone_fields(cloned, context) -> void:
 	cloned._attributes = context.copy_value(_attributes)
 	cloned._relate_buff = _relate_buff
 	cloned._is_concealed = false
+	#曾暴露随牌复制，不是重置：复制出来的同一张牌仍是公开过的
+	cloned._is_revealed = _is_revealed
 	cloned._keywords = context.copy_value(_keywords)
 	cloned._initial_zone = _initial_zone
 	cloned._initial_count = _initial_count
-	cloned._effects = context.copy_effects(_effects, cloned)
+	cloned.set_effects(context.copy_effects(_effects, cloned))
 	#附属牌是独立的卡对象，随宿主复制时各复制一份；双面数据是纯字典，按值复制
 	cloned._attached_cards = context.copy(_attached_cards)
 	cloned._faces = context.copy_value(_faces)
@@ -40,6 +42,10 @@ var _attributes:Array#[String]
 #手牌暗置时不计入合计威力、也不消耗魔力(伊莉雅斯菲尔暗置检查等效果依赖此字段)，
 #翻面统一走SetCardConcealed，不要在效果里手动加减威力
 var _is_concealed:bool = false
+#曾暴露：规则要求向他人展示过这张牌（明置打出、主动发动即明置、隐藏牌的纯被动先展示）。
+#一旦 true 永不复位，随复制/存档/录像带着。只在"规则要求展示"的入口置真，
+#不放 set_concealed：开局技能区、回合末回技能区、关闭离场、事件翻面都会程序性设明置，那不算暴露。
+var _is_revealed:bool = false
 #这张卡展示的是哪个buff的状态(御主物品卡：黑泥、宝石、天之衣等)。没有对应buff时为空。
 #物品卡和buff是两个独立对象，这里存引用而不是拷状态——buff的激活状态会变，
 #渲染时要读的是它此刻的值(未激活的卡面要盖深红遮罩)。对应关系写在JSON的relate_buff里
@@ -73,12 +79,26 @@ func edit_card_name(card_name:String):
 	_name = card_name
 
 func set_effects(effects:Array):
+	var before = _effects
 	_effects = effects
+	ReplayChanges.track(self, "BaseCard._effects", before, effects, "array")
 
 func set_concealed(T_or_F:bool):
+	var before := _is_concealed
 	_is_concealed = T_or_F
+	ReplayChanges.track(self, "BaseCard._is_concealed", before, _is_concealed, "bool")
+
+#规则要求向他人展示这张牌的**唯一**置真入口。已暴露不再重复记账。
+#调用点只有：明置打出（常规/追加）、主动发动（EffectManager 成功分支）、
+#对他人隐藏的牌纯被动触发前的展示、真名解放。
+func mark_revealed():
+	if _is_revealed:
+		return
+	_is_revealed = true
+	ReplayChanges.track(self, "BaseCard._is_revealed", false, true, "bool")
 
 func edit_attribute(add_attributes:Array = [], del_attributes:Array = [], set_attributes:Array = [""]):
+	var before := _attributes.duplicate(true)
 	if set_attributes != [""]:
 		#复制一份，否则后面的增删会改到调用方传进来的数组
 		_attributes = set_attributes.duplicate()
@@ -87,6 +107,7 @@ func edit_attribute(add_attributes:Array = [], del_attributes:Array = [], set_at
 		var i = _attributes.find(del)
 		if i != -1:
 			_attributes.pop_at(i)
+	ReplayChanges.track(self, "BaseCard._attributes", before, _attributes, "array")
 
 func has_attribute(attribute:String) -> bool:
 	return _attributes.has(attribute)

@@ -195,7 +195,7 @@ func _dispatch(seat: int, kind: String, args: Dictionary):
 			var data: Dictionary = GameDataManager.find_player_data(seat)
 			if data.is_empty():
 				return _reject("座位无玩家数据")
-			var reason: String = AreaActionRules.block_reason(seat, target_index)
+			var reason: String = AreaActionRules.block_reason(seat, target_index, _context)
 			if not reason.is_empty():
 				return _reject(reason)
 			var origin: BaseLocation = data.get("location")

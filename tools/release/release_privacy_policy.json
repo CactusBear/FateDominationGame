@@ -52,13 +52,17 @@
       "resume_tickets",
       "recovery_tickets",
       "godot_ai",
-      "godot-git-plugin"
+      "godot-git-plugin",
+      "json_maker_backup.tscn",
+      "server.cfg",
+      "signaling.json"
     ],
     "source_code_must_remain": [
       "scripts/net/identity/**",
       "scripts/net/server/recovery_save_diagnostic.gd",
       "addons/fate_server_signals/fate_server_signals.gdextension",
-      "addons/webrtc_native/webrtc_native.gdextension"
+      "addons/webrtc_native/webrtc_native.gdextension",
+      "addons/fate_archive_read/fate_archive_read.gdextension"
     ],
     "autoload_remove_allowlist": {
       "_mcp_game_helper": "*res://addons/godot_ai/runtime/game_helper.gd"
@@ -152,6 +156,8 @@
         "exact_files": [
           "FateDomination.exe",
           "FateDomination.pck",
+          "libfate_archive_read.windows.template_release.x86_64.dll",
+          "FateArchiveRead-LICENSE.md",
           "libfate_server_signals.windows.template_release.x86_64.dll",
           "libwebrtc_native.windows.template_release.x86_64.dll"
         ],
@@ -161,6 +167,8 @@
         "exact_files": [
           "FateServer.exe",
           "FateServer.pck",
+          "libfate_archive_read.windows.template_release.x86_64.dll",
+          "FateArchiveRead-LICENSE.md",
           "libfate_server_signals.windows.template_release.x86_64.dll",
           "libwebrtc_native.windows.template_release.x86_64.dll"
         ],

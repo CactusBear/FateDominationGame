@@ -4,7 +4,7 @@ extends RefCounted
 const operation_router = preload("res://scripts/system/operation_router.gd")
 
 #前哨阶段部署的规则判定。与 PlayRules / RegularPlay 同类：只做规则，不碰界面节点。
-#这些判定原先只存在于 tactical_board_ui.gd 里，导致任何不经界面的推进
+#这些判定原先只存在于旧界面控制器里，导致任何不经界面的推进
 #（headless 验证、AI 推演、回放）全员都不部署——没人在版图上就没有战斗、
 #没有战果，七人同分，高潮日按"并列都不淘汰"一个人都淘汰不掉。
 #所以判定必须住在规则层，界面只是调用方之一。

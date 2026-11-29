@@ -1,5 +1,6 @@
 extends RefCounted
 
+const CloseCoordinator = preload("res://scripts/net/session/authority_close_coordinator.gd")
 ## 只做房主机器上的传输路由与进程监督；规则始终由现有 room worker 执行。
 var gateway = preload("res://scripts/net/server/server_gateway.gd").new()
 var room_id:String = ""
@@ -13,17 +14,38 @@ var _closing_target:Dictionary = {}
 var _close_response:String = ""
 var _close_request_id:String = ""
 var _close_error_reported:bool = false
+var _voted_close_id:String = ""
+var _voted_close_requested:bool = false
+# 保存、退出、释放是独立事实；只记录本 host 最近一次明确请求。
+var _close_progress:Dictionary = {"request_id":"", "state":"not_requested", "reason":"尚未请求关闭", "saved":false, "room_state_saved":false, "exited":false, "released":false}
 var _pending_joins:Dictionary = {}
 var lan_identity = preload("res://scripts/net/identity/lan_identity_challenge.gd").new()
 var _identity_bridge = preload("res://scripts/net/server/lan_supervisor_identity_bridge.gd").new()
 var _archive_restore = preload("res://scripts/net/server/lan_archive_restore.gd").new()
+var _restore_refusal = preload("res://scripts/net/server/lan_restore_refusal.gd").new()
+var _restore_error_checked:String = ""
 
 func _init() -> void:
 	gateway.transport.message_received.disconnect(gateway._receive)
 	gateway.transport.message_received.connect(_receive)
 	gateway.transport.peer_disconnected.connect(_peer_disconnected)
 	gateway.lan_identity = lan_identity
+	gateway.lan_restore_loss_handler = _restore_route_lost
 	gateway.accepting_rooms = false
+
+func notify_lobby_departure() -> Array:
+	var session = _session.get_ref() if _session != null else null
+	if session == null or session.view.get("phase") != "lobby": return []
+	var binding:Dictionary = gateway.manager.instance_binding(room_id)
+	var instance:String = binding.get("instance_id", "")
+	if instance.is_empty(): return []
+	var sent:Array = []
+	for peer in gateway.routes:
+		var route:Dictionary = gateway.routes[peer]
+		if route.get("attached") != true or route.get("room") != room_id or route.get("instance_id") != instance: continue
+		if gateway.transport.send(peer, {"kind":"host_lobby_closed", "room":room_id, "instance_id":instance}, 0) == OK:
+			sent.append(peer)
+	return sent
 
 func _peer_disconnected(peer:int) -> void:
 	_pending_joins.erase(peer)
@@ -47,9 +69,6 @@ func start(session:RefCounted, name:String, settings:Dictionary, host_mode:Strin
 	session.authority_host_mode = host_mode
 	gateway.manager.authority_host_mode = host_mode
 	gateway.manager.storage_root = storage_root # 本机调用方指定隔离目录，不接受网络 args。
-	# 保留既有录制开关；事务审计独立启用，不伪装成可恢复的对局存档。
-	gateway.manager.record_matches = session.record_matches
-	gateway.manager.transaction_log = true
 
 	var result:Error = gateway.transport.listen(port, bind_address) if host_mode == "lan" else gateway.transport.attach_peer(peer)
 	if result != OK:
@@ -88,6 +107,7 @@ func configure_deployment_broadcast_confirmation(value:Variant) -> bool:
 
 func poll() -> void:
 	if room_id.is_empty(): return
+	var previous_binding:Dictionary = gateway.manager.instance_binding(room_id)
 	gateway.poll()
 	var session = _session.get_ref() if _session != null else null
 	if session == null: return
@@ -96,9 +116,25 @@ func poll() -> void:
 		_fail(session, "权威房间登记丢失")
 		return
 	if not target.get("error", "").is_empty():
-		# 崩溃不关闭外部监听、不删除恢复登记；只撤销已死 worker 的回环连接。
-		_crash_waiting = true
+		var instance:String = str(target.get("instance_id", ""))
+		if _restore_error_checked != instance:
+			_restore_error_checked = instance
+			_restore_refusal.observe(self, previous_binding)
+		_restore_refusal.pump(self)
+		if _restore_refusal.pending(): return
+		# 监听和恢复登记保留；撤销旧实例的房主回环及该直连房间的客机连接。
+		if not _crash_waiting:
+			_crash_waiting = true
+			for peer in gateway.transport._connected_peers.keys():
+				gateway.transport.disconnect_peer(peer)
 		if session.transport.is_connected_to_host() or session.transport.is_connecting(): session.transport.close()
+		return
+	if not _restore_refusal.binding.is_empty():
+		_restore_refusal.pump(self)
+		if not _restore_refusal.pending() and not _crash_waiting:
+			_crash_waiting = true
+			for peer in gateway.transport._connected_peers.keys(): gateway.transport.disconnect_peer(peer)
+			if session.transport.is_connected_to_host() or session.transport.is_connecting(): session.transport.close()
 		return
 	if not gateway.manager.is_ready(room_id): return
 	lan_identity.expire(Time.get_ticks_msec())
@@ -156,6 +192,8 @@ func recover_worker() -> bool:
 	if not gateway.manager.recover_room(room_id,old.pid,old.instance_id):
 		error = gateway.manager.error
 		return false
+	_restore_refusal.reset()
+	_restore_error_checked = ""
 	# 新世代只在显式、经原生 manager 确认的实例替换后建立，旧认证不能搬运。
 	for peer in gateway.routes.keys():
 		gateway._detach_route(peer,gateway.routes[peer])
@@ -177,6 +215,10 @@ func recover_worker() -> bool:
 	return true
 
 func _receive(connection:int, message:Dictionary) -> void:
+	if not _restore_refusal.binding.is_empty():
+		_restore_refusal.receive(connection, message)
+		return
+	if _voted_close_requested: return # 保存态已转发；保留可靠通道，不再转发新的游戏请求。
 	# LAN/P2P 保持普通 join 契约，不开放网关建房、选房或管理控制台。
 	# worker 未就绪或新挑战未配置时拒绝授权，不接受旧实例 proof/join。
 	if not gateway.manager.is_ready(room_id) or lan_identity.instance_id != gateway.manager.instance_binding(room_id).get("instance_id"):
@@ -210,6 +252,9 @@ func _receive(connection:int, message:Dictionary) -> void:
 		return
 	gateway._receive(connection, message)
 
+func _restore_route_lost(_peer:int, route:Dictionary) -> bool:
+	return _restore_refusal.observe(self, route)
+
 func _fail(session, reason:String) -> void:
 	if not error.is_empty(): return
 	error = reason
@@ -219,12 +264,11 @@ func _fail(session, reason:String) -> void:
 	gateway.transport.close()
 
 ## 本机房主手选存档：只登记本机路径，经实例绑定私有 IPC 请求独立 worker 恢复。
-## selected 为房主显式选择的 player_id→当前 member_id；metadata_source 仅供本机显式批准旧档元数据。
-func restore_local_match(source:String, selected:Dictionary = {}, metadata_source:String = "") -> bool:
+## selected 为房主显式选择的 player_id→当前 member_id；恢复身份读自存档文件本身（D90.19-47）。
+func restore_local_match(source:String, selected:Dictionary = {}) -> bool:
 	var session = _session.get_ref() if _session != null else null
 	if session == null: return false
-	var metadata:String = ProjectSettings.globalize_path(metadata_source) if not metadata_source.is_empty() else ""
-	return await _archive_restore.submit(self,session,ProjectSettings.globalize_path(source),selected,metadata)
+	return await _archive_restore.submit(self,session,ProjectSettings.globalize_path(source),selected)
 
 ## 仅本机UI公开候选投影；不选择恢复座位，不返回身份键或恢复凭据。
 func restore_member_candidates() -> Array:
@@ -242,6 +286,38 @@ func restore_member_candidates() -> Array:
 		if members.has(connection.member): identities[str(connection.member)] = connection.key
 	return preload("res://scripts/net/identity/player_registry.gd").public_member_labels(members, identities, snapshot.profiles)
 
+func recent_archive_directory() -> String:
+	var paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+	var root:String = paths.absolute(gateway.manager.storage_root)
+	if root.is_empty() or not paths.checked(root,root) or not DirAccess.dir_exists_absolute(root): return ""
+	var latest:int = -1
+	var selected := root
+	for id in DirAccess.get_directories_at(root):
+		if not preload("res://scripts/net/server/server_console_channel.gd").valid_id(id): continue
+		var directory := root.path_join(id).path_join("matches")
+		if not paths.checked(root,directory) or not DirAccess.dir_exists_absolute(directory): continue
+		for name in DirAccess.get_files_at(directory):
+			if name.get_extension() != "fatesave": continue
+			var path := directory.path_join(name)
+			if not paths.checked(root,path) or FileAccess.file_exists(path+".restore-pending"): continue
+			var changed := FileAccess.get_modified_time(path)
+			if changed > latest:
+				latest = changed
+				selected = directory
+	return selected
+
+func archive_player_preview(saved:Dictionary) -> Dictionary:
+	var session = _session.get_ref() if _session != null else null
+	if session == null or not _identity_bridge.confirmed: return {}
+	var target:Dictionary = gateway.manager.instance_binding(room_id)
+	var snapshot:Dictionary = _identity_bridge.snapshot_for(gateway,target,session)
+	if snapshot.is_empty(): return {}
+	var identities := {}
+	var members := {}
+	for connection in snapshot.connections.values(): identities[int(connection.member)] = connection.key
+	for row in session.view.get("members",[]): members[int(row.id)] = row
+	return preload("res://scripts/net/identity/archive_player_match.gd").describe(saved,members,identities)
+
 func diagnostics() -> Dictionary:
 	var target:Dictionary = gateway.manager.rooms.get(room_id, {})
 	return {"room_id":room_id,"pid":target.get("pid", -1),"instance_id":target.get("instance_id", ""),
@@ -250,102 +326,38 @@ func diagnostics() -> Dictionary:
 		"archive_restore_available":true,"archive_restore_busy":_archive_restore.busy,"worker_crash_waiting":_crash_waiting,
 		"game_forwarding_via_signaling":false,"error":error}
 
+## 明确发起；重复未完成请求沿用原编号。
+func request_voted_close(vote_id:String) -> Dictionary:
+	var session = _session.get_ref() if _session != null else null
+	if _voted_close_id.is_empty():
+		var vote:Dictionary = session.read_actions().get("exit_vote", {}) if session != null else {}
+		if vote.get("saved") != true or vote.get("vote_id") != vote_id or vote_id.is_empty():
+			return {"state":"unknown", "request_id":"", "reason":"尚无本局已保存投票，未请求关闭"}
+		_voted_close_id = vote_id
+		_close_progress.reason = "已保存，等待向所有客机转发保存状态"
+	ensure_close_pump()
+	return close_progress()
+
+func close_handoff_finished() -> bool:
+	return _close_progress.get("released", false) and (_voted_close_id.is_empty() or gateway.transport._connected_peers.is_empty())
+
+func request_close() -> Dictionary:
+	close()
+	return close_progress()
+
+func ensure_close_pump() -> void:
+	# 交接时即使请求发布失败，也维持原 manager 的监督；不自动重试。
+	var tree = Engine.get_main_loop() as SceneTree
+	if tree != null and not tree.process_frame.is_connected(_drain_close): tree.process_frame.connect(_drain_close)
+
+## 按原请求编号查询；未知编号不借用其它实例的结果。
+func close_progress(request_id:String = "") -> Dictionary:
+	if not request_id.is_empty() and request_id != _close_progress.request_id:
+		return {"request_id":request_id, "state":"unknown", "reason":"关闭请求编号不匹配", "saved":false, "room_state_saved":false, "exited":false, "released":false}
+	return _close_progress.duplicate(true)
+
 func close() -> void:
-	# 重复关闭不另建请求、不替换等待中的旧实例身份。
-	if not _closing_target.is_empty():
-		var retired:Dictionary = gateway.manager.retired_binding_for_request(room_id,_close_request_id)
-		if retired.is_empty() or gateway.manager.instance_binding(room_id).get("instance_id") == _closing_target.instance_id: return
-		# 已退出旧请求仍在 manager 的回执档案；不能阻止关闭新恢复实例。
-		_closing_target.clear()
-		_close_request_id = ""
-		_close_response = ""
-	# 不直接 kill 正在结算的 worker；保存/退出走原有实例绑定的控制请求。
-	var target:Dictionary = gateway.manager.rooms.get(room_id, {})
-	if not target.is_empty() and target.get("pid", -1) > 0:
-		var binding:Dictionary = gateway.manager.instance_binding(room_id)
-		var id:String = Crypto.new().generate_random_bytes(16).hex_encode()
-		if not gateway.manager.hold_process_supervision(room_id,id):
-			push_warning("权威关闭句柄不可用；保留子进程与目录，不伪报已关闭")
-			return
-		var directory:String = str(target.directory).path_join("control")
-		if DirAccess.make_dir_recursive_absolute(directory) != OK:
-			gateway.manager.cancel_process_supervision(binding,id)
-			push_warning("权威关闭管理目录不可写；保留连接，允许重试")
-			return
-		_closing_target = target.duplicate(true)
-		_closing_target["room"] = room_id
-		_closing_target["binding"] = binding
-		_close_request_id = id
-		_close_error_reported = false
-		_close_response = directory.path_join(id + ".response.json")
-		var result:Error = preload("res://scripts/net/server/server_console_channel.gd").write_json(directory.path_join(id + ".request.json"),
-			{"room":room_id,"pid":target.pid,"instance":target.instance_id,"authority_host_mode":target.authority_host_mode,"action":"close"})
-		if result != OK:
-			gateway.manager.cancel_process_supervision(binding,id)
-			_closing_target.clear()
-			_close_request_id = ""
-			_close_response = ""
-			push_warning("权威关闭请求未落盘；保留连接，允许重试")
-			return
-		var tree = Engine.get_main_loop() as SceneTree
-		if tree != null and not tree.process_frame.is_connected(_drain_close): tree.process_frame.connect(_drain_close)
-	gateway.transport.close()
-	for route in gateway.routes.values(): gateway._close_route_link(route.link)
-	gateway.routes.clear()
-	_pending_joins.clear()
-	_session = null
-	# room_id 只在最终回执与句柄退出、release 都成功后清空。
+	CloseCoordinator.close(self)
 
 func _drain_close() -> void:
-	# UI 场景移交/关闭之后仍泵送心跳，直到权威安全退出；不以丢心跳强杀替代保存。
-	gateway.manager.poll()
-	if _closing_target.is_empty():
-		var tree = Engine.get_main_loop() as SceneTree
-		if tree != null and tree.process_frame.is_connected(_drain_close): tree.process_frame.disconnect(_drain_close)
-		return
-	# 不等待无限期保存确认来占用已 EXITED 的句柄；仍继续读取原请求。
-	if not FileAccess.file_exists(_close_response):
-		if gateway.manager.process_state_for_binding(_closing_target.binding) == 0:
-			gateway.manager.retire_unconfirmed_close(_closing_target.binding,_close_request_id)
-		return
-	var parser := JSON.new()
-	if parser.parse(FileAccess.get_file_as_string(_close_response)) != OK or not parser.data is Dictionary:
-		if gateway.manager.process_state_for_binding(_closing_target.binding) == 0: gateway.manager.retire_unconfirmed_close(_closing_target.binding,_close_request_id)
-		return
-	var response:Dictionary = parser.data
-	if response.get("room") != _closing_target.room or response.get("pid") != _closing_target.pid or response.get("instance") != _closing_target.instance_id or response.get("authority_host_mode") != _closing_target.authority_host_mode or response.get("request_id") != _close_request_id:
-		if gateway.manager.process_state_for_binding(_closing_target.binding) == 0: gateway.manager.retire_unconfirmed_close(_closing_target.binding,_close_request_id)
-		return
-	if response.get("ok") == false:
-		gateway.manager.cancel_process_supervision(_closing_target.binding,_close_request_id)
-		push_warning("权威安全关闭被拒，子进程保留，可重试：" + str(response.get("error", "未确认")))
-		_closing_target.clear()
-		_close_request_id = ""
-		_close_response = ""
-		return
-	if response.get("ok") != true: return
-	# closing 只是关闭意图；复用管理通道的显式保存成功判据。
-	if not preload("res://scripts/net/server/server_console_channel.gd").saved_close_receipt(response):
-		if not _close_error_reported:
-			_close_error_reported = true
-			push_warning("权威关闭回执缺少保存成功证据，未确认保存，继续等待原请求")
-		return
-	var historical:Dictionary = _closing_target.binding.merged({"request_id":_close_request_id})
-	var retired:bool = gateway.manager.retired_binding_for_request(room_id,_close_request_id) == historical
-	var process_state:int = 0 if retired else gateway.manager.process_state_for_binding(_closing_target.binding)
-	if process_state < 0:
-		if not _close_error_reported:
-			_close_error_reported = true
-			push_warning("权威关闭回执成功但原生句柄不可用，仍收取原请求并等待句柄恢复")
-		return
-	if process_state != 0: return
-	if not retired and not gateway.manager.release_process_for_binding(_closing_target.binding,_close_request_id):
-		push_warning("权威进程已退出但原生所有权释放失败，未确认完整关闭")
-		return
-	var tree = Engine.get_main_loop() as SceneTree
-	if tree != null and tree.process_frame.is_connected(_drain_close): tree.process_frame.disconnect(_drain_close)
-	var current_instance:String = str(gateway.manager.instance_binding(room_id).get("instance_id",""))
-	if current_instance == _closing_target.instance_id: room_id = ""
-	_closing_target.clear()
-	_close_response = ""
-	_close_request_id = ""
+	CloseCoordinator.drain_close(self)

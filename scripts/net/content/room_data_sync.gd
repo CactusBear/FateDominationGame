@@ -14,6 +14,11 @@ var _local_candidates:Array = []
 var _local_index:int = 0
 var _required_hashes:Dictionary = {}
 var _required_sizes:Dictionary = {}
+const JsonLayout = preload("res://scripts/net/content/json_layout_bytes.gd")
+const MAX_LAYOUT_BYTES := 1024 * 1024
+var _layout_candidates:Array = []
+var _layout_index := 0
+var _remaining_json:Dictionary = {}
 var assembler = preload("res://scripts/net/content/room_data_assembler.gd").new()
 var _session
 var _files: Array = []
@@ -52,6 +57,8 @@ func begin(session, files: Array, destination: String) -> bool:
 	for item in _files:
 		_required_hashes[item.hash] = item.size
 		_required_sizes[item.size] = true
+		if item.path.get_extension().to_lower() == "json" and item.size <= MAX_LAYOUT_BYTES:
+			_remaining_json[item.hash] = item.size
 	_collect_local_candidates()
 	for item in _files:
 		if not _pinned.any(func(pin): return pin.key == item.hash):
@@ -74,6 +81,10 @@ func poll() -> void:
 	if _local_index < _local_candidates.size():
 		_precheck_local_file(_local_candidates[_local_index])
 		_local_index += 1
+		return
+	if not _remaining_json.is_empty() and _layout_index < _layout_candidates.size():
+		_precheck_local_file(_layout_candidates[_layout_index], true)
+		_layout_index += 1
 		return
 	if _index >= _files.size():
 		var result: bool = assembler.assemble(_destination, _files, _session.blobs.cache)
@@ -123,6 +134,9 @@ func cancel() -> void:
 	_local_candidates.clear()
 	_required_hashes.clear()
 	_required_sizes.clear()
+	_layout_candidates.clear()
+	_layout_index = 0
+	_remaining_json.clear()
 
 func _collect_local_candidates() -> void:
 	var paths = preload("res://scripts/net/server/recovery_path_safety.gd")
@@ -147,22 +161,34 @@ func _collect_local_candidates() -> void:
 				var path:String = directory.path_join(name)
 				if not paths.checked(root, path): continue
 				var file := FileAccess.open(path, FileAccess.READ)
-				if file != null and _required_sizes.has(file.get_length()):
-					_local_candidates.append({"root":root, "path":path})
+				if file == null: continue
+				var size := file.get_length()
+				file.close()
+				var candidate := {"root":root, "path":path}
+				if _required_sizes.has(size): _local_candidates.append(candidate)
+				if not _remaining_json.is_empty() and name.get_extension().to_lower() == "json" and size <= MAX_LAYOUT_BYTES and _layout_candidates.size() < max_local_files:
+					_layout_candidates.append(candidate)
 
-func _precheck_local_file(candidate:Dictionary) -> void:
+func _precheck_local_file(candidate:Dictionary, compact_layout := false) -> void:
 	var paths = preload("res://scripts/net/server/recovery_path_safety.gd")
 	if not paths.checked(candidate.root, candidate.path): return
 	var file := FileAccess.open(candidate.path, FileAccess.READ)
-	if file == null or not _required_sizes.has(file.get_length()) or file.get_length() > _session.blobs.cache.max_file_bytes: return
-	var bytes:PackedByteArray = file.get_buffer(file.get_length())
+	if file == null: return
+	var size := file.get_length()
+	if size > _cache.max_file_bytes or (compact_layout and size > MAX_LAYOUT_BYTES) or (not compact_layout and not _required_sizes.has(size)): return
+	var bytes:PackedByteArray = file.get_buffer(size)
 	file.close()
-	if not paths.checked(candidate.root, candidate.path): return
-	var hash:String = _session.blobs.cache.digest(bytes)
+	if bytes.size() != size or not paths.checked(candidate.root, candidate.path): return
+	if compact_layout:
+		bytes = JsonLayout.match_layout(bytes, _remaining_json, _required_sizes, MAX_LAYOUT_BYTES)
+		if bytes.is_empty(): return
+	var hash:String = _cache.digest(bytes)
+	if compact_layout and not _remaining_json.has(hash): return
 	if _required_hashes.get(hash, -1) != bytes.size(): return
 	# store 再验哈希和安全发布；本机损坏或不可用时仍走正常下载。
 	if _session.blobs.cache.fetch(hash).size() == bytes.size() or _session.blobs.cache.store(hash, bytes):
 		_required_hashes.erase(hash)
+		_remaining_json.erase(hash)
 
 func _release_pins() -> void:
 	if _cache != null:

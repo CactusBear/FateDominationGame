@@ -1,6 +1,7 @@
 extends Node
 
 const Registration = preload("res://scripts/system/operations/RegisterObjectEffects.gd")
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 
 
 #只管理御主效果与玩家的御主归属，不负责游戏开始、从者或技能。
@@ -23,6 +24,7 @@ func bind_master_effects(player_id:int, source_context:SessionContext = null) ->
 	var registered:bool = EffectManager.register_effects(runtime._effects, player_id)
 	if registered:
 		player_data["master"] = runtime
+		ReplayChanges.track_container(player_data)
 	return registered
 
 

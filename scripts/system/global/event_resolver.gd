@@ -101,8 +101,9 @@ func register_entered(event:BaseEvent, context:SessionContext = null) -> bool:
 	for effect in event._effects:
 		if not SessionGeneration.validate_context(context).ok: return false
 		if effect._trigger_player_id == -1 and not EffectManager.register_effect(effect, int(ids[0])): return false
-	TimePointChecker.card_revealed(event, context)
-	return SessionGeneration.validate_context(context).ok
+	var dispatched:bool = TimePointChecker.card_revealed(event, context)
+	if not SessionGeneration.validate_context(context).ok: return false
+	return dispatched
 
 func clear_all(context:SessionContext = null) -> Dictionary:
 	var state:Dictionary = {"ok":true, "context":context, "areas":MapData.areas}
@@ -117,7 +118,9 @@ func clear_all(context:SessionContext = null) -> Dictionary:
 			ROUTER.exec_registered("unregister_object_effects", [event], context)
 			if not _source(state): return state
 			area._events.remove_at(i)
+			SetLocation.ReplayChanges.track_container(area._events)
 			event.set_concealed(false)
 			MapData.event_discard.append(event)
+			SetLocation.ReplayChanges.track_container(MapData.event_discard)
 	state["completed"] = true
 	return state

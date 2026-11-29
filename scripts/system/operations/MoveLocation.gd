@@ -71,7 +71,7 @@ func exec(move_num:BaseNumber, player_id:int = -1, ignore_limit:bool = false, co
 	#先确定折扣后的费用并校验余额，拒绝时不能先落位再部分扣费。
 	if origin_area == MapData.magic_workshop:
 		var discount = (player_data["move_cost_discount_from_workshop"] as BaseNumber).number
-		total_cost.number = max(0, total_cost.number - discount)
+		total_cost.set_num(BaseNumber.new(max(0, total_cost.number - discount)))
 	if not player_data.get("is_magic_immune", false) and player_data.magic.number < total_cost.number:
 		EffectManager.push_message("魔力不足，无法移动", player_id)
 		return null

@@ -16,6 +16,7 @@ var _capture_comparisons: int = 0
 var _capture_collections: bool = false
 var _collection_groups: Dictionary = {}
 var _collections: Array = []
+var _identity_index: Object = null
 static var _field_names: Dictionary = {}
 
 func id_for(object: Object) -> int:
@@ -137,6 +138,23 @@ func _snapshot(roots: Dictionary, collections: bool) -> Dictionary:
 	_collection_groups.clear()
 	_collections = []
 	_capture_comparisons = 0
+	_capture_collections = false
+	_capturing = false
+	_identity_index = null
+	if collections:
+		# 候选键只限本次捕获；未知ABI不能退回平方扫描或改用内容哈希。
+		if not ClassDB.class_exists("FateCollectionIdentity"):
+			error = "状态采集缺少集合身份索引扩展"
+			return {}
+		_identity_index = ClassDB.instantiate("FateCollectionIdentity")
+		if _identity_index == null or not _identity_index.has_method("is_supported") or not _identity_index.has_method("candidate_key"):
+			error = "状态采集集合身份索引扩展接口不完整"
+			_identity_index = null
+			return {}
+		if not _identity_index.call("is_supported", str(Engine.get_version_info().get("hash", ""))):
+			error = "状态采集集合身份索引ABI未验证"
+			_identity_index = null
+			return {}
 	_capture_collections = collections
 	_capturing = true
 	var state = encode(roots)
@@ -148,11 +166,16 @@ func _snapshot(roots: Dictionary, collections: bool) -> Dictionary:
 	# 引用只在本次遍历期间保活，不让状态检查延长原始集合的生命周期。
 	_collection_groups.clear()
 	_collections.clear()
+	_identity_index = null
 	return result
 
 func _encode_collection(value, depth: int):
-	# 不能用值相等或内容哈希替代引用比较；循环集合也不能先递归求哈希。
-	var group_key := "%s:%s" % [typeof(value), value.size()]
+	# 候选键不进入编码；最终仍由is_same判定原集合身份。
+	var identity_key: int = _identity_index.call("candidate_key", value)
+	if identity_key == 0:
+		error = "状态采集集合身份索引没有有效引用句柄"
+		return null
+	var group_key := "%s:%s" % [typeof(value), identity_key]
 	var candidates: Array = _collection_groups.get(group_key, [])
 	for candidate in candidates:
 		_capture_comparisons += 1

@@ -1,6 +1,8 @@
 class_name ChangePlOrder
 extends RefCounted
 
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+
 func exec(set_order:BaseNumber = null, vary_order:BaseNumber = BaseNumber.new(0), player_id = -1):
 
 	if set_order != null and set_order.number is int:
@@ -18,6 +20,7 @@ func exec(set_order:BaseNumber = null, vary_order:BaseNumber = BaseNumber.new(0)
 					if pl_order.number >= GameData.player_num:
 						pl_order.minus(BaseNumber.new(GameData.player_num))
 			player_data["order"] = set_order
+			ReplayChanges.track_container(player_data)
 		elif set_order.number > current_order.number:
 			for order in range(current_order.number,set_order.number + 1):
 				for id in pl_ids:
@@ -28,6 +31,7 @@ func exec(set_order:BaseNumber = null, vary_order:BaseNumber = BaseNumber.new(0)
 					if pl_order.number <= -1:
 						pl_order.add(BaseNumber.new(GameData.player_num))
 			player_data["order"] = set_order
+			ReplayChanges.track_container(player_data)
 			
 	var pl_ids = GetAllPlayersId.new().exec()
 	for id in pl_ids:

@@ -1,6 +1,8 @@
 class_name BattleResolver
 extends RefCounted
 
+const ResolverOps = preload("res://scripts/system/global/battle_resolver_ops.gd")
+
 #新建结算对象是来源捕获边界；旧 resolver/绑定 Callable 消费时绝不重领当前票。
 var _context:SessionContext = null
 
@@ -17,11 +19,18 @@ func _init(source_context:SessionContext = null):
 	if captured.ok:
 		_context = captured.context
 
-static func _result_source_valid(result:Dictionary) -> bool:
-	return SessionGeneration.validate_context(result.get("_battle_context")).get("ok", false)
+## 本局来源只在本进程里：战报字典随档保存，凭据按当前会话重建（D58）。
+func source_context() -> SessionContext:
+	return _context
 
-static func _battle_is_current(result:Dictionary) -> bool:
-	return _result_source_valid(result) and _has_registered_subjects(result.get("_battle_subjects", []))
+static func _result_source_valid(source_context:Variant) -> bool:
+	return SessionGeneration.validate_context(source_context).get("ok", false)
+
+static func _is_current(result:Dictionary, source_context:Variant) -> bool:
+	return _result_source_valid(source_context) and _has_registered_subjects(result.get("_battle_subjects", []))
+
+func _battle_is_current(result:Dictionary) -> bool:
+	return _is_current(result, _context)
 
 #控制通道与战报数据分离；不把任意 Dictionary/非空明细当成功收据。
 #COMMITTED_STOP 承认本战已有结算，不冒称 REJECTED_NO_EFFECT。
@@ -59,8 +68,7 @@ func exec_result(active_player_ids:Array = [], area_battle_score:BaseNumber = Ba
 	if !_has_registered_subjects(ids):
 		return [ResultState.REJECTED_NO_EFFECT, result]
 
-	#原 context 留在同一战报中，封存后仍可识别历史来源；不从参战 ID 推断资格。
-	result["_battle_context"] = _context
+	#原来源留在 resolver 实例上（不进战报字典）；封存后仍可识别历史来源，不从参战 ID 推断资格。
 	result["_battle_subjects"] = ids.duplicate()
 
 	#在任何结算效果执行前固定参战区域与数值起点，之后移动不改变战报归属。
@@ -137,16 +145,16 @@ func exec_result(active_player_ids:Array = [], area_battle_score:BaseNumber = Ba
 	if not _battle_is_current(result):
 		return [ResultState.COMMITTED_STOP, result]
 	#等待中的预览沿用已完成实得；主体失效时不通过 getter 建库更新预览。
-	if _has_registered_result_subjects(result):
-		_update_score_gained(result)
-	return [finalize_result_state(result, ResultState.PENDING_POST_BATTLE), result]
+	if _has_registered_result_subjects(result, _context):
+		_update_score_gained(result, _context)
+	return [finalize_result_state(result, ResultState.PENDING_POST_BATTLE, _context), result]
 
 #规则奖励复用正式描述符/执行帧；只创建本次函数的运行期载体，不入池、不激活、不补 current。
 #router 第三参只认证派发，不能给 EditScore 凭空创建执行帧，所以旧无帧直调改走此既有入口。
 func _award_score(amount:int, player_id:int, result:Dictionary) -> bool:
 	if not _battle_is_current(result):
 		return false
-	var context:SessionContext = result["_battle_context"]
+	var context:SessionContext = _context
 	var carriers:Array = LoadHelper.load_effects([{
 		"effect_name":"battle_score", "time_points":[], "priority":0,
 		"is_pure_passive":true, "is_residue":false, "effect_numbers":[], "funcs":[]
@@ -180,26 +188,27 @@ static func finalize_result(result:Dictionary) -> Dictionary:
 
 
 #必须携同一次 exec_result 的先前状态；拒绝/中断不因无 _score_before 变成成功。
-static func finalize_result_state(result:Dictionary, prior_state:int) -> int:
+#战报不再自带凭据：来源由调用方以本进程的本局 context 显式传入，缺省即当过期（失败关闭）。
+static func finalize_result_state(result:Dictionary, prior_state:int, source_context:Variant = null) -> int:
 	if prior_state != ResultState.PENDING_POST_BATTLE:
 		return prior_state
-	if not _result_source_valid(result):
+	if not _result_source_valid(source_context):
 		return ResultState.COMMITTED_STOP
 	#只有已接受的本次结果，才复用“封存删除临时起点”的既有可观察合同。
 	if !result.has("_score_before"):
 		return ResultState.SEALED
-	if not _battle_is_current(result) or not _has_registered_result_subjects(result):
+	if not _is_current(result, source_context) or not _has_registered_result_subjects(result, source_context):
 		return ResultState.COMMITTED_STOP
 	if EffectManager.is_running or EffectManager.is_waiting_for_choice():
 		return ResultState.PENDING_POST_BATTLE
-	if not _update_score_gained(result):
+	if not _update_score_gained(result, source_context):
 		return ResultState.COMMITTED_STOP
 	result.erase("_score_before")
 	return ResultState.SEALED
 
 
-static func _has_registered_result_subjects(result:Dictionary) -> bool:
-	if not _result_source_valid(result):
+static func _has_registered_result_subjects(result:Dictionary, source_context:Variant) -> bool:
+	if not _result_source_valid(source_context):
 		return false
 	for detail:Dictionary in result["details_by_area"].values():
 		if !_has_registered_subjects(detail["players"]):
@@ -207,16 +216,16 @@ static func _has_registered_result_subjects(result:Dictionary) -> bool:
 	return true
 
 
-static func _update_score_gained(result:Dictionary) -> bool:
-	if not _battle_is_current(result):
+static func _update_score_gained(result:Dictionary, source_context:Variant) -> bool:
+	if not _is_current(result, source_context):
 		return false
 	var before:Dictionary = result.get("_score_before", {})
 	for detail:Dictionary in result["details_by_area"].values():
-		if not _battle_is_current(result):
+		if not _is_current(result, source_context):
 			return false
 		var gained:Dictionary = {}
 		for id in detail["players"]:
-			if not _battle_is_current(result):
+			if not _is_current(result, source_context):
 				return false
 			var score:BaseNumber = GameDataManager.get_player_data(id)["score"]
 			gained[id] = score.number - before[id]
@@ -259,166 +268,7 @@ func _register_event_effects(ids:Array, result:Dictionary) -> bool:
 #处理需要战斗胜利才能拿战果的战场
 
 func _resolve_battle_area(area:BaseMapArea, player_ids:Array, result:Dictionary) -> bool:
-	if not _battle_is_current(result):
-		return false
-	var effective_ids:Array = []
-	var excluded_ids:Array = []
-	var buffs_checker = PlayerBuffsHaveEffect.new()
-	for id in player_ids:
-		if not _battle_is_current(result):
-			return false
-		#带有"排除出胜负判定"效果(如【败北】)的玩家被忽略，
-		#既不能获胜也不能阻止他人获胜。按效果名通用查询，不关心具体buff类型
-		var excluded:bool = buffs_checker.exec(ExcludedFromBattleWinEffect.EFFECT_NAME, id)
-		if not _battle_is_current(result):
-			return false
-		if excluded:
-			excluded_ids.append(id)
-			continue
-		effective_ids.append(id)
-	#效果对本战场胜负的改写（set_battle_result）。"只在败北者中计胜者"换一批比威力的人；
-	#"指定胜者/追加胜者"在比完威力之后处理。改写只作用于本战场本回合，结算时清空
-	var override:Dictionary = area._battle_override
-	var override_winners:Array = []
-	for id in override.get("winners", []):
-		if not _battle_is_current(result):
-			return false
-		if player_ids.has(id):
-			override_winners.append(id)
-	if str(override.get("mode", "")) == "losers_only":
-		effective_ids = excluded_ids
-
-	if effective_ids.is_empty() and override_winners.is_empty():
-		result["draw_areas"].append(area._area_name)
-		#全员被排除也要留一条事实，否则这场战斗在日志里完全不存在
-		if not _record_battle(area, player_ids, [], result):
-			return false
-		var event_score:int = 0
-		for event:BaseEvent in area._events:
-			if not _battle_is_current(result):
-				return false
-			event_score += (event._score as BaseNumber).number
-		var competition_score:int = (area._score as BaseNumber).number if player_ids.size() >= 2 else 0
-		result["details_by_area"][area._area_name] = {
-			"players": player_ids.duplicate(), "effective_players": [],
-			"powers": {}, "winners": [], "is_draw": true, "highest_power": 0,
-			"event_score": event_score, "competition_score": competition_score,
-			"total_score": event_score + competition_score, "score_gained": {}
-		}
-		return true
-
-	var highest_power = null
-	var winners:Array = []
-	#每个人用于比较胜负的威力构成都记下来：事后核对"为什么是他赢"时不用再猜
-	#（power=出牌威力、bonus=合计威力加成、location_benefit=地利，total 才是比较用的值）
-	var powers:Dictionary = {}
-	for id in effective_ids:
-		if not _battle_is_current(result):
-			return false
-		#威力构成统一走 GetPlayerTotalPower：结算与界面共用同一份公式，
-		#避免两边各算一套导致"界面显示 12、结算按 10 判"（本项目已出过这类误报）。
-		#合计威力加成(言峰执行者、佐佐木燕返等)只在比较胜负时叠加、不写回 power 本身，
-		#这条口径也在那个查询里
-		var pw:Dictionary = GetPlayerTotalPower.breakdown(id)
-		if not _battle_is_current(result):
-			return false
-		var power:int = int(pw["total"])
-		powers[id] = pw
-		if highest_power == null or power > highest_power:
-			highest_power = power
-			winners = [id]
-		elif power == highest_power:
-			winners.append(id)
-	match str(override.get("mode", "")):
-		"replace":
-			winners = override_winners.duplicate()
-		"add":
-			for id in override_winners:
-				if not _battle_is_current(result):
-					return false
-				if !winners.has(id):
-					winners.append(id)
-	if winners.is_empty():
-		result["draw_areas"].append(area._area_name)
-
-	#先记这场战斗的结果，再发战果、再派生败时点：
-	#胜败时点里的效果要能查到本场战斗，不能等一切都派发完才补记
-	if not _record_battle(area, player_ids, winners, result, powers):
-		return false
-
-	#总战果 = 事件牌战果 + 竞争战果（有至少一名对手时）
-	var total_score:int = 0
-	for event:BaseEvent in area._events:
-		if not _battle_is_current(result):
-			return false
-		total_score += (event._score as BaseNumber).number
-	var has_opponent:bool = player_ids.size() >= 2
-	if has_opponent:
-		total_score += (area._score as BaseNumber).number
-
-	#这里只发基础奖池；全部效果完成后的实得由结算起止快照统一生成。
-	#战果与胜时点落到"代表者"：分身棋子赢了算它的控制者赢（represented_id），独立玩家与 NPC 就是自己。
-	#平分按参战条目数算（两个条目并列就是两份），与原规则一致
-	if winners.size() == 1:
-		var winner_id:int = winners[0]
-		var rep_id:int = GameDataManager.represented_id(winner_id)
-		if not _award_score(total_score, rep_id, result):
-			return false
-		TimePointChecker.dynamic_time_point([TimePoints.BATTLE_WIN], rep_id, null, _context)
-		if not _battle_is_current(result):
-			return false
-		result["winners_by_area"][area._area_name] = [winner_id]
-	elif winners.size() > 1:
-		#平局：战果平分并向上取整
-		var split_score:int = ceili(float(total_score) / winners.size())
-		for winner_id in winners:
-			if not _battle_is_current(result):
-				return false
-			var rep_id:int = GameDataManager.represented_id(winner_id)
-			if not _award_score(split_score, rep_id, result):
-				return false
-			TimePointChecker.dynamic_time_point([TimePoints.BATTLE_WIN], rep_id, null, _context)
-			if not _battle_is_current(result):
-				return false
-		result["winners_by_area"][area._area_name] = winners
-	#本场战斗的完整结算过程：参战者、每人威力构成、总战果来源、各人实得战果。
-	#界面战报按这份数据逐条展示"每个战场每人多少威力、怎么结算的"，
-	#并列时也能列出到底是谁和谁平局——这些都不该由界面重新推算
-	result["details_by_area"][area._area_name] = {
-		"players": player_ids.duplicate(),
-		"effective_players": effective_ids.duplicate(),
-		"powers": powers.duplicate(),
-		"winners": winners.duplicate(),
-		"is_draw": winners.size() > 1,
-		"highest_power": highest_power if highest_power != null else 0,
-		"event_score": total_score - ((area._score as BaseNumber).number if has_opponent else 0),
-		"competition_score": (area._score as BaseNumber).number if has_opponent else 0,
-		"total_score": total_score,
-		"score_gained": {}
-	}
-
-	#非胜者标记为战斗失败，并派发 BATTLE_LOSE 时点。
-	#被排除出胜负判定的玩家(如已被效果赋予【败北】)在获得该状态时已经派发过 BATTLE_LOSE，
-	#这里不再重复派发，避免同一状态触发两次
-	for id in player_ids:
-		if not _battle_is_current(result):
-			return false
-		if winners.has(id):
-			continue
-		var player_data = GameDataManager.get_player_data(id) as Dictionary
-		var already_excluded:bool = buffs_checker.exec(ExcludedFromBattleWinEffect.EFFECT_NAME, id)
-		if not _battle_is_current(result):
-			return false
-		if !already_excluded:
-			TimePointChecker.dynamic_time_point([TimePoints.BATTLE_LOSE], GameDataManager.represented_id(id), null, _context)
-			if not _battle_is_current(result):
-				return false
-	
-	# 派发战斗结束时点由 exec 在"全部战区结算完之后"统一做一次（见 exec 里的
-	# TimePoints.BATTLE_END 派发）：那里才能保证每个战场的战斗日志都已写好，
-	# get_area_round_winners/get_area_round_participants 查得到本场结果。
-	# 不要在这里按战区再派一次——同一回合多个战场会重复触发同一个战场效果
-	return true
+	return ResolverOps.resolve_battle_area(self, area, player_ids, result)
 
 #把一场战斗的结果写进日志：参与者、胜者，以及开打时就已经出局的玩家（has_out 直接可筛）。
 #按参与者逐个记一条，效果用 actor 查就自动只拿到自己参与过的战斗

@@ -226,14 +226,14 @@ func unpin(key: String, pinned_path: String = "") -> void:
 	var path := _identity(key) if pinned_path.is_empty() else pinned_path
 	# 显式 token 只可解除本实例、该 key 原来持有的路径。
 	if path.get_file() == key and _pins.has(path):
-		_release_pin_locked(path, 1)
+		_release_pin_locked(_pins, path, 1)
 	_lifecycle_lock.unlock()
 
-func _release_pin_locked(path: String, count: int) -> void:
-	_pins[path] -= count
+static func _release_pin_locked(pins: Dictionary, path: String, count: int) -> void:
+	pins[path] -= count
 	_shared_pins[path] -= count
-	if _pins[path] <= 0:
-		_pins.erase(path)
+	if pins[path] <= 0:
+		pins.erase(path)
 	if _shared_pins[path] <= 0:
 		_shared_pins.erase(path)
 
@@ -241,7 +241,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		_lifecycle_lock.lock()
 		for path in _pins.keys():
-			_release_pin_locked(path, int(_pins[path]))
+			_release_pin_locked(_pins, path, int(_pins[path]))
 		_lifecycle_lock.unlock()
 
 func clear_unused() -> int:

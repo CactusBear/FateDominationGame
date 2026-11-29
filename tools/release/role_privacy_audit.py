@@ -74,7 +74,8 @@ project_checks = {}
 for target in targets:
     role = target['role']
     names = freeze.inventory(SOURCE, target['runtime_files'], role, cold=True)
-    forbidden = [name for name in names if set(p.lower() for p in Path(name).parts) & freeze.EXCLUDED]
+    declared = {item['source'] for item in target['runtime_files']}  # 契约显式声明的运行文件（如 server.cfg）才豁免排除名
+    forbidden = [name for name in names if name not in declared and set(p.lower() for p in Path(name).parts) & freeze.EXCLUDED]
     assert not forbidden, forbidden
     assert not [name for name in names if name.lower().endswith(('.pem', '.key', '.log', '.dmp'))]
     transformed = freeze.transform(SOURCE, target['preset'], names, role)

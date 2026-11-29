@@ -106,21 +106,21 @@
     "scope": "sections 1-5; not content scanning or final manifest validation"
   },
   "files_sha256": {
-    "release_contract.json": "b40fae17bd66444e0e82bc548f49c6680dd4eea4261c6bd35a3aeb035c1daadf",
-    "tools/release/release_privacy_policy.json": "fe017969a0ddd20fe4cb04d7d9c53afd160ef3a0799ea11700d1a65fcbe98fa9",
-    "tools/release/freeze_prepare.py": "51f9810536d2a26f35e93d791bf71123ade02dc052052542623f573892ccc6c1"
+    "release_contract.json": "149f912c44731fb24c926b35924f22d39d74a7af64f9a794eb8700735f677932",
+    "tools/release/release_privacy_policy.json": "78608102e73d2f5ce38507279167cdfc127545bf76ac6356750771a269b4caaf",
+    "tools/release/freeze_prepare.py": "4859976cd980302d4ab2d2c06f72ff490dad050f1e8f18507186e1bfcd0c4642"
   },
   "tool_sha256": {
     "tools/release/release_contract.py": "3d04b330face411f34b9d9ab08b6d5ed044082c9378373725882fc33d2774e80",
     "tools/release/package_audit.py": "1e6211246c3000c4b355db9f70353163110329862f98f37d0a6435505ac7e463",
     "tools/copy_data_after_export.py": "3210a8de8d6afb24a9d7cf6c49b8c9df21f65b5ad5154227c83c0d4fb6a6ebd0",
-    "project.godot": "986a066adc6f0d1346d19612538780abaf2ce4d3cdfef4342db653a0b53d8c8a"
+    "project.godot": "b0e4fa593912ebbe418daa38f0b3176d5419067a45c031ae3f4b52c9572071f5"
   },
   "commands": [
     {
       "label": "select-client",
       "argv": [
-        "C:\\Users\\Administrator\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "D:\\miniconda3\\python.exe",
         "-B",
         "-c",
         "import json,sys; from pathlib import Path; sys.path.insert(0,\"tools/release\"); from release_contract import select;\ntry: print(json.dumps(select(Path.cwd(),sys.argv[1],\"windows\",sys.argv[2]),ensure_ascii=False))\nexcept (OSError,ValueError) as e: print(\"BLOCK:\",e); sys.exit(2)",
@@ -128,14 +128,14 @@
         "client"
       ],
       "exit_code": 0,
-      "stdout": "{\"preset\": \"FateDomination_demo_v1\", \"platform\": \"windows\", \"role\": \"client\", \"executable\": \"FateDomination.exe\", \"runtime_files\": [{\"source\": \"addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll\", \"target\": \"libfate_server_signals.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/webrtc_native/lib/libwebrtc_native.windows.template_release.x86_64.dll\", \"target\": \"libwebrtc_native.windows.template_release.x86_64.dll\"}, {\"source\": \"release/human-test/START-CLIENT.cmd\", \"target\": \"START-CLIENT.cmd\"}, {\"source\": \"release/human-test/Launch-HumanTest.ps1\", \"target\": \"Launch-HumanTest.ps1\"}]}\n",
+      "stdout": "{\"preset\": \"FateDomination_demo_v1\", \"platform\": \"windows\", \"role\": \"client\", \"executable\": \"FateDomination.exe\", \"runtime_files\": [{\"source\": \"addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll\", \"target\": \"libfate_server_signals.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/webrtc_native/lib/libwebrtc_native.windows.template_release.x86_64.dll\", \"target\": \"libwebrtc_native.windows.template_release.x86_64.dll\"}, {\"source\": \"release/human-test/test-users/README.txt\", \"target\": \"test-users/README.txt\"}, {\"source\": \"addons/fate_archive_read/bin/libfate_archive_read.windows.template_release.x86_64.dll\", \"target\": \"libfate_archive_read.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/fate_archive_read/LICENSE.md\", \"target\": \"FateArchiveRead-LICENSE.md\"}]}\n",
       "stderr": "",
       "expected_exit": 0
     },
     {
       "label": "dry-run-client",
       "argv": [
-        "C:\\Users\\Administrator\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "D:\\miniconda3\\python.exe",
         "-B",
         "E:\\Projects\\Godot\\FateDominationGame-master\\tools\\release\\freeze_prepare.py",
         "--source",
@@ -151,19 +151,19 @@
         "--executable",
         "FateDomination.exe",
         "--runtime-files",
-        "[{\"source\": \"addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll\", \"target\": \"libfate_server_signals.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/webrtc_native/lib/libwebrtc_native.windows.template_release.x86_64.dll\", \"target\": \"libwebrtc_native.windows.template_release.x86_64.dll\"}, {\"source\": \"release/human-test/START-CLIENT.cmd\", \"target\": \"START-CLIENT.cmd\"}, {\"source\": \"release/human-test/Launch-HumanTest.ps1\", \"target\": \"Launch-HumanTest.ps1\"}]",
+        "[{\"source\": \"addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll\", \"target\": \"libfate_server_signals.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/webrtc_native/lib/libwebrtc_native.windows.template_release.x86_64.dll\", \"target\": \"libwebrtc_native.windows.template_release.x86_64.dll\"}, {\"source\": \"release/human-test/test-users/README.txt\", \"target\": \"test-users/README.txt\"}, {\"source\": \"addons/fate_archive_read/bin/libfate_archive_read.windows.template_release.x86_64.dll\", \"target\": \"libfate_archive_read.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/fate_archive_read/LICENSE.md\", \"target\": \"FateArchiveRead-LICENSE.md\"}]",
         "--allowed-root",
         "E:\\Projects\\Godot\\FateDominationGame-master-role-privacy-dry-run-only"
       ],
       "exit_code": 0,
-      "stdout": "{\"mode\": \"DRY_RUN_NO_COPY\", \"files\": 1910, \"target\": \"E:\\\\Projects\\\\Godot\\\\FateDominationGame-master-role-privacy-dry-run-only\\\\freeze-client\", \"godot_invoked\": false}\n",
+      "stdout": "{\"mode\": \"DRY_RUN_NO_COPY\", \"files\": 2250, \"target\": \"E:\\\\Projects\\\\Godot\\\\FateDominationGame-master-role-privacy-dry-run-only\\\\freeze-client\", \"godot_invoked\": false}\n",
       "stderr": "",
       "expected_exit": 0
     },
     {
       "label": "select-server",
       "argv": [
-        "C:\\Users\\Administrator\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "D:\\miniconda3\\python.exe",
         "-B",
         "-c",
         "import json,sys; from pathlib import Path; sys.path.insert(0,\"tools/release\"); from release_contract import select;\ntry: print(json.dumps(select(Path.cwd(),sys.argv[1],\"windows\",sys.argv[2]),ensure_ascii=False))\nexcept (OSError,ValueError) as e: print(\"BLOCK:\",e); sys.exit(2)",
@@ -171,14 +171,14 @@
         "server"
       ],
       "exit_code": 0,
-      "stdout": "{\"preset\": \"FateServer Windows\", \"platform\": \"windows\", \"role\": \"server\", \"executable\": \"FateServer.exe\", \"runtime_files\": [{\"source\": \"addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll\", \"target\": \"libfate_server_signals.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/webrtc_native/lib/libwebrtc_native.windows.template_release.x86_64.dll\", \"target\": \"libwebrtc_native.windows.template_release.x86_64.dll\"}, {\"source\": \"release/human-test/START-SERVER.cmd\", \"target\": \"START-SERVER.cmd\"}, {\"source\": \"release/human-test/Launch-HumanTest.ps1\", \"target\": \"Launch-HumanTest.ps1\"}, {\"source\": \"assets/config/server.cfg\", \"target\": \"server.cfg\"}]}\n",
+      "stdout": "{\"preset\": \"FateServer Windows\", \"platform\": \"windows\", \"role\": \"server\", \"executable\": \"FateServer.exe\", \"runtime_files\": [{\"source\": \"addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll\", \"target\": \"libfate_server_signals.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/webrtc_native/lib/libwebrtc_native.windows.template_release.x86_64.dll\", \"target\": \"libwebrtc_native.windows.template_release.x86_64.dll\"}, {\"source\": \"assets/config/server.cfg\", \"target\": \"server.cfg\"}, {\"source\": \"addons/fate_archive_read/bin/libfate_archive_read.windows.template_release.x86_64.dll\", \"target\": \"libfate_archive_read.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/fate_archive_read/LICENSE.md\", \"target\": \"FateArchiveRead-LICENSE.md\"}]}\n",
       "stderr": "",
       "expected_exit": 0
     },
     {
       "label": "dry-run-server",
       "argv": [
-        "C:\\Users\\Administrator\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "D:\\miniconda3\\python.exe",
         "-B",
         "E:\\Projects\\Godot\\FateDominationGame-master\\tools\\release\\freeze_prepare.py",
         "--source",
@@ -194,19 +194,19 @@
         "--executable",
         "FateServer.exe",
         "--runtime-files",
-        "[{\"source\": \"addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll\", \"target\": \"libfate_server_signals.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/webrtc_native/lib/libwebrtc_native.windows.template_release.x86_64.dll\", \"target\": \"libwebrtc_native.windows.template_release.x86_64.dll\"}, {\"source\": \"release/human-test/START-SERVER.cmd\", \"target\": \"START-SERVER.cmd\"}, {\"source\": \"release/human-test/Launch-HumanTest.ps1\", \"target\": \"Launch-HumanTest.ps1\"}, {\"source\": \"assets/config/server.cfg\", \"target\": \"server.cfg\"}]",
+        "[{\"source\": \"addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll\", \"target\": \"libfate_server_signals.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/webrtc_native/lib/libwebrtc_native.windows.template_release.x86_64.dll\", \"target\": \"libwebrtc_native.windows.template_release.x86_64.dll\"}, {\"source\": \"assets/config/server.cfg\", \"target\": \"server.cfg\"}, {\"source\": \"addons/fate_archive_read/bin/libfate_archive_read.windows.template_release.x86_64.dll\", \"target\": \"libfate_archive_read.windows.template_release.x86_64.dll\"}, {\"source\": \"addons/fate_archive_read/LICENSE.md\", \"target\": \"FateArchiveRead-LICENSE.md\"}]",
         "--allowed-root",
         "E:\\Projects\\Godot\\FateDominationGame-master-role-privacy-dry-run-only"
       ],
       "exit_code": 0,
-      "stdout": "{\"mode\": \"DRY_RUN_NO_COPY\", \"files\": 1910, \"target\": \"E:\\\\Projects\\\\Godot\\\\FateDominationGame-master-role-privacy-dry-run-only\\\\freeze-server\", \"godot_invoked\": false}\n",
+      "stdout": "{\"mode\": \"DRY_RUN_NO_COPY\", \"files\": 2250, \"target\": \"E:\\\\Projects\\\\Godot\\\\FateDominationGame-master-role-privacy-dry-run-only\\\\freeze-server\", \"godot_invoked\": false}\n",
       "stderr": "",
       "expected_exit": 0
     },
     {
       "label": "select-signaling",
       "argv": [
-        "C:\\Users\\Administrator\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "D:\\miniconda3\\python.exe",
         "-B",
         "-c",
         "import json,sys; from pathlib import Path; sys.path.insert(0,\"tools/release\"); from release_contract import select;\ntry: print(json.dumps(select(Path.cwd(),sys.argv[1],\"windows\",sys.argv[2]),ensure_ascii=False))\nexcept (OSError,ValueError) as e: print(\"BLOCK:\",e); sys.exit(2)",
@@ -221,7 +221,7 @@
     {
       "label": "dry-run-signaling",
       "argv": [
-        "C:\\Users\\Administrator\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "D:\\miniconda3\\python.exe",
         "-B",
         "E:\\Projects\\Godot\\FateDominationGame-master\\tools\\release\\freeze_prepare.py",
         "--source",
@@ -237,31 +237,31 @@
         "--executable",
         "FateSignaling.exe",
         "--runtime-files",
-        "[{\"source\": \"addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll\", \"target\": \"libfate_server_signals.windows.template_release.x86_64.dll\"}, {\"source\": \"release/human-test/START-SIGNALING.cmd\", \"target\": \"START-SIGNALING.cmd\"}, {\"source\": \"release/human-test/Launch-HumanTest.ps1\", \"target\": \"Launch-HumanTest.ps1\"}, {\"source\": \"assets/config/signaling.json\", \"target\": \"signaling.json\"}]",
+        "[{\"source\": \"addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll\", \"target\": \"libfate_server_signals.windows.template_release.x86_64.dll\"}, {\"source\": \"assets/config/signaling.json\", \"target\": \"signaling.json\"}]",
         "--allowed-root",
         "E:\\Projects\\Godot\\FateDominationGame-master-role-privacy-dry-run-only"
       ],
       "exit_code": 0,
-      "stdout": "{\"mode\": \"DRY_RUN_NO_COPY\", \"files\": 18, \"target\": \"E:\\\\Projects\\\\Godot\\\\FateDominationGame-master-role-privacy-dry-run-only\\\\freeze-signaling\", \"godot_invoked\": false}\n",
+      "stdout": "{\"mode\": \"DRY_RUN_NO_COPY\", \"files\": 17, \"target\": \"E:\\\\Projects\\\\Godot\\\\FateDominationGame-master-role-privacy-dry-run-only\\\\freeze-signaling\", \"godot_invoked\": false}\n",
       "stderr": "",
       "expected_exit": 0
     }
   ],
   "inventories": {
     "client": {
-      "cold_files": 1450,
+      "cold_files": 1790,
       "denied_components_in_selected_inventory": [],
-      "names_sha256": "3301d1c899a52dfc774490f0c42159d2ff7e9a95dc0b42a757c13fd311d10697"
+      "names_sha256": "ad2f73d2affa0a06127885dc8fe674edd859121e08401d2f586105449b951c1e"
     },
     "server": {
-      "cold_files": 1450,
+      "cold_files": 1790,
       "denied_components_in_selected_inventory": [],
-      "names_sha256": "d25e8d6b6f5ab15c8ecb3c476610b12b7e819662bb0704e541871b1fdaf7d356"
+      "names_sha256": "e714375b6bc44116d70411e9339bd74031e4bd9387811a8c205805c58426f819"
     },
     "signaling": {
-      "cold_files": 16,
+      "cold_files": 15,
       "denied_components_in_selected_inventory": [],
-      "names_sha256": "bd4bbb64395ed93203509d14d278613591ef22774f75bcfb8da3d299f527e5f4"
+      "names_sha256": "f50c9bbaefe6bc6ea8218dbc9ec3a2db936870a58e17f8f7d758b7a7308c61a9"
     }
   },
   "project_checks": {
@@ -449,6 +449,6 @@
       "three role cold inventory and in-memory project transform"
     ]
   },
-  "audit_script_sha256": "88beea903dc974ce63e56ee196581ce738ca1d20515502c7b2ed10132ce3bc0e",
+  "audit_script_sha256": "24aa8ec63660061feb55d3ebffd5cd115fa791f1f35cc68ab4064f526556470e",
   "fixture_declaration_sha256": "803d0a7ec93e11cdf4b44ff9ebedd0e1f5a150b98677a2074355d37a494f283e"
 }

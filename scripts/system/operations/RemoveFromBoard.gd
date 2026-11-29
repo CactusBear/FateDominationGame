@@ -21,9 +21,12 @@ func exec(player_id:int = -1, context:Variant = null) -> bool:
 	var loc = player_data.get("location")
 	if loc == null:
 		return false
+	var seats_before:Array = SetLocation.track_seats_before(loc, null)
 	(loc._players as Array).erase(player_id)
 	var area := loc.get_from() as BaseMapArea
 	player_data["location"] = null
+	SetLocation.ReplayChanges.track_container(player_data)
+	SetLocation.track_seats_after(seats_before)
 	#日志：谁离开了哪个战区。供"上回合在哪""本回合是否上过版图"这类历史查询
 	GameLog.record("leave_board", player_id, -1,
 		str(area._area_name) if area != null else "", loc, ["leave_board"], {})

@@ -30,6 +30,8 @@ func exec(player_id:int = -1, context:SessionContext = null):
 	# 成功后才发布到原容器；拒绝不搬牌、不清弃牌、不派事实或时点。
 	deck.append_array(shuffled)
 	discard.clear()
+	SetLocation.ReplayChanges.track_container(deck)
+	SetLocation.ReplayChanges.track_container(discard)
 	#日志：牌堆抽空后把弃牌堆洗回（供"这局洗过几次"这类历史查询）
 	GameLog.record("reshuffle_discard", player_id, -1, "", null, ["reshuffle_discard"],
 		{"count": count})

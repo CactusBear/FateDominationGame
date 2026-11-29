@@ -38,31 +38,41 @@ var _model = SessionGeneration.ModelBacking.new({
 })
 
 
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+
+## 对局数据字段的统一写入口：写入后立即上报（与 GameProgress._write_progress 同一做法），字段全名为 MapData.<键>。
+## 记录器拒绝写入时走「未记录报错」，带字段名与宿主上下文，不在这里悄悄丢掉。
+func _write_deck(key:StringName, value) -> void:
+	var before = _model.read(key, null)
+	_model.write(key, value)
+	if not ReplayChanges.track(self, "MapData." + str(key), before, value, "variant"):
+		ReplayChanges.report_unrecorded(self, "MapData." + str(key))
+
 var situations:Array:
 	get: return _model.read(&"situations", [])
-	set(value): _model.write(&"situations", value)
+	set(value): _write_deck(&"situations", value)
 
 #局势牌激活区(A2)：当前展示的局势牌，每回合一张
 var active_situation:BaseSituation:
 	get: return _model.read(&"active_situation", null)
-	set(value): _model.write(&"active_situation", value)
+	set(value): _write_deck(&"active_situation", value)
 
 #事件牌库区(B1)。事件牌是全局共用的一副牌，不属于任何玩家。
 #里面的牌是LoadEvent.events模板的克隆，模板本身不进场
 var event_deck:Array:
 	get: return _model.read(&"event_deck", [])
-	set(value): _model.write(&"event_deck", value)
+	set(value): _write_deck(&"event_deck", value)
 
 #事件牌弃牌区：回合结束被弃置的事件牌进这里，供玩家回看本局出过哪些事件牌。
 #不再直接 del()——销毁后历史就查不到了。里面的牌已离场、不参与任何规则判定
 var event_discard:Array:
 	get: return _model.read(&"event_discard", [])
-	set(value): _model.write(&"event_discard", value)
+	set(value): _write_deck(&"event_discard", value)
 
 #局势牌弃牌区：同上，回合结束弃置的局势牌进这里
 var situation_discard:Array:
 	get: return _model.read(&"situation_discard", [])
-	set(value): _model.write(&"situation_discard", value)
+	set(value): _write_deck(&"situation_discard", value)
 
 var magic_workshop0:
 	get: return _model.read(&"magic_workshop0", null)
@@ -237,11 +247,14 @@ func reset_event_deck(context:SessionContext = null) -> Dictionary:
 	var source:Dictionary = SessionGeneration.validate_context(context)
 	if not source.ok: return {"ok":false, "context":context, "reason":source.reason}
 	event_deck = deck
-	#新的一局：上一局的弃牌区对象要先销毁再清空，只清数组会让它们永久残留在对象表里
-	for event in event_discard:
+	#新的一局：上一局的弃牌区对象要销毁，只清数组会让它们永久残留在对象表里。
+	#先清空并上报、再逐个销毁（先摘后删）：删除条目写出后弃牌区不能再引用它们
+	var discarded_events:Array = event_discard.duplicate()
+	event_discard.clear()
+	ReplayChanges.track_container(event_discard)
+	for event in discarded_events:
 		if event is BaseObject:
 			event.del()
-	event_discard.clear()
 	return {"ok":true, "context":context, "reason":&"current"}
 
 #重建局势牌库：10张非高潮洗混，烧前2张，剩8张进A1。每局开始时调用。
@@ -262,11 +275,13 @@ func reset_situation_deck(context:SessionContext = null) -> Dictionary:
 	else:
 		situations = non_climax
 	active_situation = null
-	#与事件牌弃牌区同一套：先销毁上一局的弃牌，再清空
-	for situation in situation_discard:
+	#与事件牌弃牌区同一套：先清空并上报，再销毁上一局的弃牌
+	var discarded_situations:Array = situation_discard.duplicate()
+	situation_discard.clear()
+	ReplayChanges.track_container(situation_discard)
+	for situation in discarded_situations:
 		if situation is BaseObject:
 			situation.del()
-	situation_discard.clear()
 	return {"ok":true, "context":context, "reason":&"current"}
 
 # 只由此工厂从明确装载池生产；runtime 输入 C0 仍只继承/拒绝。

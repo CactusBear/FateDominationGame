@@ -1,10 +1,13 @@
 extends Node
 
 var _system_signals
+## 存档文件扩展名（D90.19-35）。
+const ARCHIVE_EXTENSION := "fatesave"
 
 var session = preload("res://scripts/net/session/lobby_session.gd").new()
 var _data_approval = preload("res://scripts/net/server/server_data_approval.gd").new()
 var _control = preload("res://scripts/net/server/server_room_control.gd").new()
+var _archives = preload("res://scripts/net/server/server_archive_service.gd").new()
 var _directory: String = ""
 var _room_id: String = ""
 var _authority_host_mode:String = ""
@@ -15,11 +18,12 @@ var _supervisor_close_attempted:bool = false
 var _supervisor_loss_result:Dictionary = {}
 var _supervisor_loss_published:bool = false
 var _recovery_attempted: bool = false
-var _audit_journal
 var _lan_identity_bridge
 const RecoveryPaths = preload("res://scripts/net/server/recovery_path_safety.gd")
 var _startup_pins:Array = []
 var _copy_source_root:String = ""
+var _copied_origin:Dictionary = {}
+var _origin_snapshot:String = ""
 var _idle_publish_msec:int = -1000
 var recovery_copy_max_bytes:int = 2 * 1024 * 1024 * 1024
 var recovery_copy_max_file_bytes:int = 64 * 1024 * 1024
@@ -77,14 +81,14 @@ func _ready() -> void:
 	if not configure_deployment_broadcast_confirmation(config.get("broadcast_confirmation_capable", false)):
 		_fail("本机播报确认消费能力声明无效", stage)
 		return
-	if not config.get("transaction_log", true) is bool or config.get("recovery_key_mismatch", "reject") != "reject" or config.get("recovery_inheritance", "host_select") != "host_select":
-		_fail("房间恢复或事务审计策略无效", stage)
+	if config.get("recovery_key_mismatch", "reject") != "reject" or config.get("recovery_inheritance", "host_select") != "host_select":
+		_fail("房间恢复策略无效", stage)
 		return
-	var transaction_log_enabled:bool = config.get("transaction_log", true)
 	# 复用管理通道的随机实例，不另建一套管理凭据。
 	_control.instance_id = config.instance_id
 	_control.room_id = config.id
 	_control.authority_host_mode = config.authority_host_mode
+	if _authority_host_mode == "lan": session.restore_failed_closed.connect(_publish_lan_restore_refusal)
 	session.authority_host_mode = config.authority_host_mode
 	stage = _startup_next(stage, "settings")
 	# 本机配置中的专用策略由网关覆盖写入，不进入公开房间设置。
@@ -109,12 +113,12 @@ func _ready() -> void:
 	_control.session = session
 	_control.restore_snapshot = _prepare_manual_restore_snapshot
 	_control.restore_transaction = _restore_manual_match
+	_archives.configure(session,_control,arguments[2])
+	session.archive_requested.connect(_archives.receive)
 	_control.shutdown_ready.connect(_shutdown_after_control)
-	if not config.get("record_matches", false) is bool:
-		_fail("存档开关必须显式声明为布尔值", stage)
-		return
-	session.record_matches = config.get("record_matches", false)
+	# 四模式强制录制（D90.19-45/50）：不再读录制开关；存档文件名里带房间名（D90.19-52）。
 	session.archive_root = config.directory.path_join("matches")
+	session.archive_label = str(config.get("name", ""))
 	# 先以强制认证策略读取旧档；既有 schema/身份/固定数据检查失败即关闭。
 	# recovery_state_path 在 host() 前清空，禁止空大厅覆盖旧档。
 	var isolated: String = config.directory.path_join("data")
@@ -126,6 +130,10 @@ func _ready() -> void:
 			return
 		root = isolated
 		config.settings = session.room.settings.duplicate(true)
+		var archive_data:String = preload("res://scripts/net/server/archive_restore_content.gd").root_for_files(config.directory,session.room_files)
+		if not archive_data.is_empty() and DirAccess.dir_exists_absolute(archive_data):
+			isolated = archive_data
+			root = isolated
 		# 读取模式或加载规则之前，固定副本必须通过完整树和逐文件校验。
 		if not RecoveryPaths.tree(_directory, isolated, [20000]) or not preload("res://scripts/net/validation/room_data_validator.gd").new().validate(isolated, session.room_files):
 			_fail("恢复固定数据副本缺失或校验失败", stage)
@@ -289,13 +297,7 @@ func _ready() -> void:
 	stage = _startup_next(stage, "data_approval")
 	_data_approval.configure(session, root, entries, base, config.directory.path_join("preflight"))
 	stage = _startup_next(stage, "transaction_audit")
-	# 对局录制和事务审计不是同一个开关。关闭对局录制仍保存完整事务审计。
-	# 开启录制时由 MatchReplay 创建/恢复其 transactions.log，不重复占用全局写入器。
-	if transaction_log_enabled and not session.record_matches and session.room.phase != "restoring":
-		_audit_journal = preload("res://scripts/match/match_journal.gd").begin_audit(_directory.path_join("transactions.%s.log" % _control.instance_id))
-		if _audit_journal == null:
-			_fail("权威事务审计文件建立失败", stage)
-			return
+	# 事务审计只在内存（D90.19-25）：不再写 transactions.<实例>.log；本阶段只保留阶段名供启动观察。
 	stage = _startup_next(stage, "ready_publication")
 	var report := FileAccess.open(config.directory.path_join("ready.json.tmp"), FileAccess.WRITE)
 	if report == null:
@@ -311,6 +313,14 @@ func _ready() -> void:
 	_startup_result(stage, 0)
 	print("SERVER_ROOM_READY ", config.id)
 	_supervisor_seen_msec = Time.get_ticks_msec()
+
+func _publish_lan_restore_refusal() -> void:
+	if _authority_host_mode != "lan" or _directory.is_empty(): return
+	var path:String = _directory.path_join("control").path_join("restore-refused." + _control.instance_id + ".json")
+	if not RecoveryPaths.checked(_directory, path, true) or not RecoveryPaths.checked(_directory, path + ".tmp", true): return
+	var receipt:Dictionary = {"room":_room_id, "pid":OS.get_process_id(), "instance_id":_control.instance_id, "authority_host_mode":"lan", "kind":"lan_restore_refused"}
+	if preload("res://scripts/net/server/server_console_channel.gd").write_json(path, receipt) != OK:
+		push_error("无法发布 LAN 恢复失败回执；结果未知")
 
 func _load_process_content(data_root: String, cache_path: String) -> void:
 	# 固定副本是该房间进程的运行环境；失败关闭或退出也不恢复旧根。
@@ -372,7 +382,7 @@ func _close_after_supervisor_loss() -> void:
 		if session._restore_in_progress or session._begin_in_progress or session.match_authority._archive_pulse_running or session.room.phase == "restoring": return
 		_supervisor_close_attempted = true
 		print("SERVER_ROOM_SUPERVISOR_LOST ", _room_id)
-		_supervisor_loss_result = _control.prepare_close()
+		_supervisor_loss_result = _control.prepare_close(false)
 		_supervisor_loss_result.merge({"room":_room_id,"pid":OS.get_process_id(),"instance":_control.instance_id,"authority_host_mode":_authority_host_mode,"reason":"supervisor_timeout"},true)
 	# 原样发布真实保存结果；该诊断不是任何管理请求的成功回执。
 	if _supervisor_loss_result.is_empty() or _supervisor_loss_published: return
@@ -402,7 +412,9 @@ func _try_restore_match() -> void:
 	session._restore_in_progress = false
 	if snapshot.is_empty(): return
 	if OS.get_environment("FD_RECOVERY_DIAGNOSTICS") == "1": print("RECOVERY_STAGE replay_begin ", Time.get_ticks_msec())
+	var origin := _take_origin(snapshot)
 	var ok:bool = await session.restore_crashed_match(snapshot)
+	if ok: session.match_authority.restored_source_claim = origin
 	if OS.get_environment("FD_RECOVERY_DIAGNOSTICS") == "1": print("RECOVERY_STAGE replay_return ", Time.get_ticks_msec(), " ", ok)
 	if not ok:
 		if session._restore_failed_closed:
@@ -414,61 +426,54 @@ func _authenticated_recovery_ready() -> bool:
 	return _lan_identity_bridge != null and session.authenticated_crash_recovery_ready()
 
 func _prepare_recovery_snapshot() -> String:
-	var folders:Array = []
+	var files:Array = []
 	_maintain_copy_transport()
-	for folder in DirAccess.get_directories_at(session.archive_root):
+	if not RecoveryPaths.tree(_directory, session.archive_root, [20000], 0, _maintain_copy_transport):
+		push_error("恢复存档包含不安全路径；原档保留")
+		return ""
+	for name in DirAccess.get_files_at(session.archive_root):
 		_maintain_copy_transport()
-		var candidate:String = session.archive_root.path_join(folder)
+		if name.get_extension() != ARCHIVE_EXTENSION: continue
+		var candidate:String = session.archive_root.path_join(name)
 		if FileAccess.file_exists(candidate + ".restore-pending") or DirAccess.dir_exists_absolute(candidate + ".restore-pending"):
 			continue
-		if not RecoveryPaths.component(folder) or not RecoveryPaths.tree(_directory, candidate, [20000], 0, _maintain_copy_transport):
-			push_error("恢复存档包含不安全路径；原档保留")
-			return ""
-		if RecoveryPaths.checked(candidate, candidate.path_join("match.log")):
-			folders.append(folder)
-	if folders.is_empty():
-		push_error("存档恢复缺少可读对局日志")
+		if RecoveryPaths.component(name) and RecoveryPaths.checked(session.archive_root, candidate):
+			files.append(name)
+	if files.is_empty():
+		push_error("存档恢复缺少可读存档文件")
 		return ""
-	folders.sort()
-	var source:String = session.archive_root.path_join(folders.back())
+	# 文件名以开局时间开头，排序取最新一份。
+	files.sort()
+	var source:String = session.archive_root.path_join(files.back())
 	# replay 的恢复/续写只接触本实例副本，不得截断或追加原始崩溃档。
-	var snapshot:String = _directory.path_join("restore-" + _control.instance_id)
+	var snapshot:String = _directory.path_join("restore-" + _control.instance_id + "." + ARCHIVE_EXTENSION)
 	if OS.get_environment("FD_RECOVERY_DIAGNOSTICS") == "1": print("RECOVERY_STAGE copy_begin ", Time.get_ticks_msec())
-	if not _copy_recovery_tree(source, snapshot, [0, 0]):
+	if not _copy_recovery_archive(source, snapshot):
 		push_error("恢复副本建立失败；原档保留")
-		return ""
-	if not RecoveryPaths.tree(_directory, snapshot, [20000], 0, _maintain_copy_transport):
-		push_error("恢复副本路径校验失败；原档保留")
 		return ""
 	return snapshot
 
 func _prepare_manual_restore_snapshot(source:String, archive_id:String) -> String:
 	if not session._restore_in_progress or not preload("res://scripts/net/server/server_console_channel.gd").valid_id(archive_id): return ""
-	if not RecoveryPaths.tree(source.get_base_dir(),source,[20000],0,_maintain_copy_transport): return ""
-	_copy_source_root = source
-	var snapshot:String = _directory.path_join("restore-"+_control.instance_id+"-"+archive_id)
-	var ok:bool = _copy_recovery_tree(source,snapshot,[0,0])
+	if source.get_extension() != ARCHIVE_EXTENSION or not RecoveryPaths.checked(source.get_base_dir(),source): return ""
+	_copy_source_root = source.get_base_dir()
+	var snapshot:String = _directory.path_join("restore-"+_control.instance_id+"-"+archive_id+"."+ARCHIVE_EXTENSION)
+	var ok:bool = _copy_recovery_archive(source,snapshot)
 	_copy_source_root = ""
-	if not ok or not RecoveryPaths.tree(_directory,snapshot,[20000],0,_maintain_copy_transport): return ""
-	return snapshot
+	return snapshot if ok else ""
 
 func _restore_manual_match(snapshot:String) -> bool:
-	# 大厅独立审计器必须让出全局 writer；不关闭真人连接、不修改旧审计日志。
-	var detached:bool = _audit_journal != null
-	if detached:
-		if not _audit_journal.flush():
-			session.error = "大厅审计刷新失败，未进入规则恢复；旧档保留"
-			return false
-		preload("res://scripts/match/match_journal.gd").end_audit(_audit_journal)
-		_audit_journal = null
-	var ok:bool = await session.restore_local_match(snapshot)
-	if not ok and not session._restore_failed_closed and detached:
-		var suffix:String = Crypto.new().generate_random_bytes(16).hex_encode()
-		_audit_journal = preload("res://scripts/match/match_journal.gd").begin_audit(_directory.path_join("transactions.restore-rejected."+suffix+".log"))
-		if _audit_journal == null:
-			session._restore_failed_closed = true
-			session.error = "恢复被拒且大厅审计重启失败，必须退出权威；旧档保留"
+	# 不关闭真人连接；事务审计只在内存，没有要让出的写入器（D90.19-25）。
+	var origin := _take_origin(snapshot)
+	var ok:bool = await preload("res://scripts/net/server/archive_restore_content.gd").restore(session,snapshot,_directory)
+	if ok: session.match_authority.restored_source_claim = origin
 	return ok
+
+func _take_origin(snapshot:String) -> Dictionary:
+	var result := _copied_origin if RecoveryPaths.same(snapshot,_origin_snapshot) else {}
+	_origin_snapshot = ""
+	_copied_origin = {}
+	return result
 
 func _copy_source_checked(path:String) -> bool:
 	return RecoveryPaths.checked(_directory,path) if _copy_source_root.is_empty() else RecoveryPaths.checked(_copy_source_root,path)
@@ -478,35 +483,13 @@ func _maintain_copy_transport() -> void:
 	# 仅底层 ENet/传输保活；_send/_receive 的恢复守卫拒绝业务。
 	session.transport.poll()
 
-func _copy_recovery_tree(source:String, destination:String, budget:Array, depth:int = 0) -> bool:
+## 存档是单个文件（D90.19-35）：复制一份到实例目录，复用逐块哈希校验的单文件复制；目标已存在不覆盖。
+func _copy_recovery_archive(source:String, destination:String) -> bool:
+	_copied_origin = {}
+	_origin_snapshot = ""
 	_maintain_copy_transport()
-	if depth > 128 or not _copy_source_checked(source) or not RecoveryPaths.checked(_directory, destination, true) or DirAccess.dir_exists_absolute(destination) or FileAccess.file_exists(destination): return false
-	if DirAccess.make_dir_absolute(destination) != OK: return false
-	var dir := DirAccess.open(source)
-	if dir == null: return false
-	dir.include_hidden = true
-	dir.include_navigational = false
-	if dir.list_dir_begin() != OK: return false
-	var name:String = dir.get_next()
-	while not name.is_empty():
-		_maintain_copy_transport()
-		budget[0] += 1
-		var original:String = source.path_join(name)
-		var target:String = destination.path_join(name)
-		if budget[0] > 20000 or not RecoveryPaths.component(name) or dir.is_link(name) or not _copy_source_checked(original) or not RecoveryPaths.checked(_directory, target, true):
-			dir.list_dir_end()
-			return false
-		if dir.current_is_dir():
-			if not _copy_recovery_tree(original, target, budget, depth + 1):
-				dir.list_dir_end()
-				return false
-		else:
-			if not _copy_recovery_file(original, target, budget):
-				dir.list_dir_end()
-				return false
-		name = dir.get_next()
-	dir.list_dir_end()
-	return _copy_source_checked(source) and RecoveryPaths.checked(_directory, destination)
+	if not _copy_source_checked(source) or not FileAccess.file_exists(source) or not RecoveryPaths.checked(_directory, destination, true) or DirAccess.dir_exists_absolute(destination) or FileAccess.file_exists(destination): return false
+	return _copy_recovery_file(source, destination, [1, 0]) and _copy_source_checked(source) and RecoveryPaths.checked(_directory, destination)
 
 func _copy_recovery_file(original:String, target:String, budget:Array) -> bool:
 	var input := FileAccess.open(original, FileAccess.READ)
@@ -543,6 +526,8 @@ func _copy_recovery_file(original:String, target:String, budget:Array) -> bool:
 	var digest:String = hash.finish().hex_encode()
 	# 独立重读源与目标，保持旧的双向 SHA256 校验；哈希阶段同样分块保活。
 	if _recovery_file_digest(original, length) != digest or _recovery_file_digest(target, length) != digest: return false
+	_copied_origin = preload("res://scripts/match/managed_archive_claim.gd").recognize(original,digest)
+	_origin_snapshot = target
 	budget[1] += length
 	return true
 
@@ -582,8 +567,6 @@ func _capabilities() -> Dictionary:
 		"can_rollback_now":EffectManager.can_rollback_runtime_guard(),
 		"execution_trace":_script_has_method(preload("res://scripts/system/global/game_log.gd"), "all_func_calls"),
 		"root_transaction_audit":_script_has_method(preload("res://scripts/match/match_journal.gd"), "audit_event"),
-		"transaction_audit_persistence_enabled":session.record_matches or _audit_journal != null,
-		"match_recording_enabled":session.record_matches,
 		"process_restart_is_rollback":false}
 
 static func _script_has_method(script:GDScript, method_name:String) -> bool:
@@ -601,8 +584,6 @@ func _fail(reason: String, stage:String = "") -> void:
 
 func _exit_tree() -> void:
 	_release_startup_pins()
-	preload("res://scripts/match/match_journal.gd").end_audit(_audit_journal)
-	_audit_journal = null
 	if _system_signals != null:
 		_system_signals.disable()
 		_system_signals = null

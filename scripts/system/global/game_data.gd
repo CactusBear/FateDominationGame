@@ -1,5 +1,7 @@
 extends Node
 
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+
 var _model = SessionGeneration.ModelBacking.new({
 	"player_num":7,
 	"player_max":7,
@@ -13,7 +15,6 @@ var _model = SessionGeneration.ModelBacking.new({
 	"default_player_name_pattern":"玩家%d",
 	"objects":[],
 	"effects":[],
-	"effects_signals":{},
 	"loaded_masters":[],
 	"loaded_servants":[],
 	"ingame_masters":[],
@@ -88,8 +89,6 @@ func new_player_data() -> Dictionary:
 	"is_battle" : false,
 	"is_first" : false,
 	"order" : BaseNumber.new(0),
-	"current_time_points" : [],
-	"dynamic_time_points" : [],
 	"buffs" : [],
 	#self_effects是效果归属的反查表，效果的待决定队列与结算池统一在EffectManager里
 	"self_effects" : [],
@@ -191,6 +190,8 @@ func _initialize_player_templates(num:int) -> void:
 			player_data_library[i] = new_player_data()
 	if !player_data_library.has(player_id):
 		player_data_library[player_id] = new_player_data()
+	#玩家表原地补成员：无改动时记录器比对无差异不记（D90.19-102）。
+	ReplayChanges.track_container(player_data_library)
 
 
 #公共重置先换代再清值；外层启动传入已验 context 时沿用同域，不二次换代。
@@ -223,6 +224,8 @@ func reset_game_session(player_ids:Array, startup_context:Variant = null) -> Dic
 	var current:Dictionary = preload("res://scripts/system/session_generation.gd").validate_context(context)
 	if not current.ok:
 		return {"ok":false, "context":null, "reason":current.reason}
+	#新的一局：历史日志在成员清值之后、开局分配事实之前清空一次。
+	GameLog.reset()
 	return {"ok":true, "context":context, "reason":&"current"}
 
 
@@ -231,10 +234,12 @@ func _reset_player_values(player_ids:Array, context:SessionContext) -> bool:
 	if not preload("res://scripts/system/session_generation.gd").validate_context(context).ok:
 		return false
 	player_data_library.clear()
+	ReplayChanges.track_container(player_data_library)
 	if not preload("res://scripts/system/session_generation.gd").validate_context(context).ok:
 		return false
 	for id in player_ids:
 		player_data_library[id] = new_player_data()
+	ReplayChanges.track_container(player_data_library)
 	player_num = player_ids.size()
 	player_max = player_ids.size()
 	return true
@@ -250,9 +255,6 @@ var objects:Array:
 var effects:Array:
 	get: return _model.read(&"effects", [])
 	set(value): _model.write(&"effects", value)
-var effects_signals:Dictionary:
-	get: return _model.read(&"effects_signals", {})
-	set(value): _model.write(&"effects_signals", value)
 
 var loaded_masters:Array:
 	get: return _model.read(&"loaded_masters", [])
@@ -276,6 +278,8 @@ func release_game_objects() -> void:
 	# D cleanup 不得碰 L 的 Load*/EM/static 池。
 	if SessionGeneration.in_private_frame(): return
 	preload("res://scripts/system/session_generation.gd").invalidate_generation(&"GameData.release_game_objects")
+	# 先解除恢复图的全局使用关系，再断环；原地图根交回既有重置流程。
+	if not preload("res://scripts/match/replay_install_lifetime.gd").detach_for_cleanup(): return
 	GameLog.reset()
 	var cleanup:Dictionary = EffectManager.clear_runtime_after_invalidation()
 	if not cleanup.ok:
@@ -310,7 +314,6 @@ func release_game_objects() -> void:
 
 	objects.clear()
 	effects.clear()
-	effects_signals.clear()
 	loaded_masters.clear()
 	loaded_servants.clear()
 	ingame_masters.clear()

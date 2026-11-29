@@ -7,7 +7,7 @@
   "effects": [
 	{
 	  "effect_name": "deficient_vessel_black_mud",
-	  "shown_effect_name": "欠损容器 - 回合结束时，若你的战果低于所有其他玩家且你的第一名御主不是【间桐慎二】，激活【黑泥】",
+	  "shown_effect_name": "欠损容器 - 回合结束时，若你的战果为所有玩家中最低（含并列）且你的第一名御主不是【间桐慎二】，激活【黑泥】",
 	  "time_points": [
         "day_end"
 	  ],
@@ -98,25 +98,9 @@
 		{
 		  "func_name": "get_rank_by_data_number",
 		  "parameters": [
-            "score"
+            "score", -1, false
 		  ],
 		  "var_index": 8
-		},
-		{
-		  "func_name": "get_players_field",
-		  "parameters": [
-            "score"
-		  ],
-		  "var_index": 9
-		},
-		{
-		  "func_name": "array_length",
-		  "parameters": [
-			{
-			  "self_var": 9
-			}
-		  ],
-		  "var_index": 10
 		},
 		{
 		  "func_name": "compare_number",
@@ -124,9 +108,7 @@
 			{
 			  "self_var": 8
 			},
-			{
-			  "self_var": 10
-			}
+			1
 		  ],
 		  "var_index": 11
 		},

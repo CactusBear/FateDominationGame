@@ -25,6 +25,7 @@ func activate(context:SessionContext = null) -> Dictionary:
 		return state
 	if action.get("cancelled", false):
 		MapData.situation_discard.append(situation)
+		SetLocation.ReplayChanges.track_container(MapData.situation_discard)
 		MapData.active_situation = null
 		state.completed = true
 		return state
@@ -87,7 +88,9 @@ func _draw_current(context:SessionContext) -> Dictionary:
 	if MapData.situations.is_empty(): return {"ok":true, "object":null}
 	# 非高潮牌堆已经是 runtime；只能继承，不能 configure_template 重签。
 	var copied:Dictionary = CloneContext.new().copy_result(MapData.situations[0], context)
-	if copied.ok: MapData.situations.pop_front()
+	if copied.ok:
+		MapData.situations.pop_front()
+		SetLocation.ReplayChanges.track_container(MapData.situations)
 	return copied
 
 static func _register_situation_effects(situation:BaseSituation, context:SessionContext) -> bool:
@@ -110,6 +113,7 @@ func clear_all(context:SessionContext = null) -> Dictionary:
 	ROUTER.exec_registered("unregister_object_effects", [situation], context)
 	if not _source(state): return state
 	MapData.situation_discard.append(situation)
+	SetLocation.ReplayChanges.track_container(MapData.situation_discard)
 	MapData.active_situation = null
 	ROUTER.exec_registered("restore_map_area_move_flags", [], context)
 	if not _source(state): return state

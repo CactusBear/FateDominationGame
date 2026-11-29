@@ -7,9 +7,11 @@ const Cache = preload("res://scripts/net/content/content_cache.gd")
 const PREFIX := "room://"
 var error: String = ""
 var _paths: Dictionary = {}
+var image_fallback_root:String = ""
 
 func clear() -> void:
 	_paths.clear()
+	image_fallback_root = ""
 	error = ""
 
 ## 安装只在全部文件校验成功后原子提交路径表。
@@ -61,7 +63,11 @@ func resolve(reference: String) -> String:
 	var relative := reference.trim_prefix(PREFIX)
 	if not Catalog.safe_path(relative):
 		return ""
-	return str(_paths.get(relative, ""))
+	if _paths.has(relative): return str(_paths[relative])
+	if not image_fallback_root.is_empty():
+		var fallback:String = image_fallback_root.path_join(relative)
+		if FileAccess.file_exists(fallback) or ResourceLoader.exists(fallback): return fallback
+	return ""
 
 static func encode_path(path: String, root: String, files: Array) -> String:
 	var prefix := root.trim_suffix("/") + "/"
@@ -73,4 +79,6 @@ static func encode_path(path: String, root: String, files: Array) -> String:
 	for item in files:
 		if item.path == relative:
 			return PREFIX + relative
-	return ""
+	# 仅由公开图片字段的映射器调用；档内规则可能声明未随档保存的图片。
+	# 保留安全相对名交客户端按本机配置回落，不传服务端绝对路径。
+	return PREFIX + relative

@@ -10,7 +10,7 @@ func clone_data(context:CloneContext):
 	copy_clone_fields(cloned, context)
 	cloned._cost = context.copy(_cost)
 	cloned._power = context.copy(_power)
-	cloned.numbers = [cloned._cost, cloned._power]
+	cloned.set_numbers([cloned._cost, cloned._power])
 
 	return context.finish_card(self, cloned)
 
@@ -22,7 +22,8 @@ func copy_clone_fields(cloned, context) -> void:
 	cloned._play_requirements = context.copy_value(_play_requirements)
 	cloned._shown_notes = context.copy_value(_shown_notes)
 	cloned._need_extra_play = _need_extra_play
-	cloned._modification_history = context.copy_value(_modification_history)
+	cloned._modification_history.assign(context.copy_value(_modification_history))
+	ReplayChanges.track_container(cloned._modification_history)
 
 
 #_attributes、edit_attribute、_is_concealed、set_concealed已移至BaseCard，事件等非手牌卡也能带属性和明暗状态
@@ -49,6 +50,7 @@ var _modification_history:Array = []
 
 func record_modification(mod_type: String, detail: String) -> void:
 	_modification_history.append({"type": mod_type, "detail": detail})
+	ReplayChanges.track_container(_modification_history)
 
 func has_modifications() -> bool:
 	return not _modification_history.is_empty()
@@ -76,7 +78,11 @@ func edit_power(add_power:BaseNumber = BaseNumber.new(0), set_power:BaseNumber =
 	_power.add(add_power)
 
 func set_if_activating(T_or_F:bool):
+	var before := _is_activating
 	_is_activating = T_or_F
+	ReplayChanges.track(self, "BaseHandCard._is_activating", before, _is_activating, "bool")
 
 func set_closed(T_or_F:bool):
+	var before := _is_closed
 	_is_closed = T_or_F
+	ReplayChanges.track(self, "BaseHandCard._is_closed", before, _is_closed, "bool")

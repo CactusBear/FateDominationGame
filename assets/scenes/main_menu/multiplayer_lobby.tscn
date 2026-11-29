@@ -203,6 +203,7 @@ theme_override_constants/separation = 12
 [node name="Enabled" type="CheckButton" parent="Margin/Content/Guard/Fields"]
 layout_mode = 2
 text = "限制规则计算"
+button_pressed = true
 
 [node name="StepsLabel" type="Label" parent="Margin/Content/Guard/Fields"]
 layout_mode = 2
@@ -211,7 +212,7 @@ text = "最大计算步数"
 [node name="Steps" type="LineEdit" parent="Margin/Content/Guard/Fields"]
 layout_mode = 2
 custom_minimum_size = Vector2(220, 0)
-text = "0"
+text = "500"
 
 [node name="SecondsLabel" type="Label" parent="Margin/Content/Guard/Fields"]
 layout_mode = 2
@@ -220,7 +221,7 @@ text = "最长计算时间 秒"
 [node name="Seconds" type="LineEdit" parent="Margin/Content/Guard/Fields"]
 layout_mode = 2
 custom_minimum_size = Vector2(160, 0)
-text = "0"
+text = "60"
 
 [node name="Apply" type="Button" parent="Margin/Content/Guard/Fields"]
 layout_mode = 2
@@ -248,7 +249,7 @@ text = "试运行时间 秒"
 [node name="Seconds" type="LineEdit" parent="Margin/Content/Simulation"]
 custom_minimum_size = Vector2(160, 0)
 layout_mode = 2
-text = "60"
+text = "15"
 
 [node name="Apply" type="Button" parent="Margin/Content/Simulation"]
 layout_mode = 2
@@ -341,11 +342,6 @@ layout_mode = 2
 [node name="Archives" type="HBoxContainer" parent="Margin/Content"]
 layout_mode = 2
 
-[node name="Record" type="CheckButton" parent="Margin/Content/Archives"]
-layout_mode = 2
-button_pressed = true
-text = "自动保存对局"
-
 [node name="Restore" type="Button" parent="Margin/Content/Archives"]
 layout_mode = 2
 disabled = true
@@ -426,17 +422,10 @@ text = "选择御主"
 [node name="RestoreSeatPanel" parent="." instance=ExtResource("4")]
 
 [node name="ArchivePicker" type="FileDialog" parent="."]
-title = "选择主机存档 match.log"
-size = Vector2i(1100, 760)
+title = "选择主机存档 .fatesave"
+use_native_dialog = true
 ok_button_text = "选择存档"
 cancel_button_text = "取消"
 file_mode = 0
 access = 2
-filters = PackedStringArray("match.log ; Fate 对局存档")
-
-[node name="ArchiveConfirm" type="ConfirmationDialog" parent="."]
-title = "恢复主机存档"
-size = Vector2i(760, 280)
-ok_button_text = "下一步：指定座位"
-cancel_button_text = "取消"
-dialog_text = "恢复将使用原御主、从者与顺位，替换本房间批准数据。\n下一步逐座手选在线玩家；必须具有选中档本机认证座位元数据。\n原存档不会被覆盖，客机完成数据同步后进入对局。"
+filters = PackedStringArray("*.fatesave ; Fate 对局存档")

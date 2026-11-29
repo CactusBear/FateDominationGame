@@ -1,5 +1,7 @@
 class_name LoadHelper
 extends RefCounted
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+const Assets = preload("res://scripts/system/global/load_helper_assets.gd")
 
 
 #卡牌 JSON 加载的共享工具类：数字解析、效果解析、func_name 转类名、卡背解析。
@@ -74,10 +76,14 @@ const _REGISTERED_SCRIPTS := {
 	"EditPower": preload("res://scripts/system/operations/EditPower.gd"),
 	"EditScore": preload("res://scripts/system/operations/EditScore.gd"),
 	"EmitTimePoint": preload("res://scripts/system/operations/EmitTimePoint.gd"),
+	"EditTotalRounds": preload("res://scripts/system/operations/EditTotalRounds.gd"),
 	"EndGame": preload("res://scripts/system/operations/EndGame.gd"),
+	"EndCurrentPhase": preload("res://scripts/system/operations/EndCurrentPhase.gd"),
+	"SkipPhase": preload("res://scripts/system/operations/SkipPhase.gd"),
 	"FilterByProperty": preload("res://scripts/system/operations/FilterByProperty.gd"),
 	"FindPlayerArrayContaining": preload("res://scripts/system/operations/FindPlayerArrayContaining.gd"),
 	"FlipCardFace": preload("res://scripts/system/operations/FlipCardFace.gd"),
+	"FormatPlayerResults": preload("res://scripts/system/operations/FormatPlayerResults.gd"),
 	"ForFunc": preload("res://scripts/system/operations/ForFunc.gd"),
 	"ForeachFunc": preload("res://scripts/system/operations/ForeachFunc.gd"),
 	"GetActivatingEff": preload("res://scripts/system/operations/GetActivatingEff.gd"),
@@ -217,6 +223,7 @@ const _REGISTERED_SCRIPTS := {
 	"SetLocation": preload("res://scripts/system/operations/SetLocation.gd"),
 	"SetLocationPlNumLimit": preload("res://scripts/system/operations/SetLocationPlNumLimit.gd"),
 	"SetMapAreaCanMoveTo": preload("res://scripts/system/operations/SetMapAreaCanMoveTo.gd"),
+	"SetNumber": preload("res://scripts/system/operations/SetNumber.gd"),
 	"SetPlayerData": preload("res://scripts/system/operations/SetPlayerData.gd"),
 	"SetProperty": preload("res://scripts/system/operations/SetProperty.gd"),
 	"ShowCards": preload("res://scripts/system/operations/ShowCards.gd"),
@@ -250,7 +257,6 @@ static func registered_callable_script(callback:Callable):
 		if is_same(registered_script(key), script):
 			return script
 	return null
-
 
 
 # 录制/恢复会话使用独立副本；空字符串保留原有单机路径。
@@ -291,6 +297,22 @@ static func get_card_backs_dir() -> String:
 #图片缓存，避免同一张图反复读盘解码。{路径 : Texture2D}
 static var _texture_cache:Dictionary = {}
 
+#读档/录制时规则数据来自只含 json 的会话缓存目录（D90.19-12/-28/-48）；
+#图片不进缓存，缺图时按同一相对路径到这里找。由调用方（录制器）设置与清空，空串表示不回落。
+static var image_fallback_root: String = ""
+
+
+#把落在会话数据目录下、但文件不存在的图片路径，换到回落目录的同一相对路径；其他路径原样返回。
+#只做路径换算，不读图、不缓存；回落目录里也没有时仍返回原路径，由调用方按「图不存在」处理。
+static func image_path(path:String) -> String:
+	if image_fallback_root.is_empty() or session_data_dir.is_empty():
+		return path
+	var prefix: String = session_data_dir.trim_suffix("/") + "/"
+	if not path.begins_with(prefix) or FileAccess.file_exists(path) or ResourceLoader.exists(path):
+		return path
+	var fallback: String = image_fallback_root.trim_suffix("/").path_join(path.substr(prefix.length()))
+	return fallback if FileAccess.file_exists(fallback) or ResourceLoader.exists(fallback) else path
+
 
 #统一的图片加载入口。外部 data 里新丢进来的图没有 .import 记录，
 #load() 在导出后会失败，所以先试 load()(命中编辑器导入缓存/包内资源)，
@@ -298,6 +320,7 @@ static var _texture_cache:Dictionary = {}
 static func load_texture(path:String) -> Texture2D:
 	if path == "":
 		return null
+	path = image_path(path)
 	if _texture_cache.has(path):
 		return _texture_cache[path]
 	var tex:Texture2D = null
@@ -320,6 +343,7 @@ static func load_texture(path:String) -> Texture2D:
 static func texture_exists(path:String) -> bool:
 	if path == "":
 		return false
+	path = image_path(path)
 	if _texture_cache.has(path):
 		return true
 	if ResourceLoader.exists(path):
@@ -430,23 +454,43 @@ static func finalize_loaded_card(card:BaseCard, source_context:Variant = null) -
 static func _discard_loaded_card(card:BaseCard) -> void:
 	if card == null:
 		return
-	GameData.objects.erase(card)
+	card.discard_unpublished()
 	for effect in card._effects:
 		if effect is BaseEffect:
-			GameData.objects.erase(effect)
-			GameData.effects.erase(effect)
+			effect.discard_unpublished()
+
+
+#被拒的牌在构造时可能已登记进对象总表；跳过它之前统一注销，避免留下不可见的半张牌。
+static func discard_rejected_card(card) -> void:
+	if card is BaseCard:
+		_discard_loaded_card(card)
+	elif card is BaseObject and GameData.objects.has(card):
+		card.discard_unpublished()
+	elif card is Object and GameData.objects.has(card):
+		GameData.objects.erase(card)
+
 
 # source_context 缺省时仅加载模板；显式已验来源才新建本局 runtime。
 static func load_effects(effects:Array, from, source_context:Variant = null) -> Array:
+	#没有效果可加载就没有效果可失败：不在这里报来源错，免得与调用方的绑定失败重复报同一次失效。
+	if effects.is_empty():
+		return []
 	# power_query 是另一只读解释器的数据，不把它误当本解释器的 func_name。
 	for descriptor in effects:
 		if not descriptor is Dictionary or not _func_list_supported(descriptor.get("funcs", [])) or not _options_supported(descriptor.get("options", [])):
 			return []
 	var source:Dictionary = validate_source_context(source_context)
 	if not source.ok:
+		EffectDescriptorCheck.report_internal_problem("本次加载的会话来源已失效（%s）" % str(source.reason))
 		return []
 	if source.context != null:
-		if not _runtime_descriptors_supported(effects, []) or not BaseFunc._value_source_valid(effects, source.context, []) or not BaseFunc._value_source_valid(from, source.context, []):
+		if not EffectDescriptorCheck.runtime_supported(effects, []) or not BaseFunc._value_source_valid(effects, source.context, []) or not BaseFunc._value_source_valid(from, source.context, []):
+			# 数据类问题由调用方的描述层报告；内部来源错在这里报一次，问题条目仍由描述层产出。
+			var detail:Dictionary = EffectDescriptorCheck.describe_effects_problem(effects, source_context, from)
+			if detail.get("ok", false):
+				EffectDescriptorCheck.report_internal_problem("效果或参数来源校验失败")
+			elif str(detail.get("reason", "")).begins_with(EffectDescriptorCheck.INTERNAL_PROBLEM_PREFIX):
+				EffectDescriptorCheck.report_internal_problem(str(detail.reason).trim_prefix(EffectDescriptorCheck.INTERNAL_PROBLEM_PREFIX))
 			return []
 	var eff_arr:Array
 	for eff:Dictionary in effects:
@@ -463,20 +507,23 @@ static func load_effects(effects:Array, from, source_context:Variant = null) -> 
 		if source_context != null:
 			var binding:Dictionary = SessionGeneration.bind_origin(effect, source.context.token(), source.context.origin())
 			if not binding.get("ok", false) or not effect.bind_runtime_context(binding.get("context")):
+				EffectDescriptorCheck.report_internal_problem("效果来源绑定失败")
 				return []
+		# 出生条目拍的是构造那一刻的默认值；下面这些字段是出生后才赋，赋完由 report_declared_fields 补报。
+		var born_before: Dictionary = effect.declared_field_values()
 		#强制结算与来源牌激活是独立条件；未声明时保持原有纯被动语义。
 		effect._need_activate = bool(eff.get("need_activate", not is_pure_passive))
 		effect._allow_while_concealed = bool(eff.get("allow_while_concealed", false))
 		effect._source_bound = bool(eff.get("source_bound", false))
-		effect._expire_time_points = (eff.get("expire_time_points", []) as Array).duplicate()
+		effect._expire_time_points.assign(eff.get("expire_time_points", []) as Array)
 		effect._shown_name = eff.get("shown_effect_name", "")
-		effect._power_query = eff.get("power_query", []).duplicate(true)
+		effect._power_query.assign(eff.get("power_query", []).duplicate(true))
 		#time_points默认OR(命中任一即触发)；写 require_all_time_points:true 改为AND，
 		#要求列出的时点全部同时成立（如"高潮回合"且"自己的行动阶段"）
 		effect._time_points_require_all = eff.get("require_all_time_points", false)
 		effect.from = from
 		effect.set_numbers(nums)
-		effect._using_numbers = nums
+		effect.set_using_numbers(nums)
 		#效果级消耗：数字形状(有number键)解析成BaseNumber；其他资源形状(有type键，如令咒
 		#{"type":"command_spell","amount":1})原样保留字典，由EffectManager.pay_effect_cost
 		#按type解释。两种都不匹配视为没声明，不在加载期报错
@@ -507,6 +554,7 @@ static func load_effects(effects:Array, from, source_context:Variant = null) -> 
 			for f in load_funcs(eff["funcs"], effect):
 				effect.add_func(f)
 	
+		effect.report_declared_fields(born_before)
 		eff_arr.append(effect)
 	
 	return eff_arr
@@ -564,7 +612,7 @@ static func load_funcs(funcs:Array, effect:BaseEffect, source_context:Variant = 
 	if not _func_list_supported(funcs):
 		return []
 	var source:Dictionary = _func_factory_source(effect, source_context)
-	if not source.ok or not _runtime_descriptors_supported(funcs, []) or (source.context != null and not BaseFunc._value_source_valid(funcs, source.context, [])):
+	if not source.ok or not EffectDescriptorCheck.runtime_supported(funcs, []) or (source.context != null and not BaseFunc._value_source_valid(funcs, source.context, [])):
 		return []
 	var result:Array = []
 	for _func:Dictionary in funcs:
@@ -586,6 +634,7 @@ static func load_funcs(funcs:Array, effect:BaseEffect, source_context:Variant = 
 			if source.context != null:
 				var binding:Dictionary = SessionGeneration.bind_origin(eff_func, source.context.token(), source.context.origin())
 				if not binding.get("ok", false) or not eff_func.bind_runtime_context(binding.get("context")):
+					EffectDescriptorCheck.report_internal_problem("操作来源绑定失败")
 					return []
 			result.append(eff_func)
 
@@ -626,7 +675,7 @@ static func _options_supported(options:Variant) -> bool:
 		for requirement in requirements:
 			if not requirement is Dictionary or not _func_list_supported(requirement.get("funcs", [])):
 				return false
-	return _runtime_descriptors_supported(options, [])
+	return EffectDescriptorCheck.runtime_supported(options, [])
 
 static func _func_list_supported(funcs:Variant) -> bool:
 	if not funcs is Array:
@@ -634,215 +683,27 @@ static func _func_list_supported(funcs:Variant) -> bool:
 	for descriptor in funcs:
 		if not descriptor is Dictionary or not descriptor.has("func_name") or not descriptor.get("parameters", []) is Array:
 			return false
-	return _runtime_descriptors_supported(funcs, [])
+	return EffectDescriptorCheck.runtime_supported(funcs, [])
 
-static func _runtime_descriptors_supported(value, visited:Array) -> bool:
-	if value is Callable:
-		return BaseFunc._callable_capability_valid(value, visited)
-	if value is BaseFunc:
-		return value.execution_capability_status().get("ok", false)
-	if value is Array or value is Dictionary:
-		for seen in visited:
-			if is_same(seen, value):
-				return true
-		visited.append(value)
-	if value is Array:
-		for item in value:
-			if not _runtime_descriptors_supported(item, visited):
-				return false
-	elif value is Dictionary:
-		if value.has("sub_func"):
-			return false
-		if value.has("func_name"):
-			var key = value["func_name"]
-			if registered_script(key) == null or not BaseFunc.interpreter_entry_status(key).get("ok", false):
-				return false
-		for key in value:
-			if key is Callable or not _runtime_descriptors_supported(key, visited) or not _runtime_descriptors_supported(value[key], visited):
-				return false
-	return true
+static var CARD_BACK_FILES = Assets.CARD_BACK_FILES
+static var ARRAY_INSERT_FUNCS := Assets.ARRAY_INSERT_FUNCS
+static var DECK_QUERY_FUNCS := Assets.DECK_QUERY_FUNCS
+const ZOOM_KIND_CARD := Assets.ZOOM_KIND_CARD
+const ZOOM_KIND_AVATAR := Assets.ZOOM_KIND_AVATAR
+const ZOOM_KIND_TOKEN := Assets.ZOOM_KIND_TOKEN
+static var ZOOM_KINDS := Assets.ZOOM_KINDS
 
-
-#卡类型 → 通用卡背文件名。卡背是通用的，按类型分类放在 data/card_backs 里
-static var CARD_BACK_FILES = {
-	"master" : "master_card_back.png",
-	"servant" : "servant_card_back.png",
-	"attack" : "attack_card_back.png",
-	"skill" : "skill_card_back.png",
-	"event" : "event_card_back.png",
-	"situation" : "situation_card_back.png",
-	"climax_situation" : "climax_situation_card_back.png",
-	"command_spell" : "command_spell_card_back.png",
-	"upgrade_skill" : "upgrade_skill_card_back.png"
-}
-
-
-#真正把卡"放进"某个数组的 operation，以及该数组在 parameters 里的位置。
-#只有这些才算放入动作：get_player_deck 之类的查询只是把数组取进变量表，取来也可能是为了
-#抽牌/数张数/查牌，出现它本身不代表往里放（阴炁弹就是取数组后把自己移出游戏）
-static var ARRAY_INSERT_FUNCS := {
-	"add_to_array": 1,        # exec(item, arr, index)        -> arr 是目标
-	"draw_card_by_card": 2,   # exec(card, from, to, to_index)-> to 是目标
-	"draw_card_by_index": 1,  # exec(from, to, ...)           -> to 是目标
-}
-#把玩家牌库取进变量表的查询 operation
-static var DECK_QUERY_FUNCS := ["get_player_deck"]
-
-
-#某张卡（按 JSON 里的名字）是否会被 effects_data 里的某条效果放进玩家牌库。
-#判据是数据流追踪而不是"出现了某个函数名"：
-#  ① 先找出 get_player_deck 把牌库存进了哪些 var_index；
-#  ② 再看是否有放入型 operation 的【目标数组参数位】引用了这些 var_index。
-#两者都满足才算入牌库。循环体（for_func）里的放入动作要递归进去看（葛木的蛇就在 for_func 内）。
-#"要加入牌库会在效果中说明"是本项目既有约定，这里只读效果声明，不在数据里另加冗余字段。
-#只能在加载阶段用原始 JSON 调用：BaseFunc 现在也保留 _name，但数据流追踪仍只看 JSON 声明
-#（运行时 _name 只用于执行日志，不参与「是否会放进牌库」的判断）
 static func is_card_inserted_to_deck(card_name:String, effects_data:Array) -> bool:
-	if card_name == "":
-		return false
-	for eff in effects_data:
-		if not (eff is Dictionary):
-			continue
-		var funcs = eff.get("funcs", [])
-		if not (funcs is Array):
-			continue
-		#这条效果是否提到了这张卡；不提就不是搬它
-		if not _funcs_mention_name(funcs, card_name):
-			continue
-		var deck_vars := {}
-		_collect_deck_vars(funcs, deck_vars)
-		if deck_vars.is_empty():
-			continue
-		if _funcs_insert_into_vars(funcs, deck_vars):
-			return true
-	return false
+	return Assets.is_card_inserted_to_deck(card_name, effects_data)
 
-
-#递归收集"把玩家牌库存进变量表"的 var_index
-static func _collect_deck_vars(funcs:Array, out:Dictionary) -> void:
-	for f in funcs:
-		if not (f is Dictionary):
-			continue
-		if DECK_QUERY_FUNCS.has(str(f.get("func_name", ""))):
-			var vi = f.get("var_index", -1)
-			if typeof(vi) == TYPE_FLOAT or typeof(vi) == TYPE_INT:
-				if int(vi) != -1:
-					out[int(vi)] = true
-		for nested in _nested_func_lists(f):
-			_collect_deck_vars(nested, out)
-
-
-#递归判断是否有放入型 operation 的目标数组参数位指向 deck_vars 里的变量
-static func _funcs_insert_into_vars(funcs:Array, deck_vars:Dictionary) -> bool:
-	for f in funcs:
-		if not (f is Dictionary):
-			continue
-		var fname := str(f.get("func_name", ""))
-		if ARRAY_INSERT_FUNCS.has(fname):
-			var target_pos:int = ARRAY_INSERT_FUNCS[fname]
-			var ps = f.get("parameters", [])
-			if ps is Array and target_pos < ps.size():
-				var target = ps[target_pos]
-				if target is Dictionary and target.has("self_var"):
-					if deck_vars.has(int(target["self_var"])):
-						return true
-		for nested in _nested_func_lists(f):
-			if _funcs_insert_into_vars(nested, deck_vars):
-				return true
-	return false
-
-
-#递归判断这批 func 描述里是否出现过某个名字字面量
-static func _funcs_mention_name(funcs:Array, target_name:String) -> bool:
-	for f in funcs:
-		if not (f is Dictionary):
-			continue
-		for p in (f.get("parameters", []) if f.get("parameters") is Array else []):
-			if typeof(p) == TYPE_STRING and str(p) == target_name:
-				return true
-		for nested in _nested_func_lists(f):
-			if _funcs_mention_name(nested, target_name):
-				return true
-	return false
-
-
-#取出一个 func 描述的参数里嵌套的 func 描述数组（如 for_func / if_func 的循环体、分支体）
-static func _nested_func_lists(f:Dictionary) -> Array:
-	var result:Array = []
-	for p in (f.get("parameters", []) if f.get("parameters") is Array else []):
-		if p is Array:
-			var only_func_descs := true
-			for item in p:
-				if not (item is Dictionary and item.has("func_name")):
-					only_func_descs = false
-					break
-			if only_func_descs and not p.is_empty():
-				result.append(p)
-		elif p is Dictionary and p.has("func_name"):
-			result.append([p])
-	return result
-
-
-#放大分类的三档取值。card=可放大+完整卡牌说明；avatar=可放大但只显示名字；
-#token=可放大该小图标，只显示名字与层数，不走卡牌式说明
-const ZOOM_KIND_CARD := "card"
-const ZOOM_KIND_AVATAR := "avatar"
-const ZOOM_KIND_TOKEN := "token"
-static var ZOOM_KINDS := [ZOOM_KIND_CARD, ZOOM_KIND_AVATAR, ZOOM_KIND_TOKEN]
-
-
-#解析某张图片的放大分类。每条图片路径旁边自带一条 zoom_kind 声明它是什么：
-#  多图对象(御主同时有头像/御主卡/令咒卡)写 "<图片字段>_zoom_kind"，
-#  单图对象直接写同级 "zoom_kind"。
-#刻意不做兜底猜测：声明缺失就返回空串，UI 据此不给放大——
-#靠字段名或尺寸去猜会在外部玩家新增卡时静默猜错，宁可不放大也不要错分类。
 static func resolve_zoom_kind(data:Dictionary, img_field:String) -> String:
-	var kind := str(data.get(img_field + "_zoom_kind", ""))
-	if kind == "":
-		kind = str(data.get("zoom_kind", ""))
-	if !ZOOM_KINDS.has(kind):
-		return ""
-	return kind
+	return Assets.resolve_zoom_kind(data, img_field)
 
-
-#解析卡背路径：JSON里card_back_img非空就用同目录的特殊卡背，否则用data/card_backs里的通用卡背。
-#每个json都可以写card_back_img覆盖通用卡背，不写就用类型对应的通用卡背
 static func resolve_card_back(card_back_img:String, dir_path:String, type_name:String) -> String:
-	if card_back_img != "":
-		return dir_path + "/" + card_back_img
-	if !CARD_BACK_FILES.has(type_name):
-		return ""
-	#与其余卡数据一致，走外部 data 目录：导出后玩家能看到并替换卡背
-	return get_card_backs_dir().path_join(CARD_BACK_FILES[type_name])
+	return Assets.resolve_card_back(card_back_img, dir_path, type_name, get_card_backs_dir())
 
-
-#附带物数据声明的份数：缺省 1；0 表示一张都不生成；负数或非整数是数据错误，报错并按 0 处理（不猜）
 static func thing_count(thing) -> int:
-	if not thing is Dictionary or not thing.has("count"):
-		return 1
-	var raw = thing["count"]
-	if (raw is int or (raw is float and raw == floor(raw))) and int(raw) >= 0:
-		return int(raw)
-	push_error("附带物 count 必须是非负整数：" + str(thing.get("thing_name", "")) + " = " + str(raw))
-	return 0
+	return Assets.thing_count(thing)
 
-
-#把御主物品卡(黑泥、宝石、天之衣等)接上它展示的那个buff。对应关系写在数据里
-#(物品卡的relate_buff字段)，没声明就不关联——不靠名字后缀之类的猜法，
-#猜错会让"未激活"的遮罩静默盖到错误的卡上，比不盖更难发现。
-#存的是buff实例引用：激活状态会变，渲染时读的必须是此刻的值
 static func bind_things_to_buffs(things_data:Array, thing_objs:Array, buffs:Array) -> void:
-	#数据按 count 展开成与加载结果一一对应的列表（加载器同口径）
-	var expanded:Array = []
-	for data in things_data:
-		for copy_i in thing_count(data):
-			expanded.append(data)
-	things_data = expanded
-	for i in range(mini(things_data.size(), thing_objs.size())):
-		var buff_name: String = str((things_data[i] as Dictionary).get("relate_buff", ""))
-		if buff_name == "":
-			continue
-		for buff in buffs:
-			if str(buff._name) == buff_name:
-				thing_objs[i]._relate_buff = buff
-				break
+	Assets.bind_things_to_buffs(things_data, thing_objs, buffs)

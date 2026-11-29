@@ -5,10 +5,11 @@ extends RefCounted
 #total_power_bonus、attack_cost_discount、move_cost_discount_from_workshop、
 #command_spell_count等)都可以用同一个operation改写，不需要为每个字段各写一个
 #Set/EditXxx.gd。用法与EditMagic/EditScore/EditLives一致：set_num覆盖，vary_num叠加
-func exec(key:String, set_num:BaseNumber = null, vary_num:BaseNumber = BaseNumber.new(0), player_id:int = -1, min_value = null, max_value = null):
+func exec(key:String, set_num:BaseNumber = null, vary_num:BaseNumber = BaseNumber.new(0), player_id:int = -1, min_value = null, max_value = null, context:SessionContext = null):
 
-	# 只承接已验证函数帧的原来源；无帧或旧帧须在动态目标/字段首读前拒绝。
-	var execution:Dictionary = EffectManager.execution_context()
+	# 显式传入的来源必须仍然有效；未传时只承接已验证函数帧的原来源。
+	# 无帧或旧帧须在动态目标/字段首读前拒绝。
+	var execution:Dictionary = DrawCardFromPlDeckToHand.capture_source(context)
 	if not execution.get("ok", false):
 		return
 	player_id = EffectManager.resolve_player_id(player_id)

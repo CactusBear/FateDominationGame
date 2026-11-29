@@ -26,12 +26,15 @@ func exec(body, count):
 				GameLog.pop_loop()
 				return state.last_result
 			var res = EffectManager.run_func_descriptor(bodies[int(state.body_index)], effect)
-			if EffectManager.runtime_guard_status().paused:
+			if EffectManager.runtime_guard_status().paused or EffectManager.loop_choice_pending():
 				GameLog.pop_loop()
 				return state.last_result
 			if res[0]:
 				state.last_result = res[1]
 			state.body_index += 1
+			if EffectManager.pause_loop_for_choice(state):
+				GameLog.pop_loop()
+				return state.last_result
 		GameLog.pop_loop()
 		state.iteration = i + 1
 		state.body_index = 0

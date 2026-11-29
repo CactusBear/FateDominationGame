@@ -156,6 +156,10 @@ func _status(text:String, recipient:int = 0, report:Dictionary = {}) -> void:
 	report = report.duplicate(true)
 	if _stage in ["ready", "applied"] and _preparation.validation.report.has("random_simulation"):
 		report["random_simulation"] = _preparation.validation.report.random_simulation.duplicate(true)
+	#卡牌问题是非阻断列表，随同一份报告转发给房主显示；条数已在 worker 里限制过。
+	if _stage in ["ready", "applied"]:
+		report["card_problems"] = _preparation.validation.report.get("card_problems", []).duplicate(true)
+		report["card_problems_truncated"] = bool(_preparation.validation.report.get("card_problems_truncated", false))
 	if _stage == "ready":
 		for index in range(_preparation.plan.files.size()):
 			origins[_preparation.plan.files[index].path] = _preparation.plan.sources[index].duplicate()

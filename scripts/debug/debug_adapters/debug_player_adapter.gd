@@ -35,7 +35,7 @@ func inspect_player(id:int) -> Dictionary:
 	}}
 
 
-func set_resource(kind:String, id:int, set_value, vary_value, emits_time_points:bool = false) -> Dictionary:
+func set_resource(kind:String, id:int, set_value, vary_value, emits_time_points:bool = false, context:SessionContext = null) -> Dictionary:
 	if !GameData.player_data_library.has(id):
 		return _fail("玩家不存在")
 	if set_value == null and vary_value == null:
@@ -51,7 +51,7 @@ func set_resource(kind:String, id:int, set_value, vary_value, emits_time_points:
 	# 调试编辑不是规则动作：复用无默认上下限的通用数字编辑，保持原对象身份。
 	EditDataNumber.new().exec(key,
 		BaseNumber.new(set_value) if set_value != null else null,
-		BaseNumber.new(vary_value) if vary_value != null else BaseNumber.new(0), id)
+		BaseNumber.new(vary_value) if vary_value != null else BaseNumber.new(0), id, null, null, context)
 	var delta = target.number - before
 	if kind == "power":
 		PowerSources.record(id, "power", delta)
@@ -64,7 +64,7 @@ func set_resource(kind:String, id:int, set_value, vary_value, emits_time_points:
 	return {"ok":true, "changed":before != target.number, "player_id":id, "before":before, "value":target.number}
 
 
-func edit_number(id:int, key:String, set_value, vary_value, min_value = null, max_value = null) -> Dictionary:
+func edit_number(id:int, key:String, set_value, vary_value, min_value = null, max_value = null, context:SessionContext = null) -> Dictionary:
 	if !NUMBER_KEYS.has(key):
 		return _fail("数字字段不在控制台白名单")
 	if !GameData.player_data_library.has(id):
@@ -77,7 +77,7 @@ func edit_number(id:int, key:String, set_value, vary_value, min_value = null, ma
 		key,
 		BaseNumber.new(float(set_value)) if set_value != null else null,
 		BaseNumber.new(float(vary_value)) if vary_value != null else BaseNumber.new(0),
-		id, min_value, max_value)
+		id, min_value, max_value, context)
 	return {"ok":true, "changed":before != _number(d.get(key)), "player_id":id, "before":before, "value":_number(d.get(key))}
 
 

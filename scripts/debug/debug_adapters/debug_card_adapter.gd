@@ -149,23 +149,27 @@ func add_clone(player_id:int, source_name:String, to_path:String) -> Dictionary:
 	return {"ok":true, "changed":true, "player_id":player_id, "object_id":card.get_instance_id(), "value":to_path}
 
 
-func draw(player_id:int) -> Dictionary:
+func draw(player_id:int, context:SessionContext = null) -> Dictionary:
 	var d:Dictionary = GameData.player_data_library.get(player_id, {})
 	if d.is_empty():
 		return _fail("玩家不存在")
 	var before:int = d.get("hand_cards", []).size()
 	if d.get("deck", []).is_empty():
-		ReshuffleDiscard.new().exec(player_id)
-	DrawCardFromPlDeckToHand.new().exec(0, player_id)
+		ReshuffleDiscard.new().exec(player_id, context)
+	DrawCardFromPlDeckToHand.new().exec(0, player_id, context)
 	return _hand_change_result(player_id, d, before)
 
 
-func refill(player_id:int) -> Dictionary:
+func refill(player_id:int, context:SessionContext = null) -> Dictionary:
 	var d:Dictionary = GameData.player_data_library.get(player_id, {})
 	if d.is_empty():
 		return _fail("玩家不存在")
 	var before:int = d.hand_cards.size()
-	RefillHand.new().exec(player_id, GameData.player_hand_limit(player_id))
+	# RefillHand 只认已验证函数帧：经 GameProgress 现成的「进函数帧」入口执行（每回合开始补牌走的同一条路），
+	# 不在控制台里另造帧；入口拒绝时如实回报原因，不返回无变化的成功。
+	var operation:Dictionary = GameProgress.start_progress_operation("refill_hand", [player_id, GameData.player_hand_limit(player_id)], context)
+	if !bool(operation.get("ok", false)):
+		return _fail("补牌被规则层拒绝：" + str(operation.get("reason", "")))
 	return _hand_change_result(player_id, d, before)
 
 
@@ -204,7 +208,7 @@ func edit_cost(instance_id:int, set_value, vary_value) -> Dictionary:
 	return _edit_result(card, before, card._cost.number)
 
 
-func edit_power(instance_id:int, set_value, vary_value) -> Dictionary:
+func edit_power(instance_id:int, set_value, vary_value, context:SessionContext = null) -> Dictionary:
 	var card = find_card(instance_id)
 	if !(card is BaseHandCard) or is_template(card):
 		return _fail("目标不是可编辑的实战手牌")
@@ -215,7 +219,7 @@ func edit_power(instance_id:int, set_value, vary_value) -> Dictionary:
 		return _fail("找不到卡牌所属玩家")
 	EditCardPower.new().exec(card,
 		BaseNumber.new(float(vary_value)) if vary_value != null else BaseNumber.new(0),
-		BaseNumber.new(float(set_value)) if set_value != null else null, id)
+		BaseNumber.new(float(set_value)) if set_value != null else null, id, context)
 	return _edit_result(card, before, card._power.number, id)
 
 
@@ -228,12 +232,12 @@ func edit_attributes(instance_id:int, add:Array, remove:Array, set_values = null
 	return {"ok":true, "changed":before != card._attributes, "object_id":instance_id, "before":before, "value":card._attributes.duplicate()}
 
 
-func conceal(instance_id:int, concealed:bool) -> Dictionary:
+func conceal(instance_id:int, concealed:bool, context:SessionContext = null) -> Dictionary:
 	var card = find_card(instance_id)
 	if card == null or is_template(card):
 		return _fail("目标卡不存在或是模板")
 	var before:bool = bool(card.get("_is_concealed"))
-	SetCardConcealed.new().exec(card, concealed)
+	SetCardConcealed.new().exec(card, concealed, -1, context)
 	return {"ok":true, "changed":before != bool(card.get("_is_concealed")), "object_id":instance_id,
 		"before":before, "value":bool(card.get("_is_concealed"))}
 

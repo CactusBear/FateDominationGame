@@ -11,7 +11,12 @@ func clone_data(context:CloneContext):
 	return context.finish_card(self, cloned)
 
 
-var _magic:BaseNumber
+# 对局中会被效果整个换掉：写入口自带上报（D90.19-97）。
+var _magic:BaseNumber:
+	set(value):
+		var before = _magic
+		_magic = value
+		ReplayChanges.track(self, "BaseSituation._magic", before, value)
 
 
 func _init(card_name:String, card_img:String, magic:BaseNumber = BaseNumber.new(0), effects:Array = [], register_object:bool = true):

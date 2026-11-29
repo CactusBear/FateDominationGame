@@ -1,7 +1,15 @@
 extends RefCounted
 
 signal room_created(code: String)
+signal code_expired
 signal rejected(reason: String)
+
+func service_url() -> String:
+	return _url
+
+func renew_code() -> Error:
+	if _role!="host" or room_code.is_empty(): return ERR_UNAVAILABLE
+	return _send({"kind":"renew_code"})
 
 var invite = preload("res://scripts/net/p2p/p2p_invite.gd").new()
 var room_code: String = ""
@@ -86,7 +94,7 @@ func join(url: String, code: String, session: RefCounted, name: String, spectato
 	return _open(url, session, "guest", code, configuration)
 
 func _open(url: String, session: RefCounted, role: String, code: String, configuration: Dictionary) -> Error:
-	if not (url.begins_with("ws://") or url.begins_with("wss://")) or not is_finite(handshake_seconds) or handshake_seconds <= 0 or max_packet_bytes <= 0:
+	if not preload("res://scripts/net/p2p/room_service_endpoint.gd").permitted(url) or not is_finite(handshake_seconds) or handshake_seconds <= 0 or max_packet_bytes <= 0:
 		return ERR_INVALID_PARAMETER
 	if not invite.link._direct_configuration(configuration) or handshake_seconds >= float((9223372036854775807 - Time.get_ticks_msec()) / 1000):
 		return ERR_INVALID_PARAMETER
@@ -181,6 +189,12 @@ func _receive(message: Dictionary, session: RefCounted) -> void:
 			room_code = message.room
 			_deadline = 0
 			room_created.emit(room_code)
+		"code_expired":
+			if _role=="host": code_expired.emit()
+		"code_renewed":
+			if _role=="host" and not room_code.is_empty():
+				room_code=message.room
+				room_created.emit(room_code)
 		"join_request":
 			if _role != "host" or not invite._id(message.get("client")) or _pending.has(int(message.client)) or _joined_clients.has(int(message.client)):
 				return
@@ -221,7 +235,8 @@ func _valid_signal_reply(message: Dictionary) -> bool:
 	var keys := message.keys()
 	keys.sort()
 	match message.get("kind"):
-		"created": return keys == ["kind", "room"] and _valid_room_code(message.room)
+		"code_expired": return keys == ["kind"]
+		"created", "code_renewed": return keys == ["kind", "room"] and _valid_room_code(message.room)
 		"join_request": return keys == ["client", "kind"] and invite._id(message.client)
 		"offer": return keys == ["code", "kind"] and message.code is String
 		"answer": return keys == ["client", "code", "kind"] and invite._id(message.client) and message.code is String

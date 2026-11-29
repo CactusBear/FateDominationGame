@@ -10,25 +10,44 @@ var error: String = ""
 var started: bool = false
 var restore_failed_closed:bool = false
 var _issued: Dictionary = {}
+var _visibility_known: Dictionary = {}
 var _revision: int = 0
 var _restart_selection:Dictionary = {}
 var _restart_guard:Dictionary = {}
 var _restart_seed = null
 var _context: SessionContext = null
 var recorder
+## 本局记录文件的运行期身份登记（卷+文件号）；只在内存，不写存档。作废据此删除，见 match_discard_executor.gd。
+var archive_claim:Dictionary = {}
+var restored_source_claim:Dictionary = {}
+var last_finished_replay_path:String = ""
+var _terminal_archive_settled:bool = false
+var _terminal_archive_result:Dictionary = {}
 var _archive_pulse_running:bool = false
 var _archive_changed:bool = false
 var _archive_serial:int = 0
 static var _start_busy:bool = false
+var _restoring_archive:bool = false
 var _notification_instance: String = MatchViewBuilder.new_notification_epoch()
 var _notification_generation: int = 0
 var _notification_boundaries: Dictionary = {}
 var _broadcast_confirmation: bool = false
 var _broadcast_batch: int = 0
 var _broadcast_ai_elapsed: float = 0.0
-var _management_folder: String = ""
-var _management_journal
+## 推进暂停令牌：令牌名 -> 剩余秒数（<0 表示不限时）。只存运行期，不入存档、不进回放。
+var _advance_holds: Dictionary = {}
+## 游戏内退出投票独立于展示暂停和管理员暂停；同时阻止真人和自动规则推进。
+var _exit_vote_paused:bool = false
+
+func set_exit_vote_paused(value:bool) -> void:
+	if value == _exit_vote_paused: return
+	_exit_vote_paused = value
+	_revision += 1
+
+## 战报确认在存档里的附属记录类别。
+const BROADCAST_MANAGEMENT_KIND := "broadcast_management"
 const BROADCAST_AI_CONFIRM_STEP: float = 0.28
+const Lifecycle = preload("res://scripts/net/authority/match_authority_lifecycle.gd")
 
 ## 只读权威修订水位；中止对局不归零，不签发视图或推进规则。
 func current_revision() -> int:
@@ -37,7 +56,7 @@ func current_revision() -> int:
 ## 调用方在 start 前声明消费/确认能力；不以 AI/headless 或有连接推测。
 ## session/worker 共享文件由其所有者显式调用，未调用保持非阻塞默认。
 func declare_broadcast_confirmation(enabled: bool) -> bool:
-	if started: return false
+	if started or _restoring_archive: return false
 	_broadcast_confirmation = enabled
 	return true
 
@@ -62,70 +81,16 @@ func confirm_audit() -> bool:
 	_issued.clear()
 	return _reject("事务审计不可用，操作未确认")
 
-func start(selection, runtime_guard:Dictionary = {}, archive_folder:String = "", maintenance:Callable = Callable()) -> bool:
+## 四模式强制录制（D90.19-45/53）：archive_path 是新存档文件路径（.fatesave），必须给出，不再有不录制开局。
+func start(selection, runtime_guard:Dictionary = {}, archive_path:String = "", maintenance:Callable = Callable()) -> bool:
 	if _start_busy or preload("res://scripts/match/match_replay.gd")._maintenance_busy: return false # 不覆盖正在启动实例的 error。
 	_start_busy = true
-	var accepted:bool = _start(selection, runtime_guard, archive_folder, maintenance)
+	var accepted:bool = _start(selection, runtime_guard, archive_path, maintenance)
 	_start_busy = false
 	return accepted
 
-func _start(selection, runtime_guard:Dictionary, archive_folder:String, maintenance:Callable) -> bool:
-	if not confirm_audit(): return false
-	if restore_failed_closed or started or selection.rules == null or not selection.rules.is_complete():
-		return _reject("选人未完成或对局已启动")
-	if not runtime_guard.is_empty() and not preload("res://scripts/match/rule_budget.gd").new().configure(runtime_guard):
-		return _reject("规则执行保护配置无效")
-	var random_stream = preload("res://scripts/match/rule_random.gd")
-	var previous_random:Dictionary = random_stream.snapshot()
-	if _restart_seed == null:
-		if previous_random.get("known", false):
-			_restart_seed = previous_random.seed.to_int()
-		else:
-			var generator := RandomNumberGenerator.new()
-			generator.randomize()
-			_restart_seed = generator.seed
-	random_stream.start_seed(_restart_seed)
-	var names:Dictionary = {}
-	var selected:Dictionary = selection.rules.get_assignments()
-	for pid in selected:
-		var assignment:Dictionary = selected[pid]
-		names[pid] = {"master":assignment.master._name, "servant":assignment.servant._name}
-	if archive_folder.is_empty():
-		if not GameStart.game_start(selection.rules.player_ids, selected, selection.rules.get_initial_order(), runtime_guard):
-			if previous_random.get("known", false): random_stream.restore(previous_random)
-			else: random_stream.stop_tracking()
-			return _reject("引擎拒绝启动对局")
-		_context = MatchDriver.capture_runtime_context()
-		if not SessionGeneration.validate_context(_context).get("ok", false):
-			GameStart.end_session()
-			return _reject("开局未建立可验证的规则来源")
-		driver = MatchDriver.new(null, _context)
-	else:
-		var candidate = preload("res://scripts/match/match_replay.gd").new()
-		var kinds:Dictionary = {}
-		for pid in selection.controllers: kinds[pid] = driver.seats.AI if selection.controllers[pid] == 0 else driver.seats.REMOTE
-		if not candidate.begin(archive_folder, selection.rules.player_ids, _restart_seed, names, selection.rules.get_initial_order(), runtime_guard, kinds, maintenance):
-			if previous_random.get("known", false): random_stream.restore(previous_random)
-			else: random_stream.stop_tracking()
-			return _reject(candidate.error)
-		recorder = candidate
-		driver = recorder.driver
-		_context = driver.source_context
-		if not SessionGeneration.validate_context(_context).get("ok", false):
-			recorder.close()
-			return _reject("录制开局未建立可验证的规则来源")
-	if not confirm_audit():
-		return _reject("事务审计写入失败，启动未确认")
-	_configure_controllers(selection.controllers)
-	if not _apply_broadcast_declaration(): return false
-	_begin_notification_lifecycle()
-	started = true
-	_management_folder = archive_folder
-	_restart_selection = {"player_ids":selection.rules.player_ids.duplicate(), "assignments":names,
-		"order":selection.rules.get_initial_order().duplicate(), "controllers":controllers.duplicate()}
-	_restart_guard = runtime_guard.duplicate(true)
-	_revision += 1
-	return true
+func _start(selection, runtime_guard:Dictionary, archive_path:String, maintenance:Callable) -> bool:
+	return Lifecycle.start_match(self, selection, runtime_guard, archive_path, maintenance)
 
 func observer_for(peer: int) -> int:
 	if peer <= 0:
@@ -168,122 +133,70 @@ func view_for(peer: int) -> Dictionary:
 	if view.is_empty():
 		_reject(builder.notification_error)
 		return {}
-	_issued[peer] = {"seq": view.seq, "revision": _revision, "observer": observer_for(peer), "context": _context}
+	_issued[peer] = {"seq": view.seq, "revision": _revision, "observer": observer_for(peer), "context": _context,
+		"guard_paused": EffectManager.runtime_guard_status().paused}
 	return view
 
-## 仅收尾已自然终局的规则运行态；房主/在线/房间阶段授权由 session 先行校验。
-## peer 是已认证稳定成员 ID，sequence 是该成员最近签发视图的 seq，不是请求序号。
+## 只接收已经生成的正式视图；首次视图建立已知基线，不制造虚假的亮出节点。
+func note_visibility_published(peer: int, view: Dictionary) -> bool:
+	if not view.get("seq") is int or not view.get("observer", observer_for(peer)) is int:
+		return false
+	var observer: int = observer_for(peer)
+	var visible_ids: Array = []
+	_collect_visible_ids(view, visible_ids, {})
+	var known: Dictionary = _visibility_known.get(observer, {})
+	if not _visibility_known.has(observer):
+		for view_id in visible_ids: known[view_id] = true
+		_visibility_known[observer] = known
+		return true
+	var newly_visible: Array = []
+	for view_id in visible_ids:
+		if not known.has(view_id): newly_visible.append(view_id)
+	if newly_visible.is_empty(): return true
+	var objects: Array = []
+	for view_id in newly_visible:
+		if int(view_id) <= 0: return false
+		objects.append(int(view_id))
+	if recorder != null and recorder._recording:
+		if not recorder.record_visibility_node(observer, int(view.seq), objects):
+			error = recorder.error
+			return false
+	for view_id in newly_visible: known[view_id] = true
+	_visibility_known[observer] = known
+	return true
+
+func clear_visibility_history() -> void:
+	_visibility_known.clear()
+
+func _collect_visible_ids(value, result: Array, seen: Dictionary) -> void:
+	if value is Dictionary:
+		if value.get("visible", false) == true and value.get("id") is int and int(value.id) > 0:
+			var view_id: int = int(value.id)
+			if not seen.has(view_id):
+				seen[view_id] = true
+				result.append(view_id)
+		for key in value: _collect_visible_ids(value[key], result, seen)
+	elif value is Array:
+		for item in value: _collect_visible_ids(item, result, seen)
+
 func finish_match_to_lobby(peer: int, sequence: int) -> Dictionary:
-	error = ""
-	if not started:
-		return _finish_rejected("not_started", "当前没有已启动对局")
-	if not GameProgress.is_game_over:
-		return _finish_rejected("not_game_over", "对局尚未结束")
-	if not _issued.has(peer):
-		return _finish_rejected("missing_view", "连接没有当前对局视图")
-	var issued:Dictionary = _issued[peer]
-	if sequence != issued.seq or issued.revision != _revision:
-		return _finish_rejected("stale_view", "视图已过期")
-	if issued.get("observer", -2) != observer_for(peer):
-		return _finish_rejected("observer_changed", "视图观察席位已变更")
-	if _archive_pulse_running:
-		return _finish_rejected("archive_busy", "正在结算回合，请等待最新视图")
-	# 档案提交失败不得释放规则对象，也不得向 session 声称可发布大厅。
-	if not close_archive():
-		var reason:String = error
-		if reason.is_empty() and recorder != null: reason = recorder.error
-		return _finish_rejected("archive_error", reason if not reason.is_empty() else "终局档案关闭失败")
-	GameStart.end_session()
-	driver = preload("res://scripts/match/match_driver.gd").new()
-	_context = null
-	started = false
-	controllers.clear()
-	_issued.clear()
-	_restart_selection.clear()
-	_restart_guard.clear()
-	_restart_seed = null
-	recorder = null
-	_revision += 1
-	return {"ok": true, "code": "finished", "reason": ""}
+	return Lifecycle.finish_match_to_lobby(self, peer, sequence)
+
+func settle_terminal_archive() -> Dictionary:
+	return Lifecycle.settle_terminal_archive(self)
 
 func _finish_rejected(code:String, reason:String) -> Dictionary:
 	_reject(reason)
 	return {"ok": false, "code": code, "reason": reason}
 
-## 仅 Session 管理授权使用；不得由本人 dispatcher 或客户端参数直接调用。
-## seats 已由 Session 证明离线，权威仍整批复核规则资格，再同步执行。
-## 纯查询：仅提供当前批次中仍需要确认的真人控制席；不授予管理权限，也不替代最终整批复验。
 func absent_broadcast_candidates(batch_id: int) -> Array:
-	var candidates: Array = []
-	if not started or not _broadcast_confirmation or not GameProgress.is_battle_broadcast_pending() or batch_id != GameProgress.battle_broadcast_batch_id():
-		return candidates
-	for seat in controllers:
-		var controller = controllers[seat]
-		if seat is int and controller is int and controller > 0 and GameProgress.can_confirm_battle_broadcast(seat, batch_id):
-			candidates.append(seat)
-	candidates.sort()
-	return candidates
+	return Lifecycle.absent_broadcast_candidates(self, batch_id)
 
 func confirm_absent_broadcast(member: int, sequence: int, batch_id: int, seats: Array) -> Dictionary:
-	error = ""
-	var actor: int = observer_for(member)
-	if not started or not _broadcast_confirmation or not _issued.has(member):
-		return _finish_rejected("not_started", "当前没有可确认的对局视图")
-	var issued: Dictionary = _issued[member]
-	if sequence != issued.seq or issued.revision != _revision:
-		return _finish_rejected("stale_view", "视图已过期")
-	if issued.observer != actor:
-		return _finish_rejected("observer_changed", "视图观察席位已变更")
-	if _archive_pulse_running or EffectManager.runtime_guard_status().paused:
-		return _finish_rejected("paused", "规则正在结算或已暂停")
-	if recorder != null and (not recorder._recording or not recorder.error.is_empty()):
-		return _finish_rejected("archive_error", "存档录制不可用，管理操作未确认")
-	if seats.is_empty() or not GameProgress.is_battle_broadcast_pending() or batch_id != GameProgress.battle_broadcast_batch_id():
-		return _finish_rejected("stale_batch", "确认批次无效或已过期")
-	var seen: Dictionary = {}
-	for seat in seats:
-		if not seat is int or seen.has(seat) or not controllers.get(seat) is int or controllers.get(seat, 0) <= 0 or not GameProgress.can_confirm_battle_broadcast(seat, batch_id):
-			return _finish_rejected("invalid_seats", "整批席位必须为未确认的离线真人")
-		seen[seat] = true
-	if not confirm_audit(): return _finish_rejected("audit_error", error)
-	var fact: Dictionary = {"action":"broadcast_confirm_absent", "actor":actor,
-		"member":member, "seats":seats.duplicate(), "batch_id":batch_id, "view_seq":sequence}
-	# 独立 sidecar 不混入 replay 命令序列/规则哈希；意图先持久化，成功再留完成事实。
-	if not _record_broadcast_management(fact, "intent"):
-		return _finish_rejected("audit_error", error)
-	for seat in seats:
-		_run_command("confirm_battle_broadcast", [seat])
-		if not error.is_empty():
-			_revision += 1
-			return _finish_rejected("audit_error", error)
-		var seat_fact: Dictionary = fact.duplicate(true)
-		seat_fact["seat"] = seat
-		if not _record_broadcast_management(seat_fact, "seat_confirmed"):
-			_revision += 1
-			_issued.clear()
-			return _finish_rejected("audit_error", error)
-		if recorder == null:
-			GameLog.record("room_management_seat", actor, seat, "", null, ["broadcast_confirm_absent"], seat_fact)
-	_revision += 1
-	# GameLog 在 RuleState 哈希内；录制局只写 sidecar，不能注入无法 replay 的规则事实。
-	if recorder == null:
-		GameLog.record("room_management", actor, -1, "", null, ["broadcast_confirm_absent"], fact)
-	if not _record_broadcast_management(fact, "completed") or not confirm_audit():
-		_issued.clear()
-		return _finish_rejected("audit_error", error)
-	return {"ok":true, "code":"confirmed", "reason":""}
+	return Lifecycle.confirm_absent_broadcast(self, member, sequence, batch_id, seats)
 
 func _record_broadcast_management(fact: Dictionary, stage: String) -> bool:
-	if _management_folder.is_empty(): return confirm_audit()
-	if _management_journal == null:
-		_management_journal = preload("res://scripts/match/match_journal.gd").new()
-		if not _management_journal.create(_management_folder.path_join("broadcast_management.log"), {"kind":"broadcast_management", "format":1}):
-			return _reject("管理审计创建失败：" + _management_journal.error)
-	var record: Dictionary = fact.duplicate(true)
-	record["stage"] = stage
-	if not _management_journal.append(record) or not _management_journal.flush():
-		return _reject("管理审计写入失败：" + _management_journal.error)
-	return true
+	return Lifecycle.record_broadcast_management(self, fact, stage)
 
 func submit(peer: int, sequence: int, kind: String, args: Dictionary) -> bool:
 	error = ""
@@ -298,6 +211,7 @@ func submit(peer: int, sequence: int, kind: String, args: Dictionary) -> bool:
 
 func _submit(peer: int, sequence: int, kind: String, args: Dictionary) -> bool:
 	error = ""
+	if _exit_vote_paused: return _reject("保存退出投票期间对局已暂停")
 	if not SessionGeneration.validate_context(_context).get("ok", false):
 		return _reject("对局来源已失效")
 	var seat := observer_for(peer)
@@ -323,120 +237,43 @@ func _submit(peer: int, sequence: int, kind: String, args: Dictionary) -> bool:
 		error = str(result.reason)
 	return bool(result.ok)
 
-## 房间管理权由会话按真实连接校验，此处只校验对局与续行版本。
 func guard_diagnostic() -> Dictionary:
-	var effect = EffectManager.runtime_guard_effect()
-	if effect == null:
-		return {}
-	var source = GetEffSourceCard.new().exec(effect)
-	var origin = EffectManager.runtime_guard_root_effect()
-	if source == null and origin != null and origin != effect:
-		source = GetEffSourceCard.new().exec(origin)
-	var pid:int = EffectManager.effect_fact_actor_id(effect)
-	var data:Dictionary = GameData.player_data_library.get(pid, {})
-	var source_name:String = source.get_shown_name() if source != null else EffectManager.effect_source_name(effect)
-	return {"player":pid, "player_name":str(data.get("player_name", "未归属玩家")),
-		"card":source_name if not source_name.is_empty() else "无来源卡牌",
-		"effect":effect.get_shown_name(), "can_restart":not _restart_selection.is_empty(),
-		"can_skip":EffectManager.can_rollback_runtime_guard()}
+	return Lifecycle.guard_diagnostic(self)
 
 func restart_guarded_match() -> bool:
-	error = ""
-	if not confirm_audit(): return false
-	if not started or _restart_selection.is_empty() or not EffectManager.runtime_guard_status().paused:
-		return false
-	# 先验证现有批准模板，已知无法恢复时保留旧局及暂停检查点。
-	if _resolve_restart_assignments().is_empty():
-		return false
-	GameStart.end_session()
-	driver = preload("res://scripts/match/match_driver.gd").new()
-	_context = null
-	_issued.clear()
-	started = false
-	# 结束会话会重载模板；只使用重载后的对象，不复用旧局引用。
-	var assignments:Dictionary = _resolve_restart_assignments()
-	if assignments.is_empty():
-		return false
-	preload("res://scripts/match/rule_random.gd").start_seed(_restart_seed)
-	if not GameStart.game_start(_restart_selection.player_ids, assignments, _restart_selection.order, _restart_guard):
-		return _reject("引擎拒绝重开对局")
-	_context = MatchDriver.capture_runtime_context()
-	if not SessionGeneration.validate_context(_context).get("ok", false):
-		GameStart.end_session()
-		return _reject("重开未建立可验证的规则来源")
-	driver = MatchDriver.new(null, _context)
-	if not confirm_audit():
-		return _reject("事务审计写入失败，重开未确认")
-	_configure_controllers(_restart_selection.controllers)
-	if not _apply_broadcast_declaration(): return false
-	_begin_notification_lifecycle()
-	started = true
-	_revision += 1
-	return true
+	return Lifecycle.restart_guarded_match(self)
 
 func _resolve_restart_assignments() -> Dictionary:
-	var masters:Dictionary = {}
-	var servants:Dictionary = {}
-	for master in GameStart.get_masters_can_use(): masters[master._name] = master
-	for servant in GameStart.get_servants_can_use(): servants[servant._name] = servant
-	var assignments:Dictionary = {}
-	for pid in _restart_selection.assignments:
-		var names:Dictionary = _restart_selection.assignments[pid]
-		if not masters.has(names.master) or not servants.has(names.servant):
-			_reject("批准数据无法恢复原阵容")
-			return {}
-		assignments[pid] = {"master":masters[names.master], "servant":servants[names.servant]}
-	return assignments
+	return Lifecycle.resolve_restart_assignments(self)
 
 func continue_runtime_guard(peer: int, sequence: int, action:String = "guard_continue") -> bool:
-	error = ""
-	if not started or not _issued.has(peer):
-		return _reject("连接没有当前对局视图")
-	if sequence != _issued[peer].seq or _issued[peer].revision != _revision:
-		return _reject("视图已过期")
-	var before:Dictionary = EffectManager.runtime_guard_status()
-	if not before.paused:
-		return _reject("当前没有暂停的规则执行")
-	# 审计故障是可消费的拒绝，不允许真实管理入口伪报成功。
-	var audit = preload("res://scripts/match/match_journal.gd")
-	if not confirm_audit(): return _reject("事务审计不可用，管理操作未确认")
-	var actor:int = observer_for(peer)
-	var accepted:bool = false
-	if action == "guard_continue":
-		accepted = EffectManager.resume_runtime_guard()
-	elif action == "guard_skip":
-		if not EffectManager.skip_runtime_guard():
-			# 恢复后提交审计失败时仍废弃旧视图，不将失败误报为无状态变化。
-			if not audit.audit_error.is_empty(): _revision += 1
-			return _reject("事务审计写入失败，回滚未确认" if not audit.audit_error.is_empty() else "缺少完整回滚检查点，不能跳过效果")
-		accepted = true
-	elif action == "guard_restart":
-		accepted = restart_guarded_match()
-	elif action == "guard_lobby":
-		GameStart.end_session()
-		driver = preload("res://scripts/match/match_driver.gd").new()
-		_context = null
-		started = false
-		controllers.clear()
-		_issued.clear()
-		_restart_selection.clear()
-		_restart_guard.clear()
-		_restart_seed = null
-		preload("res://scripts/match/rule_random.gd").stop_tracking()
-		accepted = true
-	if not accepted:
-		if not audit.audit_error.is_empty():
-			_revision += 1
-			return _reject("事务审计写入失败，管理操作未确认")
-		return _reject(error if not error.is_empty() else "当前没有可继续的规则执行")
-	if not confirm_audit():
-		_revision += 1
-		return _reject("事务审计写入失败，管理操作未确认")
-	GameLog.record("room_management", actor, -1, "", null, [action],
-		{"action": action, "peer": peer, "view_seq": sequence,
-		"paused_before": before.paused, "paused_after": EffectManager.runtime_guard_status().paused})
-	_revision += 1
-	return true
+	if _exit_vote_paused: return _reject("保存退出投票期间对局已暂停")
+	return Lifecycle.continue_runtime_guard(self, peer, sequence, action)
+
+## 登记或撤销一枚「推进暂停」令牌：有任何令牌在手时 step 不推进 AI、不自动结束阶段；真人命令不受影响。
+## owner 为空串时忽略。max_seconds >= 0 时令牌到时自动作废（按 step 传入的 delta 累减，不读真实时钟，
+## 持有者卡死也不会锁死对局）；< 0 表示不限时，由持有者负责撤销。同一 owner 重复登记会刷新剩余时间。
+func hold_advance(owner: String, held: bool, max_seconds: float = -1.0) -> void:
+	if owner.is_empty():
+		return
+	if held:
+		_advance_holds[owner] = max_seconds
+	else:
+		_advance_holds.erase(owner)
+
+func advance_held() -> bool:
+	return not _advance_holds.is_empty()
+
+func _tick_advance_holds(delta: float) -> void:
+	for owner in _advance_holds.keys():
+		var left: float = float(_advance_holds[owner])
+		if left < 0.0:
+			continue
+		left -= maxf(0.0, delta)
+		if left <= 0.0:
+			_advance_holds.erase(owner)
+		else:
+			_advance_holds[owner] = left
 
 func step(delta: float) -> bool:
 	if not confirm_audit(): return false
@@ -447,12 +284,23 @@ func step(delta: float) -> bool:
 	return changed
 
 func _step(delta: float) -> bool:
+	if _exit_vote_paused: return false
 	if _archive_pulse_running:
+		return false
+	if advance_held():
+		_tick_advance_holds(delta)
 		return false
 	if _archive_changed:
 		_archive_changed = false
 		return true
-	if not started or EffectManager.runtime_guard_status().paused:
+	if not started:
+		return false
+	if EffectManager.runtime_guard_status().paused:
+		# 帧间也可能暂停。让当前版本的未暂停视图失效一次，不依赖房主的连接号。
+		for issued:Dictionary in _issued.values():
+			if issued.revision == _revision and not issued.guard_paused:
+				_revision += 1
+				return true
 		return false
 	if GameProgress.is_battle_broadcast_pending():
 		return _step_broadcast_confirmation(delta)
@@ -473,7 +321,7 @@ func _step(delta: float) -> bool:
 		if not _archive_pulse_running:
 			var action:String = driver.prepare_step(delta)
 			if action == "end_current_player_action":
-				changed = bool(_run_command(action, [])) or changed
+				changed = bool(_run_command(action, [true])) or changed
 			elif action == "ai_turn":
 				_run_recorded_driver(action, [GameProgress.current_player_id])
 				changed = true
@@ -508,7 +356,7 @@ func _run_command(kind:String, args:Array, requested_context:Variant = null):
 	var result
 	if recorder == null or not recorder._recording:
 		if kind == "end_current_player_action":
-			result = GameProgress.end_current_player_action(source)
+			result = GameProgress.end_current_player_action(source, args[0] if not args.is_empty() else false)
 		else:
 			var forwarded: Array = args.duplicate()
 			if kind in ["submit_group", "request_manual_activation", "set_card_concealed", "deploy", "move", "deploy_to_area", "submit_option_choice", "submit_active_choice", "cancel_pending_choice", "submit_card_selection", "submit_player_selection", "submit_location_selection"]:
@@ -551,85 +399,26 @@ func _advance_archive_frames() -> void:
 	_revision += 1
 	_archive_changed = true
 
+## 记录器已关闭后结束本局（终局回大厅与作废共用）。
+func end_closed_match() -> void:
+	Lifecycle.end_closed_match(self)
+
 func close_archive() -> bool:
 	var confirmed:bool = confirm_audit()
-	if _management_journal != null:
-		if not _management_journal.flush(): confirmed = false
-		_management_journal.close()
-		_management_journal = null
 	_archive_serial += 1
 	if recorder != null and not recorder.close(): confirmed = false
 	_archive_pulse_running = false
 	_archive_changed = false
 	return confirmed
 
-## 只接受调用方显式绑定；存档是本机来源，原档只读，新目录独立续写。
-func restore_archive(source:String, bindings:Dictionary, target:String, maintenance:Callable = Callable()) -> bool:
-	error = ""
-	if not confirm_audit(): return false
-	if restore_failed_closed or started or _archive_pulse_running or target.is_empty() or DirAccess.dir_exists_absolute(target) or FileAccess.file_exists(target):
-		return _reject("当前不能恢复，或续写目录已存在")
-	var parsed:Dictionary = preload("res://scripts/match/match_journal.gd").new().read_all(source.path_join("match.log"), maintenance)
-	if not parsed.ok or parsed.records.is_empty():
-		return _reject(str(parsed.error) if not parsed.ok else "恢复存档没有初始记录")
-	var header:Dictionary = parsed.records[0]
-	var validation:Dictionary = preload("res://scripts/net/session/recovery_seat_bindings.gd").validate(header, bindings)
-	if not validation.ok:
-		return _reject(validation.error)
-	var journal_script = preload("res://scripts/match/match_journal.gd")
-	if GameStart._started or journal_script.audit_writer != null or journal_script.audit_replaying:
-		return _reject("全局规则或录制器仍活跃，拒绝覆盖原局")
-	var previous_environment:Dictionary = ContentEnvironment.install(LoadHelper.session_data_dir, LoadGame.stored_jsons_path)
-	var candidate = preload("res://scripts/match/match_replay.gd").new()
-	_restore_stage("replay_begin")
-	var accepted:bool = await candidate.restore(source, maintenance)
-	_restore_stage("replay_end")
-	if accepted:
-		_restore_stage("save_restored_begin")
-		accepted = candidate.save_restored_as(target, maintenance)
-		_restore_stage("save_restored_end")
-	if accepted:
-		_restore_stage("resume_recording_begin")
-		accepted = candidate.resume_recording(maintenance)
-		_restore_stage("resume_recording_end")
-	if not accepted or not confirm_audit():
-		var reason:String = candidate.error
-		if reason.is_empty(): reason = "事务审计写入失败，恢复未确认"
-		candidate.close()
-		restore_failed_closed = true
-		ContentEnvironment.restore(previous_environment)
-		GameStart.end_session()
-		journal_script.reset_audit_memory()
-		return _reject(reason)
-	recorder = candidate
-	driver = recorder.driver
-	_context = driver.source_context
-	if not SessionGeneration.validate_context(_context).get("ok", false):
-		candidate.close()
-		restore_failed_closed = true
-		ContentEnvironment.restore(previous_environment)
-		GameStart.end_session()
-		journal_script.reset_audit_memory()
-		return _reject("恢复未建立可验证的规则来源")
-	builder = preload("res://scripts/match/view_builder.gd").new()
-	seat_query = preload("res://scripts/match/match_seat_query.gd").new(builder)
-	_configure_controllers(bindings)
-	_management_folder = target
-	if not _apply_broadcast_declaration():
-		candidate.close()
-		restore_failed_closed = true
-		ContentEnvironment.restore(previous_environment)
-		GameStart.end_session()
-		journal_script.reset_audit_memory()
-		return _reject("播报能力声明审计失败，恢复未确认")
-	_issued.clear()
-	_restart_selection = {"player_ids":header.players.duplicate(), "assignments":header.assignments.duplicate(true), "order":header.order.duplicate(), "controllers":bindings.duplicate()}
-	_restart_guard = header.get("runtime_guard", {}).duplicate(true)
-	_restart_seed = header.seed
-	_begin_notification_lifecycle()
-	started = true
-	_revision += 1
-	return true
+func restore_archive(source:String, bindings:Dictionary, target:String, maintenance:Callable = Callable(), crash_recovery := false) -> bool:
+	if _start_busy or preload("res://scripts/match/match_replay.gd")._maintenance_busy: return false
+	_start_busy = true
+	_restoring_archive = true
+	var accepted:bool = Lifecycle.restore_archive(self, source, bindings, target, maintenance, crash_recovery)
+	_restoring_archive = false
+	_start_busy = false
+	return accepted
 
 func _restore_stage(stage:String) -> void:
 	if OS.get_environment("FD_RESTORE_STAGE_TIMING") != "1": return

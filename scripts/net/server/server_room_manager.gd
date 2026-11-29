@@ -11,8 +11,6 @@ var storage_root: String = "user://server_rooms"
 ## 本机部署职责，不接受公开 settings 覆盖；LAN/P2P 由房主机器创建此管理器。
 var authority_host_mode:String = "dedicated"
 const AUTHORITY_HOST_MODES = ["lan", "p2p", "dedicated"]
-var record_matches:bool = false
-var transaction_log:bool = true
 var recovery_key_mismatch:String = "reject"
 var recovery_inheritance:String = "host_select"
 var identity_binding_required:bool = false
@@ -217,7 +215,7 @@ func runtime_admission_error(config:Dictionary, exclude_id:String = "") -> Strin
 			return "内部端口与未释放实例冲突"
 	if typeof(config.get("supervisor_timeout_seconds")) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(config.supervisor_timeout_seconds)) or float(config.supervisor_timeout_seconds) != supervisor_timeout_seconds:
 		return "监督预算与当前策略不一致"
-	for key in ["transaction_log", "record_matches", "recovery_key_mismatch", "recovery_inheritance"]:
+	for key in ["recovery_key_mismatch", "recovery_inheritance"]:
 		if config.get(key) != get(key): return "恢复安全策略与当前策略不一致"
 	var data_root = config.get("data_root")
 	if not data_root is String or not RecoveryPaths.checked(approved_data_root, data_root) or not RecoveryPaths.tree(approved_data_root, data_root, [20000]):
@@ -233,11 +231,10 @@ func configure_server_policy(policy:Dictionary) -> bool:
 	if not policy.get("authority_host_mode") is String or policy.authority_host_mode not in AUTHORITY_HOST_MODES:
 		error = "权威位置策略无效"
 		return false
-	if not policy.get("transaction_log") is bool or not policy.get("recovery_key_mismatch") is String or policy.recovery_key_mismatch != "reject" or not policy.get("recovery_inheritance") is String or policy.recovery_inheritance != "host_select":
+	if not policy.get("recovery_key_mismatch") is String or policy.recovery_key_mismatch != "reject" or not policy.get("recovery_inheritance") is String or policy.recovery_inheritance != "host_select":
 		error = "服务端策略字段无效"
 		return false
 	authority_host_mode = policy.authority_host_mode
-	transaction_log = policy.transaction_log
 	recovery_key_mismatch = policy.recovery_key_mismatch
 	recovery_inheritance = policy.recovery_inheritance
 	return true
@@ -395,7 +392,7 @@ func release_process_for_binding(binding:Dictionary, request_id:String) -> bool:
 static func valid_ready_report(room:Dictionary, report:Variant) -> bool:
 	if not report is Dictionary: return false
 	if not report.get("capabilities") is Dictionary: return false
-	for key in ["root_transaction_rollback", "can_rollback_now", "execution_trace", "root_transaction_audit", "transaction_audit_persistence_enabled", "match_recording_enabled", "process_restart_is_rollback"]:
+	for key in ["root_transaction_rollback", "can_rollback_now", "execution_trace", "root_transaction_audit", "process_restart_is_rollback"]:
 		if not report.capabilities.get(key) is bool: return false
 	if report.capabilities.process_restart_is_rollback: return false
 	return report.get("ok") == true and report.get("room_id") == room.id and report.get("id") == room.id and report.get("port") == room.port and report.get("pid") == room.pid and report.get("instance_id") == room.instance_id and valid_instance_id(report.instance_id) and report.get("instance") == room.instance_id and report.get("authority_host_mode") == room.authority_host_mode
@@ -480,7 +477,7 @@ func create_room(name: String, settings: Dictionary, data_root: String) -> Strin
 	if port < 0:
 		error = "配置的内部端口范围内无可绑定端口"
 		return ""
-	var admission_error:String = runtime_admission_error({"port":port,"authority_host_mode":authority_host_mode,"data_root":data_root,"supervisor_timeout_seconds":supervisor_timeout_seconds,"transaction_log":transaction_log,"record_matches":record_matches,"recovery_key_mismatch":recovery_key_mismatch,"recovery_inheritance":recovery_inheritance})
+	var admission_error:String = runtime_admission_error({"port":port,"authority_host_mode":authority_host_mode,"data_root":data_root,"supervisor_timeout_seconds":supervisor_timeout_seconds,"recovery_key_mismatch":recovery_key_mismatch,"recovery_inheritance":recovery_inheritance})
 	if not admission_error.is_empty():
 		error = admission_error
 		return ""
@@ -498,7 +495,7 @@ func create_room(name: String, settings: Dictionary, data_root: String) -> Strin
 	stored_settings["_gateway_identity_required"] = identity_binding_required
 	if stored_settings.has("runtime_guard"):
 		stored_settings.runtime_guard = preload("res://scripts/match/rule_budget.gd").encode_json_config(stored_settings.runtime_guard)
-	if not write_configuration(directory.path_join("config.json"), {"id": id, "name": name, "settings": stored_settings, "data_root": ProjectSettings.globalize_path(data_root), "directory": ProjectSettings.globalize_path(directory), "port": port, "supervisor_timeout_seconds": supervisor_timeout_seconds, "record_matches":record_matches, "transaction_log":transaction_log, "recovery_key_mismatch":recovery_key_mismatch, "recovery_inheritance":recovery_inheritance, "authority_host_mode":authority_host_mode, "instance_id":instance_id,"room_runtime":room_runtime.duplicate(true),"broadcast_confirmation_capable":_broadcast_confirmation_capable}):
+	if not write_configuration(directory.path_join("config.json"), {"id": id, "name": name, "settings": stored_settings, "data_root": ProjectSettings.globalize_path(data_root), "directory": ProjectSettings.globalize_path(directory), "port": port, "supervisor_timeout_seconds": supervisor_timeout_seconds, "recovery_key_mismatch":recovery_key_mismatch, "recovery_inheritance":recovery_inheritance, "authority_host_mode":authority_host_mode, "instance_id":instance_id,"room_runtime":room_runtime.duplicate(true),"broadcast_confirmation_capable":_broadcast_confirmation_capable}):
 		error = "无法写入房间启动配置"
 		return ""
 	var arguments:PackedStringArray = Bootstrap.role_scene_arguments("--server-room-worker", PackedStringArray(["--headless", "--audio-driver", "Dummy", "--path", ProjectSettings.globalize_path("res://"), "--log-file", ProjectSettings.globalize_path(log_file)]), PackedStringArray([ProjectSettings.globalize_path(directory.path_join("config.json")), ProjectSettings.globalize_path(_approved_root()), ProjectSettings.globalize_path(storage_root)]))

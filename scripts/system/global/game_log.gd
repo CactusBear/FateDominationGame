@@ -11,11 +11,7 @@ extends RefCounted
 #用 static 存放（与 LoadAttack._attack_datas 同一种做法），不注册 autoload，
 #也正因此不引用任何 autoload——当前回合/阶段由外部 set_context 推进。
 
-#保留多少个回合的日志。<=0 表示整局都留着（默认）
-static var _live_context:Dictionary = {"round":0, "phase":"", "max_rounds":0}
-static var max_rounds:int:
-	get: return _context_view().get("max_rounds", 0)
-	set(value): _write_context("max_rounds", value)
+static var _live_context:Dictionary = {"round":0, "phase":""}
 
 static var _live_journal := EventJournal.new()
 static var _live_trace := ExecutionTrace.new()
@@ -36,6 +32,7 @@ static var _trace:
 		else: _live_trace = value
 # 展示票据独立于 _journal 的规则对象图；回滚不能复活已 abort 的 generation。
 static var _live_fact_delivery = preload("res://scripts/system/global/fact_delivery.gd").new()
+static var _record_hooks:Array = []
 static var _fact_delivery:
 	get:
 		if FactDomain.current_frame().status == "COMPLETED":
@@ -60,9 +57,11 @@ static var _rule_fact_scopes:Array:
 	get:
 		var state = fact_service_view()
 		return state.scopes if state != null else []
+const LogSnapshot = preload("res://scripts/system/global/game_log_snapshot.gd")
 const RuleFactGeneration = preload("res://scripts/system/session_generation.gd")
 const FactDomain = preload("res://scripts/system/atomic_execution_domain.gd")
 const FactPlan = preload("res://scripts/system/atomic_action_plan.gd")
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 static var _fact_services:Dictionary = {}
 static var _fact_faults:Dictionary = {}
 
@@ -186,50 +185,17 @@ class ShadowSink extends RefCounted:
 static func new_shadow_sink() -> ShadowSink:
 	return ShadowSink.new()
 
-# context 必须是调用者原始来源，缺省不补当前票；只捕获明确日志字段。
 static func capture_rule_facts(context):
-	if fact_service_view() == null: return null
-	if not RuleFactGeneration.validate_context(context).ok: return null
-	var state = RuleFactScope.new()
-	state.context = context
-	state.journal = _journal
-	state.trace = _trace
-	# raw counters 先 reattach，后写旧 scalar ABI；readonly 预检也覆盖原 counter 根。
-	state.trace_fields = {"_counters":_trace._counters, "calls":_trace.calls, "next_execution_id":_trace.next_execution_id,
-		"next_call_id":_trace.next_call_id, "execution_stack":_trace.execution_stack,
-		"call_stack":_trace.call_stack, "loop_stack":_trace.loop_stack, "loop_depths":_trace.loop_depths}
-	if not state.trace_containers.capture(state.trace_fields.values()): return null
-	state.journal_state = _journal.capture_rule_state()
-	if state.journal_state == null: return null
-	state.log_context = [current_round, current_phase, max_rounds]
-	_rule_fact_scopes.append(state)
-	return state
+	return LogSnapshot.capture_rule_facts(GameLog, context)
 
 static func _owns_rule_facts(state) -> bool:
-	return state is RuleFactScope and not _rule_fact_scopes.is_empty() and is_same(_rule_fact_scopes.back(), state) and is_same(_journal, state.journal) and is_same(_trace, state.trace) and RuleFactGeneration.validate_context(state.context).ok
+	return LogSnapshot.owns_rule_facts(GameLog, state)
 
 static func restore_rule_facts(state) -> bool:
-	if fact_service_view() == null: return false
-	if not _owns_rule_facts(state): return false
-	# 全部预验证在第一次写入前；异常连接/只读容器不伪称恢复完成。
-	if not _journal.can_restore_rule_state(state.journal_state) or not state.trace_containers.can_restore(): return false
-	if not _journal.restore_rule_state(state.journal_state): return false
-	if not state.trace_containers.restore(): return false
-	for key in state.trace_fields: _trace.set(key, state.trace_fields[key])
-	current_round = state.log_context[0]
-	current_phase = state.log_context[1]
-	max_rounds = state.log_context[2]
-	_rule_fact_scopes.pop_back()
-	state.release()
-	return true
+	return LogSnapshot.restore_rule_facts(GameLog, state)
 
 static func release_rule_facts(state) -> bool:
-	if fact_service_view() == null: return false
-	if not _owns_rule_facts(state): return false
-	if not _journal.release_rule_state(state.journal_state): return false
-	_rule_fact_scopes.pop_back()
-	state.release()
-	return true
+	return LogSnapshot.release_rule_facts(GameLog, state)
 
 
 
@@ -292,6 +258,7 @@ static func reset_fact_delivery() -> void:
 static func set_context(round_num:int, phase_name:String) -> void:
 	current_round = round_num
 	current_phase = phase_name
+	# 当前回合/阶段是派生视图（D52.3）：源字段在 GameProgress.current_round/current_phase_index，读档后重算。
 
 
 #记一条事实，返回它的隔离副本。object 保留场上对象引用（效果链要靠它取卡）；
@@ -300,13 +267,41 @@ static func record(type:String, actor:int = -1, target:int = -1, place:String = 
 		object = null, tags:Array = [], params:Dictionary = {}) -> Dictionary:
 	var state = fact_service_view()
 	if state == null: return {}
+	var result:Dictionary
 	if state is FactDomainState:
 		var admitted:Dictionary = state.graph.admit([object, tags, params])
 		if admitted.status != "COMPLETED":
 			_domain_unsupported(admitted.reason)
 			return {}
-		return _record_into(state.journal, current_round, current_phase, type, actor, target, place, admitted.value[0], admitted.value[1], admitted.value[2])
-	return _record_into(state.journal, current_round, current_phase, type, actor, target, place, object, tags, params)
+		result = _record_into(state.journal, current_round, current_phase, type, actor, target, place, admitted.value[0], admitted.value[1], admitted.value[2])
+	else:
+		result = _record_into(state.journal, current_round, current_phase, type, actor, target, place, object, tags, params)
+	for hook in _record_hooks.duplicate():
+		if hook.is_valid(): hook.call(result)
+	return result
+
+static func restore_fact(fact:Dictionary) -> bool:
+	return LogSnapshot.restore_fact(fact_service_view(), fact, Callable(GameLog, "_record_into"))
+
+static func retract_fact(fact:Dictionary) -> bool:
+	return LogSnapshot.retract_fact(fact_service_view(), fact)
+
+static func fact_tail_matches(facts:Array) -> bool:
+	return LogSnapshot.fact_tail_matches(fact_service_view(), facts)
+
+static func _stored_fact(fact:Dictionary) -> Dictionary:
+	return LogSnapshot.stored_fact(fact)
+
+static func add_record_hook(hook:Callable) -> bool:
+	if not hook.is_valid() or _record_hooks.has(hook): return false
+	_record_hooks.append(hook)
+	return true
+
+static func remove_record_hook(hook:Callable) -> bool:
+	var index:int = _record_hooks.find(hook)
+	if index < 0: return false
+	_record_hooks.remove_at(index)
+	return true
 
 static func _record_into(journal:EventJournal, round_num:int, phase_name:String,
 		type:String, actor:int, target:int, place:String, object, tags:Array, params:Dictionary) -> Dictionary:
@@ -360,14 +355,6 @@ static func record_resource_payment(prefix:String, player_id:int, before, now, p
 		return null
 	return record(prefix + "_decrease", player_id, -1, "", source, [prefix + "_spend"],
 		{"delta": -spent, "now": now, "spent": spent, "purpose": purpose})
-
-
-#回合推进时调用：裁掉超过保留上限的旧条目
-static func begin_round() -> void:
-	if fact_service_view() == null: return
-	if max_rounds <= 0:
-		return
-	_journal.trim_rounds(current_round - max_rounds + 1)
 
 
 static func reset() -> void:
@@ -443,58 +430,14 @@ static func all_func_calls() -> Array:
 
 
 static func _effect_context(effect) -> Dictionary:
-	return {
-		"round" : current_round,
-		"phase" : current_phase,
-		"effect_name" : effect._name if effect != null else "",
-		"trigger_player_id" : effect._trigger_player_id if effect != null else -1,
-		"trigger_time_points" : (effect._trigger_time_points.duplicate() if effect != null else []),
-	}
+	return LogSnapshot.effect_context(effect, current_round, current_phase)
 
 
-#事实日志用：数值记成数字、容器深拷贝，对象保留引用（data 里极少数要保留的引用）
 static func _freeze(value, memo:Array = []):
-	if value is BaseNumber: return value.number
-	if value is Array or value is Dictionary:
-		for pair in memo:
-			if is_same(pair[0], value): return pair[1]
-		var copied = [] if value is Array else {}
-		memo.append([value, copied])
-		if value is Array:
-			for item in value: copied.append(_freeze(item, memo))
-		else:
-			for key in value: copied[key] = _freeze(value[key], memo)
-		return copied
-	return value
+	return LogSnapshot.freeze(value, memo)
 
 
-#执行日志用：数值记成数字、活对象只记身份（类型+名字+实例 id），不把活对象塞进历史
 static func _snapshot(value):
-	if value is BaseNumber:
-		return value.number
-	if value is Array:
-		var copied:Array = []
-		for item in value:
-			copied.append(_snapshot(item))
-		return copied
-	if value is Dictionary:
-		var copied:Dictionary = {}
-		for key in value:
-			copied[key] = _snapshot(value[key])
-		return copied
-	if value is Object:
-		var identity_object:Object = value
-		var state = fact_service_view()
-		if state is FactDomainState:
-			var bound:Dictionary = state.graph._lookup(value, true)
-			if not bound.found:
-				_domain_unsupported("unbound_trace_object_identity")
-				return null
-			identity_object = bound.value
-		var script = value.get_script()
-		return {
-			"object_class" : script.resource_path.get_file().get_basename() if script != null else "",
-			"object_name" : (value as BaseObject)._name if value is BaseObject else "",
-			"object_id" : identity_object.get_instance_id(),
-		}
-	return value
+	var state = fact_service_view()
+	var domain_state = state if state is FactDomainState else null
+	return LogSnapshot.snapshot(value, domain_state, Callable(GameLog, "_domain_unsupported"))

@@ -31,7 +31,7 @@ func exec(card:BaseCard, face_index = -1):
 		owner_id = CardZones.owner_of(card)
 	var old_name:String = card.get_shown_name()
 	_copy_face(face, card)
-	card._face_index = index
+	SetProperty.new().exec(card, "_face_index", index)
 	face.del()
 	if owner_id != -1:
 		EffectManager.register_effects(card._effects, owner_id)
@@ -62,40 +62,44 @@ func _card_type(card:BaseCard) -> String:
 #把新一面的卡面字段与效果搬到原来这张牌上。数值对象就地改值：
 #别处（numbers、玩家合计威力的计算）持有的是同一个 BaseNumber 引用
 func _copy_face(face:BaseCard, card:BaseCard) -> void:
-	card._name = face._name
-	card._shown_name = face._shown_name
-	card._card_img = face._card_img
-	card._zoom_kind = face._zoom_kind
-	card._attributes = face._attributes.duplicate()
-	card._keywords = face._keywords.duplicate()
-	card._alias_names = face._alias_names.duplicate()
+	#每个牌面字段都走已有的属性写入口：它内部按保存声明解析归属并上报（plan:70），
+	#翻面不另写一套记录，也不直接赋值绕过上报。
+	SetProperty.new().exec(card, "_name", face._name)
+	SetProperty.new().exec(card, "_shown_name", face._shown_name)
+	SetProperty.new().exec(card, "_card_img", face._card_img)
+	SetProperty.new().exec(card, "_zoom_kind", face._zoom_kind)
+	SetProperty.new().exec(card, "_attributes", face._attributes.duplicate())
+	SetProperty.new().exec(card, "_keywords", face._keywords.duplicate())
+	SetProperty.new().exec(card, "_alias_names", face._alias_names.duplicate())
 	if face._card_back_img != "":
-		card._card_back_img = face._card_back_img
+		SetProperty.new().exec(card, "_card_back_img", face._card_back_img)
 	if card is BaseHandCard and face is BaseHandCard:
 		var id:int = _player_of(card)
 		var counted:bool = id >= 0 and CardCountsPower.new().exec(card, id)
 		var old_power:int = card._power.number
 		card._cost.set_num(face._cost)
 		card._power.set_num(face._power)
-		card._play_requirements = face._play_requirements.duplicate(true)
-		card._shown_notes = face._shown_notes.duplicate()
-		card._need_extra_play = face._need_extra_play
+		SetProperty.new().exec(card, "_play_requirements", face._play_requirements.duplicate(true))
+		SetProperty.new().exec(card, "_shown_notes", face._shown_notes.duplicate())
+		SetProperty.new().exec(card, "_need_extra_play", face._need_extra_play)
 		#场上计入威力的牌换面后威力变了，玩家的合计威力同步差值（与 EditCardPower 同一口径）
 		if counted:
 			(GameDataManager.get_player_data(id)["power"] as BaseNumber).add(BaseNumber.new(card._power.number - old_power))
 	if card is BaseAttack and face is BaseAttack:
-		card._category = face._category
+		SetProperty.new().exec(card, "_category", face._category)
 	if card is BaseSkill and face is BaseSkill:
-		card._ignore_limit = face._ignore_limit
+		#1a 已把该字段的上报接在 setter 上，这里直接用 setter，不再走属性名记第二遍
+		card.set_ignore_limit(face._ignore_limit)
 	if card is BaseEvent and face is BaseEvent:
 		card._score.set_num(face._score)
 	if card is BaseSituation and face is BaseSituation:
 		card._magic.set_num(face._magic)
 	card.effect_numbers.clear()
-	card._effects = face._effects
-	face._effects = []
+	SetLocation.ReplayChanges.track_container(card.effect_numbers)
+	SetProperty.new().exec(card, "_effects", face._effects)
+	SetProperty.new().exec(face, "_effects", [])
 	for eff in card._effects:
-		eff.from = card
+		SetProperty.new().exec(eff, "from", card)
 		eff.register_numbers_to_source()
 
 

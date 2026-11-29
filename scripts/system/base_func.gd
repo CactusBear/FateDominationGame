@@ -31,12 +31,12 @@ class RegisteredCallable extends RefCounted:
 		if arguments.is_empty() or not is_same(arguments[-1], self):
 			return null
 		arguments.pop_back()
-		if not BaseFunc._callable_capability_valid(callback, []) or not LoadHelper._runtime_descriptors_supported(arguments, []):
+		if not BaseFunc._callable_capability_valid(callback, []) or not EffectDescriptorCheck.runtime_supported(arguments, []):
 			return null
 		return callback.callv(arguments)
 
 func execution_capability_status() -> Dictionary:
-	if _self_var_index != -1 or not _callable_capability_valid(_definition_callable, []) or not LoadHelper._runtime_descriptors_supported(_parameters, []) or not LoadHelper._runtime_descriptors_supported(_condition, []):
+	if _self_var_index != -1 or not _callable_capability_valid(_definition_callable, []) or not EffectDescriptorCheck.runtime_supported(_parameters, []) or not EffectDescriptorCheck.runtime_supported(_condition, []):
 		return {"ok":false, "status":&"unknown", "reason":&"undeclared_interpreter_capability"}
 	return {"ok":true, "reason":&"registered_interpreter"}
 
@@ -55,7 +55,7 @@ static func _callable_capability_valid(callback:Callable, visited:Array) -> bool
 		return _callable_capability_valid(receiver.callback, visited)
 	if LoadHelper.registered_callable_script(callback) == null:
 		return false
-	return LoadHelper._runtime_descriptors_supported(callback.get_bound_arguments(), visited)
+	return EffectDescriptorCheck.runtime_supported(callback.get_bound_arguments(), visited)
 
 static func _registered_callable(callback:Callable) -> Callable:
 	if not _callable_capability_valid(callback, []):
@@ -82,7 +82,7 @@ class RuntimeCallable extends RefCounted:
 			return null
 		if not BaseFunc._value_source_valid(callback, context, []) or not BaseFunc._value_source_valid(arguments, context, [], true):
 			return null
-		if not BaseFunc._callable_capability_valid(callback, []) or not LoadHelper._runtime_descriptors_supported(arguments, []):
+		if not BaseFunc._callable_capability_valid(callback, []) or not EffectDescriptorCheck.runtime_supported(arguments, []):
 			return null
 		var result = callback.callv(arguments)
 		if not SessionGeneration.validate_context(context).get("ok", false):

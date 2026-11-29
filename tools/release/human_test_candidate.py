@@ -271,16 +271,18 @@ def validate_handoff_claims(manifest, formal_validated):
     reject_final_claims(manifest, "ZIP_MANIFEST")
 
 
-def launcher_files(declaration, role):
-    """Require declared package entries; never generate or discover launchers."""
-    name = {"client": "START-CLIENT.cmd", "server": "START-SERVER.cmd",
-            "signaling": "START-SIGNALING.cmd"}[role]
-    required = (name, "Launch-HumanTest.ps1")
+# 双击 EXE 直启：client 靠 test-users/ 声明多开身份，server/signaling 无参数时读同目录配置。
+ROLE_ENTRY_FILES = {"client": ("test-users/README.txt",), "server": ("server.cfg",), "signaling": ("signaling.json",)}
+
+
+def entry_files(declaration, role):
+    """Require declared package entries; never generate or discover them."""
+    required = ROLE_ENTRY_FILES[role]
     runtime = declaration.get("runtime_files", [])
     for destination in required:
         matches = [item for item in runtime if item.get("target") == destination]
         if len(matches) != 1:
-            raise CandidateError("DECLARED_LAUNCHER_REQUIRED: " + role + ":" + destination)
+            raise CandidateError("DECLARED_ENTRY_REQUIRED: " + role + ":" + destination)
         safe_rel(matches[0]["source"])
     return required
 
@@ -304,8 +306,8 @@ def write_readme(root: Path, document, source_fingerprint: str, source_readback,
 
 ## 先看这里
 
-- 只需要客户端：运行 `client/START-CLIENT.cmd`；若交付物只含 client，则不要寻找 server/signaling 目录。
-- 三个启动脚本不接受命令行参数；client 通过 FD_CLIENT_PROFILE 或提示选择 host/guest。server/signaling 固定读取同目录 server.cfg/signaling.json，并以 --headless 和对应业务角色参数启动。脚本不猜部署地址/端口、不生成凭据；服务按已审核配置监听。
+- 只需要客户端：双击 `client/FateDomination.exe`；若交付物只含 client，则不要寻找 server/signaling 目录。
+- 没有启动脚本，三个程序都直接双击 EXE。client 自动使用第一个空闲的 test-users/playerN 身份目录（同时再开一个就是 player2，依此类推），无需选择。server/signaling 无参数时固定读取同目录 server.cfg/signaling.json。不猜部署地址/端口、不生成凭据；服务按已审核配置监听。
 - server/signaling 仅在部署者给出目标配置后启动；凭据只能通过产品正常 UI 生成。
 - 包内没有 `tests/`、`reports/`、`devmcp/`、`source/` 或 `savedkeys/`。
 
@@ -313,9 +315,9 @@ def write_readme(root: Path, document, source_fingerprint: str, source_readback,
 
 {role_lines}
 
-- `client/START-CLIENT.cmd`：真人客户端入口，不接受命令行参数，不向 EXE 追加产品参数；按提示选 host/guest，或用 FD_CLIENT_PROFILE 指定。
-- `server/START-SERVER.cmd`：服务端入口（如包含），不内置地址/公网端口。
-- `signaling/START-SIGNALING.cmd`：信令入口（如包含），不内置地址/公网端口。
+- `client/FateDomination.exe`：真人客户端入口；双击直接启动，自动分配空闲的 playerN 身份目录。
+- `server/FateServer.console.exe`：服务端入口（如包含，带控制台窗口），读同目录 server.cfg，不内置地址/公网端口。
+- `signaling/FateSignaling.console.exe`：信令入口（如包含，带控制台窗口），读同目录 signaling.json，不内置地址/公网端口。
 
 ## 冻结与验收身份
 
@@ -349,10 +351,9 @@ def copy_roles(root: Path, document, included_roles):
         row = document["roles"][role]
         package = Path(row["package"]).resolve()
         expected = row["package_files"]
-        launcher_name, helper_name = launcher_files(row["declaration"], role)
-        for rel in (launcher_name, helper_name):
+        for rel in entry_files(row["declaration"], role):
             if rel not in expected:
-                raise CandidateError("PACKAGE_DECLARED_LAUNCHER_MISSING: " + role + ":" + rel)
+                raise CandidateError("PACKAGE_DECLARED_ENTRY_MISSING: " + role + ":" + rel)
         actual = freeze.package_audit.manifest(package) if hasattr(freeze, "package_audit") else None
         # round56.validate_roles already checked the exact package; repeat the source readback here.
         if actual is None:
@@ -373,8 +374,8 @@ def copy_roles(root: Path, document, included_roles):
             if sha(dst) != digest:
                 raise CandidateError("COPIED_PACKAGE_HASH_MISMATCH: " + role + ":" + rel)
         exe = row["declaration"]["executable"]
-        # Launchers/helper are already hash-verified package files. Do not rewrite them.
-        copied[role] = {"files": expected, "executable": exe, "launcher": f"{role}/{launcher_name}"}
+        # Entry files are already hash-verified package files. Do not rewrite them.
+        copied[role] = {"files": expected, "executable": exe, "launcher": f"{role}/{exe}"}
     return copied
 
 
@@ -388,7 +389,7 @@ def copy_quickstart(root: Path):
     if sha(target) != source_digest:
         raise CandidateError("HUMAN_TEST_QUICKSTART_HASH_MISMATCH")
     text = target.read_text(encoding="utf-8")
-    if "client/START-CLIENT.cmd" not in text:
+    if "client/FateDomination.exe" not in text:
         raise CandidateError("HUMAN_TEST_QUICKSTART_CLIENT_LAUNCHER_REFERENCE_REQUIRED")
     return {"path": "docs/" + QUICKSTART.name, "sha256": source_digest}
 
@@ -547,12 +548,10 @@ def verify_zip(args):
         for role in included_roles:
             row = document["roles"][role]
             executable = row["declaration"]["executable"]
-            launcher_name, helper_name = launcher_files(row["declaration"], role)
-            launcher_rel = f"{role}/{launcher_name}"
-            expected_roles[role] = {"files": row["package_files"], "executable": executable, "launcher": launcher_rel}
-            for rel in (launcher_name, helper_name):
+            expected_roles[role] = {"files": row["package_files"], "executable": executable, "launcher": f"{role}/{executable}"}
+            for rel in entry_files(row["declaration"], role):
                 if rel not in row["package_files"]:
-                    raise CandidateError("PACKAGE_DECLARED_LAUNCHER_MISSING: " + role + ":" + rel)
+                    raise CandidateError("PACKAGE_DECLARED_ENTRY_MISSING: " + role + ":" + rel)
             for rel, digest in row["package_files"].items():
                 name = role + "/" + safe_rel(rel)
                 expected_names.add(name)

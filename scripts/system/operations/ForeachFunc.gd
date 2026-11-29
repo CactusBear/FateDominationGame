@@ -30,8 +30,9 @@ func exec(body, arr:Array, parameter_index:int = 0):
 		# 空循环体没有内部检查点，仍须按原迭代游标检查协作预算。
 		if bodies.is_empty() and not EffectManager.runtime_guard_checkpoint(state):
 			return state.last_result
-		state["item_present"] = idx < arr.size()
-		state.item = arr[idx] if state.item_present else null
+		if not state.has("item_present"):
+			state["item_present"] = idx < arr.size()
+			state.item = arr[idx] if state.item_present else null
 		GameLog.push_loop(idx)
 		while int(state.body_index) < bodies.size():
 			var boundary:Dictionary = _loop_source_status(context)
@@ -50,7 +51,7 @@ func exec(body, arr:Array, parameter_index:int = 0):
 				while paras.size() <= parameter_index:
 					paras.append(null)
 				if paras[parameter_index] == null:
-					paras[parameter_index] = arr[idx]
+					paras[parameter_index] = state.item
 				desc["parameters"] = paras
 
 			var res = EffectManager.run_func_descriptor(desc, effect, context)
@@ -59,15 +60,19 @@ func exec(body, arr:Array, parameter_index:int = 0):
 			if not returned.ok:
 				GameLog.pop_loop()
 				return returned
-			if EffectManager.runtime_guard_status().paused:
+			if EffectManager.runtime_guard_status().paused or EffectManager.loop_choice_pending():
 				GameLog.pop_loop()
 				return state.last_result
 			if res[0]:
 				state.last_result = res[1]
 			state.body_index += 1
+			if EffectManager.pause_loop_for_choice(state):
+				GameLog.pop_loop()
+				return state.last_result
 		GameLog.pop_loop()
 		state.iteration = idx + 1
 		state.body_index = 0
+		state.erase("item_present")
 	return state.last_result
 
 # 纯查询共享来源门，不读取 current、不绑定，也不把来源拒绝构造成可恢复暂停。

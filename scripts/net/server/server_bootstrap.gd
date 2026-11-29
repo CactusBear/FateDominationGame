@@ -31,7 +31,7 @@ static func prepare_loader(loader:Node) -> void:
 		loader.add_child(router)
 
 # 两种入口共用字段、角色与 CFG 展平规则；不依赖任何游戏脚本。
-const CONFIGURATION_FIELDS:Array = ["port", "bind_address", "data_root", "storage_root", "max_rooms", "max_clients", "internal_port_base", "internal_port_count", "startup_seconds", "status_file", "p2p_signaling", "record_matches", "data", "server_name", "motd", "relay", "roles", "console_dir", "max_room_control_requests", "shutdown_seconds", "identity_registry", "identity_attempts_per_second", "identity_profile_max_bytes", "authority_host_mode", "transaction_log", "recovery_key_mismatch", "recovery_inheritance", "room_runtime"]
+const CONFIGURATION_FIELDS:Array = ["port", "bind_address", "data_root", "storage_root", "max_rooms", "max_clients", "internal_port_base", "internal_port_count", "startup_seconds", "status_file", "p2p_signaling", "data", "server_name", "motd", "relay", "roles", "console_dir", "max_room_control_requests", "shutdown_seconds", "identity_registry", "identity_attempts_per_second", "identity_profile_max_bytes", "authority_host_mode", "recovery_key_mismatch", "recovery_inheritance", "room_runtime"]
 const SIGNALING_FIELDS:Array = ["port", "bind_address", "max_rooms", "max_clients", "p2p_signaling", "relay", "roles"]
 
 static func configuration_error(configuration:Dictionary, signaling_only:bool = false) -> String:

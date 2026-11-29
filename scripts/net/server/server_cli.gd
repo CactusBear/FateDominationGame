@@ -16,6 +16,9 @@ var shutdown = preload("res://scripts/net/server/server_shutdown.gd").new()
 func _ready() -> void:
 	var arguments := OS.get_cmdline_user_args()
 	arguments.erase("--server-gateway")
+	# 双击直启：无参数时读 exe 同目录 server.cfg（与信令端读 signaling.json 一致）。
+	if arguments.is_empty() and not OS.has_feature("editor"):
+		arguments = PackedStringArray(["--config", OS.get_executable_path().get_base_dir().path_join("server.cfg")])
 	if arguments.size() != 2 or arguments[0] != "--config":
 		_fail("启动方式：--server-gateway --config 本机配置.json 或 server.cfg")
 		return
@@ -87,14 +90,11 @@ func _ready() -> void:
 	if not configuration.get("relay",{}) is Dictionary or not signaling.configure(configuration.get("relay",{})):
 		_fail("信令配置无效：" + signaling.error)
 		return
-	if roles.has("game"): gateway.manager.storage_root = configuration.storage_root
-	if not configure_deployment_data_root(configuration.data_root):
+	if roles.has("game"): gateway.manager.storage_root = LoadHelper.resolve_path(configuration.storage_root)
+	# 相对 data_root 按 exe 目录解析（与局域网房主 deployment_data_root 一致）。
+	if not configure_deployment_data_root(LoadHelper.resolve_path(configuration.data_root)):
 		_fail("服务端本机批准数据目录无效或包含链接")
 		return
-	if not configuration.get("record_matches", true) is bool:
-		_fail("record_matches 必须是显式布尔开关")
-		return
-	gateway.manager.record_matches = configuration.get("record_matches", true)
 	gateway.manager.max_rooms = int(configuration.get("max_rooms", 16))
 	gateway.manager.internal_port_base = int(configuration.get("internal_port_base", 52000))
 	gateway.manager.internal_port_count = int(configuration.get("internal_port_count", gateway.manager.internal_port_count))

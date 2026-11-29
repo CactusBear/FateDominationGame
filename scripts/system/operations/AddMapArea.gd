@@ -17,9 +17,6 @@ func exec(area_data:Dictionary, link_from:BaseMapArea = null, link_to:BaseMapAre
 	if areas.is_empty():
 		return null
 	var area:BaseMapArea = areas[0]
-	#BaseMapArea 构造时会自己登记进 MapData.areas，这里只补上没登记的情况
-	if !MapData.areas.has(area):
-		MapData.areas.append(area)
 	for loc in area._locations:
 		if loc is BaseLocation:
 			loc.from = area

@@ -1,6 +1,8 @@
 extends Node
 class_name Attributes
 
+const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+
 
 #卡牌属性。卡面左上角的属性旗标，一张卡可以同时具有多个属性。
 #属性主要出现在攻击卡上，部分非攻击卡也会带有宝具属性。
@@ -43,10 +45,12 @@ static func register_attribute(attribute:String, shown_name:String = ""):
 	if shown_name == "":
 		shown_name = attribute
 	custom_attributes[attribute] = shown_name
+	ReplayChanges.track_container(custom_attributes)
 
 
 static func unregister_attribute(attribute:String):
 	custom_attributes.erase(attribute)
+	ReplayChanges.track_container(custom_attributes)
 
 
 #上表的属性加上已注册的自定义属性

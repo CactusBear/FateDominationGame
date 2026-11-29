@@ -5,6 +5,8 @@ Exact lexical code anchors + counted occurrences avoid broad file/member waivers
 Whitespace, comments and line-number changes do not affect anchors. Scan all *.gd
 outside .git/.godot; layer restrictions apply only to the plan's named directories.
 This is a static lexical gate, not a GDScript compiler or dynamic alias analysis.
+Private access from newtests/ is exempt per the user's ruling and printed as EXEMPT
+(counted, never silently dropped); production directories and tests/ stay gated.
 """
 from __future__ import annotations
 
@@ -22,6 +24,10 @@ LAYER_ROOTS = ("scripts/system/", "scripts/match/") + tuple(
     ("authority", "session", "server", "content", "validation", "transport", "identity")
 )
 UI_ROOTS = ("scripts/game_scene/", "scripts/net/ui/", "assets/scenes/")
+# 用户裁定：分层只约束正式代码，newtests/ 里直接读 owner 私有成员的测试不算违规。
+# 豁免显式登记于此，命中项照常打印 EXEMPT 并计数，绝不静默丢弃；
+# scripts/ 等生产目录、以及 tests/（其"退役访问重现必须被拒"断言在本文件外）规则不变。
+TEST_ROOTS = ("newtests/",)
 OWNERS = {
     "EffectManager": "scripts/system/global/effect_manager.gd",
     "GameProgress": "scripts/system/global/game_progress.gd",
@@ -258,6 +264,10 @@ def scan(root: Path) -> list[Finding]:
     return sorted(findings, key=lambda f: (f.path, f.line, f.rule, f.target))
 
 
+def is_test_exempt(finding: Finding) -> bool:
+    return finding.rule == "private" and finding.path.startswith(TEST_ROOTS)
+
+
 def evaluate(findings: list[Finding], allowlist=ALLOWLIST) -> tuple[list[Finding], list[ExceptionSite]]:
     allowance = Counter(site.key for site in allowlist)
     new = []
@@ -284,7 +294,8 @@ def main(argv=None) -> int:
         if not (root / "scripts").is_dir():
             raise ValueError("缺少 scripts 目录，拒绝空扫描")
         findings = scan(root)
-        new, stale = evaluate(findings)
+        exempt = [finding for finding in findings if is_test_exempt(finding)]
+        new, stale = evaluate([finding for finding in findings if not is_test_exempt(finding)])
     except (OSError, UnicodeError, ValueError) as exc:
         if args.json:
             print(json.dumps({"status": "ERROR", "exit_code": 2, "error": str(exc)}, ensure_ascii=False))
@@ -298,15 +309,18 @@ def main(argv=None) -> int:
         print(json.dumps({"status": "FAIL" if code else "PASS", "exit_code": code,
                           "root": root.as_posix(), "findings": len(findings), "allowlist": len(ALLOWLIST),
                           "new": [record(item) for item in new], "stale": [record(item) for item in stale],
+                          "exempt": [record(item) for item in exempt],
                           "rules": dict(sorted(Counter(item.rule for item in findings).items()))}, ensure_ascii=False))
         return code
     for finding in new:
         print(f"NEW {finding.rule} {finding.path}:{finding.line} -> {finding.target}")
     for site in stale:
         print(f"STALE {site.rule} {site.path}:{site.evidence_line} -> {site.target} 请删除白名单项")
+    for finding in exempt:
+        print(f"EXEMPT {finding.rule} {finding.path}:{finding.line} -> {finding.target} 测试目录豁免(非生产代码)")
     counts = Counter(finding.rule for finding in findings)
     print(f"LAYER_GATE {'FAIL' if new or stale else 'PASS'} findings={len(findings)} "
-          f"allowlist={len(ALLOWLIST)} new={len(new)} stale={len(stale)} rules={dict(sorted(counts.items()))}")
+          f"allowlist={len(ALLOWLIST)} new={len(new)} stale={len(stale)} exempt={len(exempt)} rules={dict(sorted(counts.items()))}")
     return 1 if new or stale else 0
 
 
