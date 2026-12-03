@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from path_safety import checked, new_output, scratch_root, write_new_json
 from release_contract import NAME, declarations
 
-EXTENSIONS = {'.gd','.uid','.tscn','.tres','.gdshader','.gdshaderinc','.json','.png','.jpg','.jpeg','.webp','.svg','.ttf','.otf','.woff','.woff2','.ogv','.ogg','.wav','.mp3','.txt','.md','.csv','.import','.theme','.res','.cfg'}
+EXTENSIONS = {'.gd','.uid','.tscn','.tres','.gdshader','.gdshaderinc','.glb','.json','.png','.jpg','.jpeg','.webp','.svg','.ttf','.otf','.woff','.woff2','.ogv','.ogg','.wav','.mp3','.txt','.md','.csv','.import','.theme','.res','.cfg'}
 DIRECTORIES = ('scripts', 'operations', 'assets', 'data', 'json_maker')
 # 仅按显式路径组件排除；不按目录存在猜发行角色，不改导出过滤器。
 # 任意 *.pem/*.key/*.log 与无凭据内容审批仍需独立发行门，见 release_privacy_policy.json。

@@ -1279,24 +1279,14 @@ func _receive(sender: int, message: Dictionary) -> void:
 				elif ok and room.phase == "selecting":
 					_publish_selection()
 		"start":
-			var start_room = room
-			ok = _host_room_inbox.receive_start(
-				sender,
-				func(actor:int) -> bool: return actor == start_room.owner,
-				start_room.can_start,
-				data_ready,
-				_prepare_selection,
-				start_room.start
-			)
-			if ok:
-				_publish_selection()
-		"choose_master":
+			var sr = room
+			ok = _host_room_inbox.receive_start(sender, func(a:int) -> bool: return a == sr.owner, sr.can_start, data_ready, _prepare_selection, sr.start)
+			if ok: _publish_selection()
+		"choose_master", "summon_ready", "roll_dice":
 			if room.phase == "selecting":
-				ok = _host_room_inbox.receive_choice(sender,args,selection.choose)
-				if ok:
-					_publish_selection()
-				else:
-					room.error = selection.error
+				ok = _host_room_inbox.receive_selection(kind, sender, args, selection)
+				if ok: _publish_selection()
+				else: room.error = selection.error
 
 	if not ok:
 		_fail(sender, room.error if not room.error.is_empty() else "请求无效", _request_sequence(message))
@@ -2004,12 +1994,10 @@ func read_discard_report() -> Dictionary:
 	return _match_inbox.discard_report.duplicate()
 
 func read_match() -> Dictionary:
-	var state: Dictionary = _match_inbox.read_match()
-	return _map_assets(state, false) if data_revision > 0 else state
+	return _match_inbox.read_match_mapped(_assets, data_revision)
 
 func read_pending() -> Dictionary:
-	var pending: Dictionary = _match_inbox.read_pending()
-	return _map_assets(pending, false) if data_revision > 0 else pending
+	return _match_inbox.read_pending_mapped(_assets, data_revision)
 
 func match_commands_available() -> bool:
 	if not _host and not match_connection_live(): return false
@@ -2026,20 +2014,7 @@ func install_room_assets(directory: String) -> bool:
 
 ## 只转换协议显式的图片字段；既不查询本机模板，也不改权威源对象。
 func _map_assets(value, encode: bool):
-	if value is Array:
-		var result: Array = []
-		for item in value:
-			result.append(_map_assets(item, encode))
-		return result
-	if value is Dictionary:
-		var result: Dictionary = {}
-		for key in value:
-			if key in ["image", "back_image", "avatar"] and value[key] is String:
-				result[key] = _assets.encode_path(value[key], LoadHelper.get_data_dir(), room_files) if encode else _assets.resolve(value[key])
-			else:
-				result[key] = _map_assets(value[key], encode)
-		return result
-	return value
+	return _assets.map_tree(value, encode, LoadHelper.get_data_dir(), room_files)
 
 func read_actions() -> Dictionary:
 	return _match_inbox.read_actions()

@@ -121,7 +121,7 @@ func _open_archive(source:String) -> bool:
 		return false
 	session.authority_host = host
 	session.local_solo = true
-	while not host._owner_bound or session.data_revision <= 0:
+	while not host._owner_bound or session.data_revision <= 0 or not host._identity_bridge.confirmed:
 		if not _active(): return false
 		await get_tree().process_frame
 	if not await _synchronize(): return false
@@ -130,7 +130,21 @@ func _open_archive(source:String) -> bool:
 		error = seats.error
 		return false
 	status = "正在恢复本局…"
-	if not await _restore.submit_registered(host,session,source,JSON.parse_string(JSON.stringify(seats.bindings)),"restore_local_solo"):
+	var payload_bindings:Dictionary = JSON.parse_string(JSON.stringify(seats.bindings))
+	var submitted:bool = false
+	for attempt in 3:
+		if not _active(): return false
+		submitted = await _restore.submit_registered(host,session,source,payload_bindings,"restore_local_solo")
+		if submitted: break
+		if _restore.error != "stale_revision" or attempt >= 2:
+			error = _restore.error
+			return false
+		# 房间版本号刚递增且广播尚未抵达客户端时，清空临时错误、等待 2 帧收齐最新 room_view 后重试。
+		session.error = ""
+		for _i in 2:
+			if not _active(): return false
+			await get_tree().process_frame
+	if not submitted:
 		error = _restore.error
 		return false
 	while session.read_match().is_empty():
@@ -151,16 +165,36 @@ func _synchronize() -> bool:
 	if not _sync.begin(session,session.room_files,target):
 		error = _sync.error
 		return false
+	var total_files:int = session.room_files.size()
 	while _sync.running:
 		if not _active(): return false
 		_sync.poll()
+		if total_files > 0:
+			status = "正在确认存档规则数据（%d/%d）…" % [_sync.completed_files, total_files]
 		await get_tree().process_frame
 	if not _sync.complete or revision != session.data_revision or not session.install_room_assets(target):
 		error = _sync.error if not _sync.error.is_empty() else "恢复数据安装未完成或版本发生变化"
 		return false
 	_synced_revision = revision
 	session.request("data_ack",{"revision":revision})
+	var ready_sent:bool = false
 	while session.view.get("data_ready") != true or session.view.get("data_revision") != revision:
 		if not _active() or session.data_revision != revision: return false
+		if not ready_sent and _member_needs_restore_ready(revision):
+			ready_sent = true
+			status = "正在确认单机续局准备…"
+			session.request("ready",{"ready":true})
 		await get_tree().process_frame
 	return true
+
+func _member_needs_restore_ready(revision:int) -> bool:
+	if session == null or session.view.get("phase") != "restoring" or session.view.get("data_revision") != revision:
+		return false
+	var members = session.view.get("members", [])
+	if not members is Array:
+		return false
+	var self_id:int = session.peer_id()
+	for member in members:
+		if member is Dictionary and int(member.get("id", -1)) == self_id:
+			return member.get("data_synced") == true and member.get("ready") != true
+	return false

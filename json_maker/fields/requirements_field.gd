@@ -1,8 +1,9 @@
 extends RefCounted
 
-# 打出条件（play_requirements）编辑器：每条一行「类型下拉 + 参数控件 + 删除」，末尾「＋」。
-# 类型与参数全部来自 types.json 的 requirement_types；未知 type 的条目原样保留，只读显示 JSON。
-# 数组删空时删掉键（加载器对缺键与空数组都当没有条件）。
+# 打出条件（play_requirements）编辑器：
+# - 补齐 shown_note 文本字段编辑（B-13）；
+# - 切换条件类型时保留共有键（含 shown_note），不无条件清空；
+# - 未知条件提供保留或重置为已知类型。
 
 var _ui
 var _box:VBoxContainer
@@ -10,7 +11,7 @@ var _obj:Dictionary
 var _key:String
 
 
-func build(ui, row:Control, obj:Dictionary, key:String, field:Dictionary) -> void:
+func build(ui, row:Control, obj:Dictionary, key:String, _field:Dictionary) -> void:
 	_ui = ui
 	_obj = obj
 	_key = key
@@ -41,7 +42,7 @@ func _paint() -> void:
 		if not (_obj.get(_key) is Array):
 			_obj[_key] = []
 		var entry := {}
-		_reset(entry, str(keys[0]))
+		_switch_type(entry, str(keys[0]))
 		_obj[_key].append(entry)
 		_edited())
 	_box.add_child(add)
@@ -53,10 +54,20 @@ func _entry_row(i:int) -> Control:
 	var top := HBoxContainer.new()
 	line.add_child(top)
 	var decl := _decl()
-	var type := str(entry.get("type", "")) if entry is Dictionary else ""
+	var type = str(entry.get("type", "")) if entry is Dictionary else ""
 	if not (entry is Dictionary) or not decl.has(type):
-		# 未知条目：保留原样，只读显示
-		top.add_child(_ui._label("未知条件（原样保留）", 13, _ui.HINT))
+		top.add_child(_ui._label("未知条件", 13, _ui.HINT))
+		var reset := Button.new()
+		reset.text = "改为已知类型"
+		reset.pressed.connect(func():
+			var keys := decl.keys()
+			if keys.is_empty():
+				return
+			var fixed := {}
+			_switch_type(fixed, str(keys[0]))
+			_obj[_key][i] = fixed
+			_edited())
+		top.add_child(reset)
 		var text:Label = _ui._hint(JSON.stringify(entry))
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(text)
@@ -67,12 +78,26 @@ func _entry_row(i:int) -> Control:
 			menu.add_item(str(decl[t].get("shown", t)))
 		menu.selected = types.find(type)
 		menu.item_selected.connect(func(idx):
-			_reset(entry, str(types[idx]))
+			_switch_type(entry, str(types[idx]))
 			_edited())
 		top.add_child(menu)
 		for p in decl[type].get("params", []):
 			top.add_child(_ui._label(str(p.get("shown", p.key)), 13, _ui.HINT))
 			top.add_child(_param_control(entry, p))
+		var note_row := HBoxContainer.new()
+		note_row.add_child(_ui._label("说明文字", 12, _ui.HINT))
+		var note_edit := LineEdit.new()
+		note_edit.placeholder_text = "可选：不满足条件时给玩家看的提示（shown_note）"
+		note_edit.text = str(entry.get("shown_note", ""))
+		note_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		note_edit.text_changed.connect(func(t):
+			if t.strip_edges() == "":
+				entry.erase("shown_note")
+			else:
+				entry["shown_note"] = t
+			_ui._changed())
+		note_row.add_child(note_edit)
+		line.add_child(note_row)
 	var del := Button.new()
 	del.text = "删除"
 	del.pressed.connect(func():
@@ -85,7 +110,6 @@ func _entry_row(i:int) -> Control:
 	return line
 
 
-# 数字用 SpinBox，属性用复选框（与 json_maker_ui 的 attributes 控件同一写法）
 func _param_control(entry:Dictionary, p:Dictionary) -> Control:
 	var k := str(p.key)
 	if str(p.get("control", "int")) == "attributes":
@@ -117,12 +141,22 @@ func _default(p:Dictionary):
 	return int(p.get("default", 0))
 
 
-# 换类型或新建：清空条目，写入类型与该类型声明的默认参数
-func _reset(entry:Dictionary, type:String) -> void:
+# 切换类型时保留共有键与 shown_note，仅移除新类型不声明的参数键
+func _switch_type(entry:Dictionary, new_type:String) -> void:
+	var kept := {}
+	if entry.has("shown_note"):
+		kept["shown_note"] = entry["shown_note"]
+	var new_params:Array = _decl().get(new_type, {}).get("params", [])
+	for p in new_params:
+		var k := str(p.key)
+		if entry.has(k):
+			kept[k] = entry[k]
+		else:
+			kept[k] = _default(p)
 	entry.clear()
-	entry["type"] = type
-	for p in _decl()[type].get("params", []):
-		entry[p.key] = _default(p)
+	entry["type"] = new_type
+	for k in kept:
+		entry[k] = kept[k]
 
 
 func _edited() -> void:

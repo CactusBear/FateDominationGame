@@ -43,7 +43,7 @@ var _cost_discount:BaseNumber = BaseNumber.new(0)
 var _play_requirements:Array = []
 #卡面印的纯提示行(不含规则)，界面原样列出
 var _shown_notes:Array = []
-#此牌须靠"追加打出"(add_attack/add_skill，不计常规出牌上限)进场，常规出牌被拒
+#此牌须靠"加入攻击"(add_attack/add_skill，不计常规出牌上限)进场，常规出牌被拒
 var _need_extra_play:bool = false
 #卡牌被效果修改的历史记录（威力/魔力消耗/属性）：供界面展示【改】字提示与点击查看明细
 var _modification_history:Array = []

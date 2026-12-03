@@ -42,7 +42,7 @@ static func load_event_file(dir_path:String, file_name:String, source_context:Va
 
 
 #按一份事件牌数据建牌，图片相对 dir_path。读文件与效果里自定义生成的牌共用这一份
-static func build_event(data:Dictionary, dir_path:String, source_context:Variant = null, problem_sink:Callable = Callable()) -> BaseEvent:
+static func build_event(data:Dictionary, dir_path:String, source_context:Variant = null, problem_sink:Callable = Callable(), from = null) -> BaseEvent:
 	var source:Dictionary = LoadHelper.validate_source_context(source_context)
 	if not source.ok:
 		_report(data.get("card_name", ""), EffectDescriptorCheck.report_internal_problem("事件牌的加载来源已失效（%s）" % str(source.reason)), problem_sink)
@@ -62,6 +62,7 @@ static func build_event(data:Dictionary, dir_path:String, source_context:Variant
 		_report(data["card_name"], EffectDescriptorCheck.describe_effects_problem(declared, source_context, event), problem_sink)
 		LoadHelper.discard_rejected_card(event)
 		return null
+	event.from = from
 	event._card_back_img = LoadHelper.resolve_card_back(data.get("card_back_img", ""), dir_path, "event")
 	LoadHelper.load_object_extras(event, data)
 	if not LoadHelper.finalize_loaded_card(event, source_context):

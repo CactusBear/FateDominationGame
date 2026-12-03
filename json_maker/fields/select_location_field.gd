@@ -1,12 +1,14 @@
 extends RefCounted
 
-# 挑席位（选项里的 select_location 对象）：开关 + 目标格下拉 + 两组区域多选。
-# 开关开着保留 {}（仍是挑席位，只是不限制）；空串 / 空数组一律删键。
-const SLOTS := [["按容量", ""], ["只去无限格", "unlimited"], ["常规移动落点", "move_target"]]
+# 挑席位（选项里的 select_location 对象）：
+# - 目标格下拉反射自 RuleConventions.LOCATION_TARGET_SLOTS；
+# - 战区候选动态合并基础 MapData.areas 与当前御主 specials.MAP_AREAS，并支持输入自定义战区名；
+# - 彻底消除只读 JSON 死胡同。
+
 const AREA_LISTS := [["allowed_origin_areas", "只能从这些区域出发"], ["forbidden_target_areas", "不能去这些区域"]]
 
 
-func build(ui, row:Control, obj:Dictionary, key:String, field:Dictionary) -> void:
+func build(ui, row:Control, obj:Dictionary, key:String, _field:Dictionary) -> void:
 	var wrap := VBoxContainer.new()
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(wrap)
@@ -17,20 +19,29 @@ func build(ui, row:Control, obj:Dictionary, key:String, field:Dictionary) -> voi
 			obj.erase(key)
 		else:
 			obj[key] = {}
-		ui._refresh_scripts())  # 增删整段结构，重画
+		ui._refresh_scripts())
 	wrap.add_child(toggle)
 	if not obj.has(key):
 		return
 	if not obj[key] is Dictionary:
-		wrap.add_child(ui._hint("这一项不是对象，请在右边 JSON 里改"))
+		var fix := HBoxContainer.new()
+		fix.add_child(ui._hint("挑席位配置格式异常。"))
+		var reset := Button.new()
+		reset.text = "重置为空对象"
+		reset.pressed.connect(func():
+			obj[key] = {}
+			ui._refresh_scripts())
+		fix.add_child(reset)
+		wrap.add_child(fix)
 		return
 	var spec:Dictionary = obj[key]
 
-	# 数据里出现未登记的目标格值：原样列出，不替它改写
-	var slots:Array = SLOTS.duplicate()
-	var slot := str(spec.get("target_slot", ""))
+	var slots:Array = []
+	for item in RuleConventions.LOCATION_TARGET_SLOTS:
+		slots.append([str(item.shown), str(item.id)])
+	var slot = str(spec.get("target_slot", ""))
 	if not slots.any(func(s): return s[1] == slot):
-		slots.append([slot, slot])
+		slots.append([slot + "（未知值）", slot])
 	var menu := OptionButton.new()
 	for i in slots.size():
 		menu.add_item(slots[i][0], i)
@@ -45,31 +56,58 @@ func build(ui, row:Control, obj:Dictionary, key:String, field:Dictionary) -> voi
 	wrap.add_child(ui._label("目标格", 13, ui.HINT))
 	wrap.add_child(menu)
 
-	# 区域候选复用编辑器已有来源 ui._area_groups()（MapData 的战区名）
-	var areas:Array = []
-	for group in ui._area_groups():
-		for item in group.items:
-			areas.append(str(item.id))
+	var areas:Array = _collect_areas(ui)
 	for pair in AREA_LISTS:
-		var list:String = pair[0]
-		var picked:Array = spec.get(list) if spec.get(list) is Array else []
+		var list_key:String = pair[0]
+		var picked:Array = spec.get(list_key) if spec.get(list_key) is Array else []
 		var choices := areas.duplicate()
 		for n in picked:
 			if not choices.has(str(n)):
-				choices.append(str(n))  # 数据里有候选之外的区域名：也列出来，免得看不见
+				choices.append(str(n))
 		wrap.add_child(ui._label(pair[1], 13, ui.HINT))
 		var flow := HFlowContainer.new()
 		for n in choices:
 			var box := CheckBox.new()
 			box.text = str(n)
 			box.button_pressed = picked.has(str(n))
-			# 闭包不能绑到本脚本的方法上：build 返回后实例即释放，绑定的回调会失效
-			box.toggled.connect(func(on): _set_area(on, ui, spec, list, str(n)))
+			box.toggled.connect(func(on): _set_area(on, ui, spec, list_key, str(n)))
 			flow.add_child(box)
 		wrap.add_child(flow)
+		var custom_row := HBoxContainer.new()
+		var custom_edit := LineEdit.new()
+		custom_edit.placeholder_text = "输入自定义战区名后添加"
+		custom_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var custom_add := Button.new()
+		custom_add.text = "＋ 添加"
+		custom_add.pressed.connect(func():
+			var cname := custom_edit.text.strip_edges()
+			if cname == "":
+				return
+			_set_area(true, ui, spec, list_key, cname)
+			ui._refresh_scripts())
+		custom_row.add_child(custom_edit)
+		custom_row.add_child(custom_add)
+		wrap.add_child(custom_row)
 
 
-# 区域多选的增删；列表空了就删键。
+static func _collect_areas(ui) -> Array:
+	var areas:Array = []
+	for group in ui._area_groups():
+		for item in group.items:
+			var aid := str(item.id)
+			if not areas.has(aid):
+				areas.append(aid)
+	if ui.data is Dictionary and ui.data.get("specials") is Dictionary:
+		var custom_areas = ui.data.specials.get("MAP_AREAS", [])
+		if custom_areas is Array:
+			for a in custom_areas:
+				if a is Dictionary:
+					var nm = str(a.get("area_name", "")).strip_edges()
+					if nm != "" and not areas.has(nm):
+						areas.append(nm)
+	return areas
+
+
 static func _set_area(on:bool, ui, spec:Dictionary, list:String, id:String) -> void:
 	var arr:Array = (spec.get(list) as Array).duplicate() if spec.get(list) is Array else []
 	if on and not arr.has(id):

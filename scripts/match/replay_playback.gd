@@ -10,6 +10,8 @@ var _reader := MatchReplay.new()
 var _cursor: Changes.Cursor
 var _context: SessionContext
 var _view := MatchViewBuilder.new()
+var _archive_path := ""
+var _seq := 0
 
 func open(path:String) -> bool:
 	close()
@@ -43,6 +45,7 @@ func open(path:String) -> bool:
 	if not _cursor.error.is_empty(): return _fail(_cursor.error)
 	length = _cursor.steps.size()
 	if checkpoints.random.size() != length + 1: return _fail("录像步数与检查点不一致")
+	_archive_path = path
 	return true
 
 func advance() -> bool:
@@ -53,6 +56,47 @@ func advance() -> bool:
 		return false
 	position = _cursor.applied
 	return true
+
+## 跳转到任意合法步数：前进直接步进，后退复用只读装载从初始表重放至目标步。
+func seek(target_step: int) -> bool:
+	if _cursor == null or _archive_path.is_empty(): return false
+	var clamped: int = clampi(target_step, 0, length)
+	if clamped == position:
+		return true
+	if clamped < position:
+		var path := _archive_path
+		if not open(path):
+			return false
+	while position < clamped:
+		if not advance():
+			return false
+	return true
+
+## 当前局玩家列表（供只读战板视角切换使用，不交出任何规则对象）。
+func player_entries() -> Array:
+	if _cursor == null or not SessionGeneration.validate_original_context(_context).ok: return []
+	var result: Array = []
+	for pid in EffectManager.get_player_order_ids():
+		var row: Dictionary = GameData.player_data_library.get(pid, {})
+		var master = row.get("master")
+		var master_name: String = str(master.get_shown_name()) if master != null and master.has_method("get_shown_name") else ""
+		result.append({
+			"id": int(pid),
+			"name": str(row.get("player_name", "玩家 %d" % (int(pid) + 1))),
+			"master_name": master_name,
+		})
+	return result
+
+## 只读战板完整视图快照：observer=-1 为公开观战，>=0 为对应玩家视角；强制关闭战报确认阻塞。
+func board_frame(observer: int = -1) -> Dictionary:
+	if _cursor == null or not SessionGeneration.validate_original_context(_context).ok: return {}
+	var frame: Dictionary = _view.build(observer)
+	_seq += 1
+	frame["seq"] = _seq
+	var bc = frame.get("battle_broadcast")
+	if bc is Dictionary:
+		bc["pending"] = false
+	return frame
 
 ## 回看不请求行动预览，也不向界面交出档内对象或未公开事件。
 func public_frame() -> Dictionary:
@@ -67,6 +111,7 @@ func close() -> void:
 	_cursor = null
 	if _context != null and SessionGeneration.validate_original_context(_context).ok: _reader.release()
 	_context = null
+	_archive_path = ""
 	position = 0
 	length = 0
 

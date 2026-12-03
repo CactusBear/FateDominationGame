@@ -18,7 +18,7 @@ Fate 同人桌游 FateDomination 的电子游戏化项目。Godot 4.7（Mobile �
 - `assets/scenes/`：场景。`data/`、`game_data/`、`json_maker/`：卡牌数据与 JSON 编辑器。
 - 仓库里没有常驻测试：`tests/`、`newtests/`、`newtools/` 已全部删除。有问题时现写测试、跑完就删，不留库。`tools/`：`release/`（发布打包链）、`hooks/`（pre-commit 文件大小钩子）、`check_layer_deps.py` 等 Python 脚本；`tools/diagnostics/` 与 `tools/tests/` 只剩发布冻结脚本依赖的几个文件，不是测试库。
 - `docs/`：保留下来的设计与审计文档（重构计划见 `docs/refactoring-plan.md`，真人测试见 `docs/human-test-quickstart.md`）。涉及回放、存档或撤回时，先读 `docs/replay/当前进度.md`，实施前再读 `docs/replay/设计与实施方案.md` 对应章节；`docs/replay/历史记录.md` 仅按需查阅，进度原位更新，不追加流水。
-- `GLOSSARY.md`：术语表（保存并退出、出错撤回等），用词以它为准。
+- `GLOSSARY.md`：术语表（保存并退出、出错撤回、核心规则词条等），用词以它为准；桌游规则主参考全文存档在 `docs/rules/详细规则.md` 与 `docs/rules/FAQ.md`（详见 `docs/agents/domain.md`）。
 - `.claude/`、`.agent/` 是本地 agent 脚手架，已在 .gitignore 中，与游戏无关。
 
 ## 项目特有的坑

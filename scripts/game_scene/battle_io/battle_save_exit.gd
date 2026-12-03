@@ -3,6 +3,8 @@ extends Control
 ## 共享战板的保存退出展示器。只发 session 请求、读权威投影；不碰规则对象或存档路径。
 var _board:WeakRef
 var _session:WeakRef
+var _overlay_layer:CanvasLayer
+var _overlay:Control
 var _save_only:Button
 var _start:Button
 var _discard:Button
@@ -41,6 +43,8 @@ func _enter_tree() -> void:
 	get_tree().auto_accept_quit = false
 
 func _exit_tree() -> void:
+	if is_instance_valid(_overlay_layer):
+		_overlay_layer.queue_free()
 	if get_tree() != null:
 		get_tree().auto_accept_quit = _previous_auto_quit
 
@@ -63,16 +67,26 @@ func configure(board:Control, session, menu:Control) -> void:
 	_board = weakref(board)
 	_session = weakref(session)
 	name = "SaveExitVote"
-	z_index = 100
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 独立高优先级 CanvasLayer（layer=120 > NetworkChoices 90 > ModalLayer 0），
+	# 彻底隔离 $ModalLayer 内效果弹窗/暂停菜单的 move_to_front() 抢鼠标。
+	_overlay_layer = CanvasLayer.new()
+	_overlay_layer.name = "SaveExitLayer"
+	_overlay_layer.layer = 120
+	board.add_child(_overlay_layer)
+	_overlay = Control.new()
+	_overlay.name = "Overlay"
+	_overlay.theme = board.theme
+	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_overlay_layer.add_child(_overlay)
 	var shade := ColorRect.new()
 	shade.color = Color(0, 0, 0, 0.65)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(shade)
+	_overlay.add_child(shade)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	_overlay.add_child(center)
 	var panel := PanelContainer.new()
 	panel.theme_type_variation = &"GoldPanel"
 	panel.custom_minimum_size = Vector2(560, 220)
@@ -99,14 +113,14 @@ func configure(board:Control, session, menu:Control) -> void:
 	menu.get_node("Box").move_child(_start, 3)
 	_discard = _button(menu.get_node("Box"), "作废本局", _send_discard)
 	menu.get_node("Box").move_child(_discard, 4)
-	_save_only = _button(menu.get_node("Box"), "存档", _request.bind("match_save_start", {}))
+	_save_only = _button(menu.get_node("Box"), "保存并继续", _request.bind("match_save_start", {}))
 	menu.get_node("Box").move_child(_save_only, 3)
 	menu.size.y = maxf(menu.size.y, 472)
 	_menu_hint = menu.get_node("Box/Hint") as Label
 	_menu_hint.text = SAVE_HINT
-	hide()
+	_set_overlay_visible(false)
 	_leave_prompt = ConfirmationDialog.new()
-	menu.add_child(_leave_prompt)
+	_overlay_layer.add_child(_leave_prompt)
 	_leave_prompt.cancel_button_text = "继续游戏"
 	_skip_save = _leave_prompt.add_button("不保存并离开", true, "leave_unsaved")
 	_leave_prompt.confirmed.connect(_leave_choice.bind(true))
@@ -197,9 +211,14 @@ func has_confirmed_unsaved_leave() -> bool:
 	var id:String = str(report.get("vote_id", ""))
 	return report.get("ok", false) and report.get("leave_tag") == _unsaved_leave_tag and not id.is_empty() and (_leave_vote_id.is_empty() or _leave_vote_id == id)
 
+func _set_overlay_visible(shown:bool) -> void:
+	visible = shown
+	if is_instance_valid(_overlay):
+		_overlay.visible = shown
+
 func _raise_when_shown() -> void:
-	# z_index 只管绘制；输入按节点顺序命中，需位于刚打开的暂停菜单之前。
-	if is_visible_in_tree(): move_to_front()
+	if is_instance_valid(_overlay):
+		_overlay.visible = visible
 
 func _button(parent:Node, text:String, callback:Callable) -> Button:
 	var button := Button.new()
@@ -254,7 +273,7 @@ func _dismiss_notice() -> void:
 		return
 	_dismissed = str(_vote().get("vote_id", "")) + str(_vote().get("state", ""))
 	_last_notice = ""
-	hide()
+	_set_overlay_visible(false)
 
 func _process(_delta:float) -> void:
 	if _leaving or _session == null: return
@@ -273,7 +292,7 @@ func _process(_delta:float) -> void:
 		_cancel.hide()
 		_dismiss.show()
 		_label.text = str(discard_report.reason)
-		show()
+		_set_overlay_visible(true)
 		return
 	var vote:Dictionary = _vote()
 	var state:String = str(vote.get("state", "idle"))
@@ -312,7 +331,7 @@ func _process(_delta:float) -> void:
 		_label.text = str(vote.get("reason", ""))
 	if not _last_notice.is_empty(): _label.text = _last_notice
 	if not discard_report.is_empty(): _label.text = str(discard_report.reason)
-	visible = active or _close_started or (not _label.text.is_empty() and (not discard_report.is_empty() or _dismissed != str(vote.get("vote_id", "")) + state))
+	_set_overlay_visible(active or _close_started or (not _label.text.is_empty() and (not discard_report.is_empty() or _dismissed != str(vote.get("vote_id", "")) + state)))
 
 func _confirm_close(session, board, vote:Dictionary) -> void:
 	if _attempted_vote == vote.vote_id and not _close_started: return

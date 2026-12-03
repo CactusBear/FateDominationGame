@@ -11,7 +11,7 @@ extends RefCounted
 static func can_play(card, player_data:Dictionary) -> bool:
 	if card == null or not board_allows(card, player_data):
 		return false
-	#"需追加打出"的牌只能靠 add_attack / add_skill 进场，常规出牌一律拒绝
+	#"需加入攻击"的牌只能靠 add_attack / add_skill 进场，常规出牌一律拒绝
 	if card.get("_need_extra_play") == true:
 		return false
 	var reqs = card.get("_play_requirements")
@@ -42,6 +42,31 @@ static func board_allows(card, player_data:Dictionary) -> bool:
 				if effect._name == ForbidSpecialAttackEffect.EFFECT_NAME:
 					return false
 	return true
+
+
+#场面能力禁令只读查询，与 board_allows 成对收拢“禁止使用”类局面禁令。
+#宝具禁止（forbid_noble_phantasm）不仅禁止打出宝具属性牌，也禁止发动其阶段能力
+#（含已残留宝具的阶段能力，以及手牌/技能区中宝具牌的【被动/XX阶段】能力）；
+#纯被动维持或非阶段窗口能力不受影响（规则主参考：docs/rules/FAQ.md《宝具禁止》）。
+static func board_allows_effect(effect:BaseEffect) -> bool:
+	if effect == null:
+		return false
+	var owner = effect.from.get_ref() if effect.from is WeakRef else effect.from
+	if not (owner is BaseHandCard):
+		return true
+	if not owner._attributes.has(Attributes.NOBLE_PHANTASM):
+		return true
+	var has_phase_window:bool = false
+	for phase in GameProgress.phases:
+		for prefix in [TimePoints.SELF_PREFIX, TimePoints.OTHERS_PREFIX, ""]:
+			if effect._time_points.has(prefix + str(phase["mid"])):
+				has_phase_window = true
+				break
+		if has_phase_window:
+			break
+	if not has_phase_window:
+		return true
+	return not BoardHasEffect.new().exec(ForbidNoblePhantasmEffect.EFFECT_NAME)
 
 
 #本回合已经常规打出了几张某类牌（card_type 传 "attack"/"skill"）。

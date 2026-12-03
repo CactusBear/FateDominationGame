@@ -42,6 +42,7 @@ GameProgress="*res://scripts/system/global/game_progress.gd"
 EffectManager="*res://scripts/system/global/effect_manager.gd"
 _mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
 WindowOccupancyNotice="*res://scripts/system/global/window_occupancy_notice.gd"
+BgmManager="*res://scripts/audio/bgm_manager.gd"
 
 [display]
 

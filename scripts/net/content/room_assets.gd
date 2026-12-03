@@ -7,11 +7,20 @@ const Cache = preload("res://scripts/net/content/content_cache.gd")
 const PREFIX := "room://"
 var error: String = ""
 var _paths: Dictionary = {}
-var image_fallback_root:String = ""
+var _resolved_cache: Dictionary = {}
+var generation: int = 0
+var image_fallback_root:String = "":
+	set(value):
+		if image_fallback_root == value: return
+		image_fallback_root = value
+		_resolved_cache.clear()
+		generation += 1
 
 func clear() -> void:
 	_paths.clear()
+	_resolved_cache.clear()
 	image_fallback_root = ""
+	generation += 1
 	error = ""
 
 ## 安装只在全部文件校验成功后原子提交路径表。
@@ -48,6 +57,8 @@ func install(files: Array, directory: String, max_file_bytes: int, maintenance:C
 		paths[item.path] = path
 	if not _install_checkpoint(maintenance): return false
 	_paths = paths
+	_resolved_cache.clear()
+	generation += 1
 	error = ""
 	return true
 
@@ -58,6 +69,13 @@ func _install_checkpoint(maintenance:Callable) -> bool:
 	return true
 
 func resolve(reference: String) -> String:
+	if _resolved_cache.has(reference):
+		return str(_resolved_cache[reference])
+	var resolved := _resolve_uncached(reference)
+	_resolved_cache[reference] = resolved
+	return resolved
+
+func _resolve_uncached(reference: String) -> String:
 	if not reference.begins_with(PREFIX):
 		return reference if reference.begins_with("res://assets/") else ""
 	var relative := reference.trim_prefix(PREFIX)
@@ -68,6 +86,25 @@ func resolve(reference: String) -> String:
 		var fallback:String = image_fallback_root.path_join(relative)
 		if FileAccess.file_exists(fallback) or ResourceLoader.exists(fallback): return fallback
 	return ""
+
+## 只转换协议显式的图片字段；既不查询本机模板，也不改权威源对象。
+func map_tree(value, encode: bool, data_dir: String = "", files: Array = []):
+	if value is Array:
+		var result: Array = []
+		result.resize(value.size())
+		for i in value.size():
+			result[i] = map_tree(value[i], encode, data_dir, files)
+		return result
+	if value is Dictionary:
+		var result: Dictionary = {}
+		for key in value:
+			var item = value[key]
+			if key in ["image", "back_image", "avatar"] and item is String:
+				result[key] = encode_path(item, data_dir, files) if encode else resolve(item)
+			else:
+				result[key] = map_tree(item, encode, data_dir, files)
+		return result
+	return value
 
 static func encode_path(path: String, root: String, files: Array) -> String:
 	var prefix := root.trim_suffix("/") + "/"

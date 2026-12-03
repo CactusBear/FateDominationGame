@@ -190,13 +190,7 @@ static func first_effect_location_target(area:BaseMapArea, spec:Dictionary = {},
 	#效果移动同样不能进入被锁战区（固有结界等）：没有合法落点，点击、金框与 AI 选点一并排除
 	if SetLocation.area_locked(area):
 		return null
-	var target_slot:String = str(spec.get("target_slot", ""))
-	# 显式新枚举先于旧分区规则消费；其他值仍走原分支，不改变 unlimited 含义。
-	if target_slot == "move_target":
-		for location:BaseLocation in area._locations:
-			if location.get_from() == area and is_move_target_location(location):
-				return location
-		return null
+	# 候选与提交共用 effect_slot_accepts（含 target_slot="move_target" 与 "unlimited"）。
 	for loc:BaseLocation in area._locations:
 		if SetLocation.current_map_location(loc) and loc.get_from() == area and effect_slot_accepts(loc, spec):
 			return loc
@@ -204,10 +198,13 @@ static func first_effect_location_target(area:BaseMapArea, spec:Dictionary = {},
 
 
 ## 效果移动的席位口径，候选（first_effect_location_target）与提交校验（EffectManager）共用这一份。
+## target_slot="move_target" 优先走常规移动落点谓词；其余分支：
 ## 非战场区域（区域数据 _score_need_win=false，如魔术工房/侦察）严禁移入无限格，只收有空位的限人数席位，
 ## 不论 target_slot；全满即无法移动。效果移动不是部署，不结算席位魔力（魔力只在部署收益里发）。
 ## 战场：target_slot="unlimited" 只收无限格；未声明时按容量。
 static func effect_slot_accepts(location:BaseLocation, spec:Dictionary = {}) -> bool:
+	if str(spec.get("target_slot", "")) == "move_target":
+		return is_move_target_location(location)
 	var area := location.get_from() as BaseMapArea
 	if area != null and not area._score_need_win:
 		return location._pl_num_limit != -1 and location._players.size() < location._pl_num_limit

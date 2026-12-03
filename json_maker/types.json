@@ -31,7 +31,8 @@
           "file_name": "{folder}_header",
           "control": "image",
           "required": true,
-          "zoom": "header_img_zoom_kind"
+          "zoom": "header_img_zoom_kind",
+          "default_zoom": "avatar"
         },
         {
           "key": "header_img_zoom_kind",
@@ -45,7 +46,8 @@
           "file_name": "{folder}_cd",
           "control": "image",
           "required": true,
-          "zoom": "master_card_img_zoom_kind"
+          "zoom": "master_card_img_zoom_kind",
+          "default_zoom": "card"
         },
         {
           "key": "master_card_img_zoom_kind",
@@ -59,7 +61,8 @@
           "file_name": "{folder}_cs",
           "control": "image",
           "required": true,
-          "zoom": "command_spell_img_zoom_kind"
+          "zoom": "command_spell_img_zoom_kind",
+          "default_zoom": "card"
         },
         {
           "key": "command_spell_img_zoom_kind",
@@ -73,6 +76,27 @@
           "file_name": "{folder}_back",
           "control": "image",
           "help": "不选就用同类牌的通用卡背。"
+        },
+        {
+          "key": "values",
+          "shown": "自定义数值",
+          "control": "dict",
+          "section": "extra",
+          "help": "对象自带的命名数据（写入 _values），支持文本、整数、小数、布尔、BaseNumber 数字对象、列表或字典。"
+        },
+        {
+          "key": "alias_names",
+          "shown": "别名",
+          "control": "lines",
+          "section": "extra",
+          "help": "其他效果按名字找对象时也认这些名字，一行一个。"
+        },
+        {
+          "key": "requires",
+          "shown": "联机内容依赖",
+          "control": "requires",
+          "section": "online",
+          "help": "声明此卡依赖的其他卡包/卡牌，供联机大厅校验与依赖同步。"
         }
       ],
       "lists": [
@@ -181,7 +205,8 @@
           "shown": "头像",
           "file_name": "{folder}_header",
           "control": "image",
-          "zoom": "header_img_zoom_kind"
+          "zoom": "header_img_zoom_kind",
+          "default_zoom": "avatar"
         },
         {
           "key": "header_img_zoom_kind",
@@ -195,7 +220,8 @@
           "file_name": "{folder}_cd",
           "control": "image",
           "required": true,
-          "zoom": "servant_card_img_zoom_kind"
+          "zoom": "servant_card_img_zoom_kind",
+          "default_zoom": "card"
         },
         {
           "key": "servant_card_img_zoom_kind",
@@ -209,6 +235,27 @@
           "file_name": "{folder}_back",
           "control": "image",
           "help": "不选就用同类牌的通用卡背。"
+        },
+        {
+          "key": "values",
+          "shown": "自定义数值",
+          "control": "dict",
+          "section": "extra",
+          "help": "对象自带的命名数据（写入 _values），支持文本、整数、小数、布尔、BaseNumber 数字对象、列表或字典。"
+        },
+        {
+          "key": "alias_names",
+          "shown": "别名",
+          "control": "lines",
+          "section": "extra",
+          "help": "其他效果按名字找对象时也认这些名字，一行一个。"
+        },
+        {
+          "key": "requires",
+          "shown": "联机内容依赖",
+          "control": "requires",
+          "section": "online",
+          "help": "声明此卡依赖的其他卡包/卡牌，供联机大厅校验与依赖同步。"
         }
       ],
       "lists": [
@@ -239,12 +286,18 @@
             {
               "key": "ATTACKS",
               "shown": "牌库引用",
-              "item": "deck_ref"
+              "item": "deck_ref",
+              "inline_item": "attack"
             },
             {
               "key": "BUFFS",
               "shown": "状态",
               "item": "buff"
+            },
+            {
+              "key": "COMMAND_SPELLS",
+              "shown": "专属令咒名",
+              "item": "text"
             }
           ]
         }
@@ -286,7 +339,8 @@
         {
           "key": "attributes",
           "shown": "属性",
-          "control": "attributes"
+          "control": "attributes",
+          "required": true
         },
         {
           "key": "cost",
@@ -307,7 +361,8 @@
           "file_name": "{identity}",
           "control": "image",
           "required": true,
-          "zoom": "zoom_kind"
+          "zoom": "zoom_kind",
+          "default_zoom": "card"
         },
         {
           "key": "zoom_kind",
@@ -343,43 +398,67 @@
         {
           "key": "initial_zone",
           "shown": "开局所在区",
-          "control": "text",
-          "help": "开局时放在哪一区。"
+          "control": "choice",
+          "choice_kind": "initial_zone",
+          "allow_custom": true,
+          "section": "extra",
+          "help": "开局时放进玩家的哪一区（常见：out_of_game.attacks / out_of_game.skills / out_of_game.others）。"
         },
         {
           "key": "initial_count",
           "shown": "开局数量",
           "control": "int",
-          "help": "开局放几张。"
+          "min": 0,
+          "section": "extra",
+          "help": "开局放几张（非负整数）。"
         },
         {
           "key": "keywords",
           "shown": "词条",
-          "control": "lines",
-          "help": "卡面带的词条，一行一个，例如 true_name_release（真名解放）。"
+          "control": "keywords",
+          "section": "extra",
+          "help": "卡面带的词条（例如 true_name_release 真名解放）。"
         },
         {
           "key": "alias_names",
           "shown": "别名",
           "control": "lines",
-          "advanced": true,
-          "help": "其他效果按名字找牌时也认这些名字，一行一个。"
+          "section": "extra",
+          "help": "其他效果按名字找对象时也认这些名字，一行一个。"
         },
         {
           "key": "faces",
           "shown": "其他面",
           "control": "faces",
-          "advanced": true,
-          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。"
+          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。",
+          "section": "extra"
+        },
+        {
+          "key": "values",
+          "shown": "自定义数值",
+          "control": "dict",
+          "section": "extra",
+          "help": "对象自带的命名数据（写入 _values），支持文本、整数、小数、布尔、BaseNumber 数字对象、列表或字典。"
+        },
+        {
+          "key": "requires",
+          "shown": "联机内容依赖",
+          "control": "requires",
+          "section": "online",
+          "help": "声明此卡依赖的其他卡包/卡牌，供联机大厅校验与依赖同步。"
         }
       ],
       "lists": [
         {
           "key": "effects",
           "shown": "效果",
-          "item": "effect"
+          "item": "effect",
+          "required": true
         }
-      ]
+      ],
+      "pattern_defaults": {
+        "category": "non_basic"
+      }
     },
     "skill": {
       "shown": "技能牌",
@@ -406,7 +485,8 @@
           "file_name": "{identity}",
           "control": "image",
           "required": true,
-          "zoom": "zoom_kind"
+          "zoom": "zoom_kind",
+          "default_zoom": "card"
         },
         {
           "key": "zoom_kind",
@@ -468,29 +548,54 @@
         {
           "key": "keywords",
           "shown": "词条",
-          "control": "lines",
-          "help": "卡面带的词条，一行一个，例如 true_name_release（真名解放）。"
+          "control": "keywords",
+          "section": "extra",
+          "help": "卡面带的词条（例如 true_name_release 真名解放）。"
         },
         {
           "key": "alias_names",
           "shown": "别名",
           "control": "lines",
-          "advanced": true,
-          "help": "其他效果按名字找牌时也认这些名字，一行一个。"
+          "section": "extra",
+          "help": "其他效果按名字找对象时也认这些名字，一行一个。"
         },
         {
           "key": "faces",
           "shown": "其他面",
           "control": "faces",
-          "advanced": true,
-          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。"
+          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。",
+          "section": "extra"
         },
         {
           "key": "values",
           "shown": "自定义数值",
           "control": "dict",
-          "advanced": true,
-          "help": "给效果读写的键值（如 awaken_last_round=4）。效果用「读属性 _values」取。"
+          "section": "extra",
+          "help": "对象自带的命名数据（写入 _values），支持文本、整数、小数、布尔、BaseNumber 数字对象、列表或字典。"
+        },
+        {
+          "key": "initial_zone",
+          "shown": "开局所在区",
+          "control": "choice",
+          "choice_kind": "initial_zone",
+          "allow_custom": true,
+          "section": "extra",
+          "help": "开局时放进玩家的哪一区（常见：out_of_game.attacks / out_of_game.skills / out_of_game.others）。"
+        },
+        {
+          "key": "initial_count",
+          "shown": "开局数量",
+          "control": "int",
+          "min": 0,
+          "section": "extra",
+          "help": "开局放几张（非负整数）。"
+        },
+        {
+          "key": "is_awakened",
+          "shown": "已觉醒",
+          "control": "bool",
+          "section": "extra",
+          "help": "技能是否已觉醒；普通技能默认已觉醒，升华技默认未觉醒。"
         }
       ],
       "lists": [
@@ -510,7 +615,8 @@
           "key": "is_awakened",
           "shown": "已觉醒",
           "control": "bool",
-          "help": "升华技是否已觉醒。未觉醒时，玩家尚未获得这张升华技，卡面朝下只显示升华技卡背。"
+          "help": "升华技是否已觉醒。未觉醒时，玩家尚未获得这张升华技，卡面朝下只显示升华技卡背。",
+          "section": "extra"
         }
       ]
     },
@@ -551,7 +657,8 @@
           "file_name": "{identity}",
           "control": "image",
           "required": true,
-          "zoom": "zoom_kind"
+          "zoom": "zoom_kind",
+          "default_zoom": "card"
         },
         {
           "key": "zoom_kind",
@@ -570,24 +677,64 @@
           "key": "alias_names",
           "shown": "别名",
           "control": "lines",
-          "advanced": true,
-          "help": "其他效果按名字找牌时也认这些名字，一行一个。"
+          "section": "extra",
+          "help": "其他效果按名字找对象时也认这些名字，一行一个。"
         },
         {
           "key": "faces",
           "shown": "其他面",
           "control": "faces",
-          "advanced": true,
-          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。"
+          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。",
+          "section": "extra"
+        },
+        {
+          "key": "values",
+          "shown": "自定义数值",
+          "control": "dict",
+          "section": "extra",
+          "help": "对象自带的命名数据（写入 _values），支持文本、整数、小数、布尔、BaseNumber 数字对象、列表或字典。"
+        },
+        {
+          "key": "keywords",
+          "shown": "词条",
+          "control": "keywords",
+          "section": "extra",
+          "help": "卡面带的词条（例如 true_name_release 真名解放）。"
+        },
+        {
+          "key": "initial_zone",
+          "shown": "开局所在区",
+          "control": "choice",
+          "choice_kind": "initial_zone",
+          "allow_custom": true,
+          "section": "extra",
+          "help": "开局时放进玩家的哪一区（常见：out_of_game.attacks / out_of_game.skills / out_of_game.others）。"
+        },
+        {
+          "key": "initial_count",
+          "shown": "开局数量",
+          "control": "int",
+          "min": 0,
+          "section": "extra",
+          "help": "开局放几张（非负整数）。"
+        },
+        {
+          "key": "requires",
+          "shown": "联机内容依赖",
+          "control": "requires",
+          "section": "online",
+          "help": "声明此卡依赖的其他卡包/卡牌，供联机大厅校验与依赖同步。"
         }
       ],
       "lists": [
         {
           "key": "effects",
           "shown": "效果",
-          "item": "effect"
+          "item": "effect",
+          "required": true
         }
-      ]
+      ],
+      "pack_editable": true
     },
     "situation": {
       "shown": "局势牌",
@@ -629,7 +776,8 @@
           "key": "climax_round",
           "shown": "高潮回合",
           "control": "int",
-          "help": "高潮局势牌在第几回合登场。"
+          "help": "高潮局势牌在第几回合登场。",
+          "min": 0
         },
         {
           "key": "card_img",
@@ -637,7 +785,8 @@
           "file_name": "{identity}",
           "control": "image",
           "required": true,
-          "zoom": "zoom_kind"
+          "zoom": "zoom_kind",
+          "default_zoom": "card"
         },
         {
           "key": "zoom_kind",
@@ -656,15 +805,53 @@
           "key": "alias_names",
           "shown": "别名",
           "control": "lines",
-          "advanced": true,
-          "help": "其他效果按名字找牌时也认这些名字，一行一个。"
+          "section": "extra",
+          "help": "其他效果按名字找对象时也认这些名字，一行一个。"
         },
         {
           "key": "faces",
           "shown": "其他面",
           "control": "faces",
-          "advanced": true,
-          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。"
+          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。",
+          "section": "extra"
+        },
+        {
+          "key": "values",
+          "shown": "自定义数值",
+          "control": "dict",
+          "section": "extra",
+          "help": "对象自带的命名数据（写入 _values），支持文本、整数、小数、布尔、BaseNumber 数字对象、列表或字典。"
+        },
+        {
+          "key": "keywords",
+          "shown": "词条",
+          "control": "keywords",
+          "section": "extra",
+          "help": "卡面带的词条（例如 true_name_release 真名解放）。"
+        },
+        {
+          "key": "initial_zone",
+          "shown": "开局所在区",
+          "control": "choice",
+          "choice_kind": "initial_zone",
+          "allow_custom": true,
+          "section": "extra",
+          "help": "开局时放进玩家的哪一区（常见：out_of_game.attacks / out_of_game.skills / out_of_game.others）。"
+        },
+        {
+          "key": "initial_count",
+          "shown": "开局数量",
+          "control": "int",
+          "min": 0,
+          "section": "extra",
+          "help": "开局放几张（非负整数）。"
+        },
+        {
+          "key": "requires",
+          "shown": "联机内容依赖",
+          "control": "requires",
+          "section": "online",
+          "help": "声明此卡依赖的其他卡包/卡牌，供联机大厅校验与依赖同步。"
         }
       ],
       "lists": [
@@ -673,12 +860,13 @@
           "shown": "效果",
           "item": "effect"
         }
-      ]
+      ],
+      "pack_editable": true
     },
     "command_spell": {
       "shown": "令咒",
       "root": "data/command_spells",
-      "file": "file",
+      "file": "folder",
       "identity": "card_name",
       "shown_key": "shown_name",
       "fields": [
@@ -700,7 +888,8 @@
           "shown": "卡图",
           "file_name": "{identity}",
           "control": "image",
-          "zoom": "zoom_kind"
+          "zoom": "zoom_kind",
+          "default_zoom": "card"
         },
         {
           "key": "zoom_kind",
@@ -719,15 +908,53 @@
           "key": "alias_names",
           "shown": "别名",
           "control": "lines",
-          "advanced": true,
-          "help": "其他效果按名字找牌时也认这些名字，一行一个。"
+          "section": "extra",
+          "help": "其他效果按名字找对象时也认这些名字，一行一个。"
         },
         {
           "key": "faces",
           "shown": "其他面",
           "control": "faces",
-          "advanced": true,
-          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。"
+          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。",
+          "section": "extra"
+        },
+        {
+          "key": "values",
+          "shown": "自定义数值",
+          "control": "dict",
+          "section": "extra",
+          "help": "对象自带的命名数据（写入 _values），支持文本、整数、小数、布尔、BaseNumber 数字对象、列表或字典。"
+        },
+        {
+          "key": "keywords",
+          "shown": "词条",
+          "control": "keywords",
+          "section": "extra",
+          "help": "卡面带的词条（例如 true_name_release 真名解放）。"
+        },
+        {
+          "key": "initial_zone",
+          "shown": "开局所在区",
+          "control": "choice",
+          "choice_kind": "initial_zone",
+          "allow_custom": true,
+          "section": "extra",
+          "help": "开局时放进玩家的哪一区（常见：out_of_game.attacks / out_of_game.skills / out_of_game.others）。"
+        },
+        {
+          "key": "initial_count",
+          "shown": "开局数量",
+          "control": "int",
+          "min": 0,
+          "section": "extra",
+          "help": "开局放几张（非负整数）。"
+        },
+        {
+          "key": "requires",
+          "shown": "联机内容依赖",
+          "control": "requires",
+          "section": "online",
+          "help": "声明此卡依赖的其他卡包/卡牌，供联机大厅校验与依赖同步。"
         }
       ],
       "lists": [
@@ -736,7 +963,8 @@
           "shown": "效果",
           "item": "effect"
         }
-      ]
+      ],
+      "folder_name": "{identity}"
     },
     "buff": {
       "shown": "状态",
@@ -762,7 +990,8 @@
           "shown": "图标",
           "file_name": "{identity}",
           "control": "image",
-          "zoom": "zoom_kind"
+          "zoom": "zoom_kind",
+          "default_zoom": "token"
         },
         {
           "key": "zoom_kind",
@@ -793,15 +1022,15 @@
           "key": "alias_names",
           "shown": "别名",
           "control": "lines",
-          "advanced": true,
-          "help": "其他效果按名字找牌时也认这些名字，一行一个。"
+          "section": "extra",
+          "help": "其他效果按名字找对象时也认这些名字，一行一个。"
         },
         {
           "key": "values",
           "shown": "自定义数值",
           "control": "dict",
-          "advanced": true,
-          "help": "给效果读写的键值（如 awaken_last_round=4）。效果用「读属性 _values」取。"
+          "section": "extra",
+          "help": "对象自带的命名数据（写入 _values），支持文本、整数、小数、布尔、BaseNumber 数字对象、列表或字典。"
         }
       ],
       "lists": [
@@ -838,7 +1067,8 @@
           "file_name": "{identity}",
           "control": "image",
           "required": true,
-          "zoom": "zoom_kind"
+          "zoom": "zoom_kind",
+          "default_zoom": "token"
         },
         {
           "key": "zoom_kind",
@@ -864,21 +1094,53 @@
           "shown": "张数",
           "control": "int",
           "default": 1,
-          "help": "这张附带物一共有几张（每张独立，效果按张拿走）。不填就是 1 张；填 0 表示一张都没有。"
+          "help": "这张附带物一共有几张（每张独立，效果按张拿走）。不填就是 1 张；填 0 表示一张都没有。",
+          "min": 0
         },
         {
           "key": "alias_names",
           "shown": "别名",
           "control": "lines",
-          "advanced": true,
-          "help": "其他效果按名字找牌时也认这些名字，一行一个。"
+          "section": "extra",
+          "help": "其他效果按名字找对象时也认这些名字，一行一个。"
         },
         {
           "key": "faces",
           "shown": "其他面",
           "control": "faces",
-          "advanced": true,
-          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。"
+          "help": "双面/多面牌的其他面，每一面是一份完整卡面数据；翻面效果按下标切换。",
+          "section": "extra"
+        },
+        {
+          "key": "values",
+          "shown": "自定义数值",
+          "control": "dict",
+          "section": "extra",
+          "help": "对象自带的命名数据（写入 _values），支持文本、整数、小数、布尔、BaseNumber 数字对象、列表或字典。"
+        },
+        {
+          "key": "keywords",
+          "shown": "词条",
+          "control": "keywords",
+          "section": "extra",
+          "help": "卡面带的词条（例如 true_name_release 真名解放）。"
+        },
+        {
+          "key": "initial_zone",
+          "shown": "开局所在区",
+          "control": "choice",
+          "choice_kind": "initial_zone",
+          "allow_custom": true,
+          "section": "extra",
+          "help": "开局时放进玩家的哪一区（常见：out_of_game.attacks / out_of_game.skills / out_of_game.others）。"
+        },
+        {
+          "key": "initial_count",
+          "shown": "开局数量",
+          "control": "int",
+          "min": 0,
+          "section": "extra",
+          "help": "开局放几张（非负整数）。"
         }
       ],
       "lists": [
@@ -888,14 +1150,6 @@
           "item": "effect"
         }
       ]
-    },
-    "tag_list": {
-      "shown": "标签表",
-      "root": "data",
-      "file": "named",
-      "file_name": "tag_list.json",
-      "shape": "array",
-      "item": "tag"
     }
   },
   "items": {
@@ -911,8 +1165,9 @@
         {
           "key": "type",
           "shown": "类型",
-          "control": "text",
-          "required": true
+          "control": "choice",
+          "required": true,
+          "choice_kind": "tag_type"
         },
         {
           "key": "name_list",
@@ -1002,7 +1257,9 @@
           "control": "text",
           "required": true,
           "advanced": true,
-          "help": "这条效果的英文内部名，例如 jewels_add_magic。按命名规范书写，同一张卡里不能重名；其他效果会按它检查或引用这条效果。"
+          "help": "这条效果的英文内部名，例如 jewels_add_magic。按命名规范书写，同一张卡里不能重名；其他效果会按它检查或引用这条效果。",
+          "choice_kind": "builtin_effect_name",
+          "allow_custom": true
         },
         {
           "key": "shown_effect_name",
@@ -1094,27 +1351,31 @@
           "key": "max_choices",
           "shown": "一次最多选几项",
           "control": "int",
-          "default": 1
+          "default": 1,
+          "options_only": true
         },
         {
           "key": "max_total_uses",
           "shown": "最多用几次",
           "control": "int",
           "help": "-1 表示不限。",
-          "default": -1
+          "default": -1,
+          "options_only": true
         },
         {
           "key": "reset_counts_each_round",
           "shown": "每回合重新计次",
           "control": "bool",
-          "default": false
+          "default": false,
+          "options_only": true
         },
         {
           "key": "consumes_source_resource",
           "shown": "每次消耗一层",
           "control": "bool",
           "help": "从这条效果所在的状态上扣层数，层数就是可用次数。",
-          "default": false
+          "default": false,
+          "options_only": true
         }
       ],
       "lists": [
@@ -1138,7 +1399,11 @@
         },
         {
           "key": "power_query",
-          "shown": "威力计算"
+          "shown": "威力计算",
+          "only_kinds": [
+            "situation",
+            "event"
+          ]
         }
       ]
     },
@@ -1260,16 +1525,11 @@
   ],
   "param_names": {
     "actor": "行动者（-1 不限）",
-    "data": "附加数据条件",
-    "after": "之后的值",
-    "has_out": "含出局的",
-    "extra": "是否追加打出",
     "type": "日志类型",
     "player_id": "玩家",
     "amount": "数量",
     "card": "牌",
     "cards": "这些牌",
-    "area": "区域",
     "location": "位置",
     "set_num": "设为",
     "vary_num": "加上",
@@ -1278,16 +1538,13 @@
     "attributes": "属性",
     "category": "类别",
     "message": "文字",
-    "text": "文字",
     "key": "项目",
     "index": "第几个",
     "count": "次数",
     "limit": "上限",
     "power": "威力",
     "cost": "魔力消耗",
-    "score": "战果",
     "magic": "魔力",
-    "name": "名字",
     "target": "目标",
     "source": "来源",
     "value": "值",
@@ -1352,7 +1609,6 @@
     "options": "选项",
     "power_delta": "加上",
     "attack": "攻击牌",
-    "exclude_attack": "不算这张",
     "skill": "技能",
     "effect": "效果",
     "subtract": "去掉的",
@@ -1361,7 +1617,6 @@
     "num": "数字",
     "add": "加",
     "times": "乘",
-    "is_round_up": "向上取整",
     "from": "从",
     "to": "到",
     "parent_var": "这里",
@@ -1386,7 +1641,64 @@
     "link_to": "指向哪个战区",
     "reveal": "选完公开",
     "tags": "标签",
-    "purpose": "用途"
+    "purpose": "用途",
+    "add_attributes": "加上属性",
+    "add_buff": "增加状态",
+    "add_event": "增加事件",
+    "add_situation": "增加局势",
+    "all_players": "全体玩家",
+    "allow_magic_overdraft": "允许魔力透支",
+    "allow_overdraft": "允许透支",
+    "anchor_player_id": "基准玩家",
+    "area_name": "战区名",
+    "benefit": "地利",
+    "buff": "状态",
+    "buff_id": "状态标识",
+    "buff_img": "状态图标",
+    "buffs": "状态列表",
+    "can_change": "可更改",
+    "check_area_lock": "检查战区锁定",
+    "controller_id": "控制者",
+    "countered_func": "被反制的操作",
+    "del_attributes": "去掉属性",
+    "dispatch_time_points": "派发时机",
+    "event": "事件牌",
+    "expire_round": "回合结束失效",
+    "expire_source": "来源停用失效",
+    "expire_time_points": "失效时机",
+    "from_pl_id": "来源玩家",
+    "func_name": "操作名",
+    "hidden_areas": "暗置区域列表",
+    "ignore_battle": "无视战斗",
+    "names": "名称列表",
+    "number": "数值",
+    "op": "运算符",
+    "overrides": "覆写字段",
+    "parameters": "参数列表",
+    "params": "参数",
+    "payment_purpose": "支付用途",
+    "payment_source": "支付来源",
+    "phase_mids": "阶段类别列表",
+    "phase_name": "阶段名",
+    "pl_num_limit": "人数上限",
+    "place": "地点",
+    "preview_cards": "预览牌列表",
+    "preview_hidden": "预览暗置列表",
+    "preview_power": "预览威力",
+    "required_attributes": "要求属性",
+    "required_category": "要求类别",
+    "results": "结果列表",
+    "round_num": "回合数",
+    "set_attributes": "设为属性",
+    "shared_keys": "共享键列表",
+    "shown_areas": "翻开区域列表",
+    "situation": "局势牌",
+    "skip_null": "跳过空值",
+    "tag": "标签",
+    "time_point": "时机",
+    "time_points": "时机列表",
+    "title": "标题",
+    "will_move_to": "常规移动落点"
   },
   "cost_types": [
     {
@@ -1449,7 +1761,8 @@
       "help": "原样读出玩家的某一项（数字、开关、列表都行）。",
       "kinds": {
         "key": "player_key"
-      }
+      },
+      "result": "Variant"
     },
     "get_player_ids_by_data_value": {
       "say": "{key} 等于 {value} 的玩家",
@@ -1491,7 +1804,8 @@
       "advanced": true,
       "kinds": {
         "key": "game_data_key"
-      }
+      },
+      "result": "Variant"
     },
     "get_player_total_power": {
       "say": "{player_id} 的合计威力",
@@ -1693,7 +2007,10 @@
     "get_card_by_index_fr_arr": {
       "say": "{cards} 里的第 {card_index} 张",
       "help": "从 0 开始数：0 是第一张。没有那一张就什么都拿不到。",
-      "result": "BaseCard"
+      "result": "Variant",
+      "accepts": {
+        "cards": "Array"
+      }
     },
     "get_objects_by_name_fr_arr": {
       "say": "从 {objects} 里找名叫 {object_name} 的",
@@ -1709,14 +2026,18 @@
       "say": "全局找标签为 {tag} 的对象",
       "help": "高级：按整份标签字典匹配。",
       "advanced": true,
-      "result": "Array[BaseObject]"
+      "result": "Array[BaseObject]",
+      "kinds": {
+        "tag": "card_tag"
+      }
     },
     "get_extreme_by_property": {
       "say": "{objects} 里 {property} 最大的",
       "help": "取消「取最大」时改为找最小的。",
       "kinds": {
         "property": "object_number_property"
-      }
+      },
+      "result": "BaseObject"
     },
     "filter_by_property": {
       "say": "{objects} 里 {property} 等于 {value} 的",
@@ -1726,7 +2047,8 @@
     "get_property": {
       "say": "{object} 的 {property}",
       "help": "读任意对象的一个属性（高级）。常见：_cost 魔力消耗、_power 威力、from 来源。",
-      "advanced": true
+      "advanced": true,
+      "result": "Variant"
     },
     "get_location": {
       "say": "{player_id} 所在的位置",
@@ -1826,7 +2148,10 @@
     "restrict_abilities": {
       "say": "限制 {players} 使用 {phase_mids} 类别能力",
       "help": "只登记禁令；来源停止激活或回合结束默认取先到，可分别声明期限开关。",
-      "result": "bool"
+      "result": "bool",
+      "kinds": {
+        "phase_mids": "phase_mids"
+      }
     },
     "get_players_in_same_area": {
       "say": "和 {player_id} 在同一战区的玩家",
@@ -1962,7 +2287,8 @@
       "advanced": true,
       "kinds": {
         "key": "dict_key"
-      }
+      },
+      "result": "Variant"
     },
     "array_difference": {
       "say": "{arr} 去掉 {subtract}",
@@ -2000,7 +2326,8 @@
       "help": "在两个已经算好的值里二选一，不是「如果…那么」流程。要按条件做事请用控制里的「如果」。",
       "accepts": {
         "condition": "bool|number"
-      }
+      },
+      "result": "Variant"
     },
     "compare_number": {
       "say": "{a} 和 {b} 比大小",
@@ -2044,19 +2371,25 @@
     "edit_magic": {
       "say": "把 {player_id} 的魔力设为 {set_num} 再加 {vary_num}",
       "help": "「设为」空着就只做加减；减少填负数。魔力不会超过上限、不会低于 0。",
-      "result": "none"
+      "result": "none",
+      "kinds": {
+        "payment_purpose": "payment_purpose"
+      }
     },
     "edit_score": {
       "say": "把 {player_id} 的战果设为 {set_num} 再加 {vary_num}",
-      "help": "「设为」空着就只做加减；减少填负数。"
+      "help": "「设为」空着就只做加减；减少填负数。",
+      "result": "none"
     },
     "edit_lives": {
       "say": "把 {player_id} 的生命设为 {set_num} 再加 {vary_num}",
-      "help": "先设为指定值再增减；数值变化派发生命变化时机，归零会先进入可取消的即将淘汰处理。"
+      "help": "先设为指定值再增减；数值变化派发生命变化时机，归零会先进入可取消的即将淘汰处理。",
+      "result": "none"
     },
     "edit_power": {
       "say": "把 {player_id} 的合计威力设为 {set_num} 再加 {vary_num}",
-      "help": "本回合临时的，回合结束会按场上牌重算。"
+      "help": "本回合临时的，回合结束会按场上牌重算。",
+      "result": "none"
     },
     "edit_data_number": {
       "say": "把 {player_id} 的 {key} 设为 {set_num} 再加 {vary_num}",
@@ -2071,11 +2404,13 @@
       "help": "直接覆盖玩家的某一项（高级）。",
       "kinds": {
         "key_name": "player_key"
-      }
+      },
+      "result": "none"
     },
     "change_pl_order": {
       "say": "把 {player_id} 的顺位设为 {set_order} 再挪 {vary_order}",
-      "help": "指定顺位时会挪动其他玩家腾出位置；后面的增减量会作用于全部玩家的顺位，不只目标玩家。"
+      "help": "指定顺位时会挪动其他玩家腾出位置；后面的增减量会作用于全部玩家的顺位，不只目标玩家。",
+      "result": "none"
     },
     "sync_power": {
       "say": "按场上的牌重算 {player_id} 的合计威力",
@@ -2111,21 +2446,26 @@
     "set_card_concealed": {
       "say": "把 {card} 设为暗置 {concealed}",
       "help": "勾上是暗置，不勾是明置。会同步威力。",
-      "result": "none"
+      "result": "bool"
     },
     "close_card": {
       "say": "关闭 {card}",
       "help": "先经过可取消的关闭时机；技能牌回技能区、攻击牌转暗置，并同步威力。",
-      "result": "none"
+      "result": "bool"
     },
     "set_property": {
       "say": "把 {object} 的 {property} 改成 {value}",
       "help": "写任意对象的属性（高级）。",
-      "advanced": true
+      "advanced": true,
+      "kinds": {
+        "property": "object_writable_property"
+      },
+      "result": "Variant"
     },
     "edit_location_magic": {
       "say": "{location} 的魔力设为 {set_num} 再加 {vary_num}",
-      "help": "修改指定席位的魔力数字；设为留空时只增减。"
+      "help": "修改指定席位的魔力数字；设为留空时只增减。",
+      "result": "none"
     },
     "edit_location_benefit": {
       "say": "{location} 的地利设为 {set_num} 再加 {vary_num}",
@@ -2134,15 +2474,18 @@
     },
     "edit_map_area_score": {
       "say": "{map_area} 的战果设为 {set_num} 再加 {vary_num}",
-      "help": "修改指定战区的战果数字；设为留空时只增减。"
+      "help": "修改指定战区的战果数字；设为留空时只增减。",
+      "result": "none"
     },
     "edit_map_area_move_cost": {
       "say": "{map_area} 的移动消耗设为 {set_num} 再加 {vary_num}",
-      "help": "修改指定战区的移动消耗数字；设为留空时只增减。"
+      "help": "修改指定战区的移动消耗数字；设为留空时只增减。",
+      "result": "none"
     },
     "add_map_area_events": {
       "say": "把 {add_event} 放到 {map_area}",
-      "help": "将事件附到指定战区的事件列表，并将事件来源指向该战区。"
+      "help": "将事件附到指定战区的事件列表，并将事件来源指向该战区。",
+      "result": "none"
     },
     "add_event_from_deck": {
       "say": "从事件牌堆翻 {add_count} 张放到 {map_area}",
@@ -2151,11 +2494,13 @@
     },
     "add_map_area_buff": {
       "say": "给 {map_area} 加状态 {add_buff}",
-      "help": "把状态加入指定战区的状态列表，不会自动移除已有状态。"
+      "help": "把状态加入指定战区的状态列表，不会自动移除已有状态。",
+      "result": "none"
     },
     "add_situations": {
       "say": "加入局势牌 {add_situation}",
-      "help": "把局势牌追加到地图的局势牌列表；此操作本身不负责立即启用。"
+      "help": "把局势牌追加到地图的局势牌列表；此操作本身不负责立即启用。",
+      "result": "none"
     },
     "set_location": {
       "say": "把 {player_id} 放到 {setted_location}",
@@ -2175,7 +2520,8 @@
     "restore_map_area_move_flags": {
       "say": "恢复所有战区能否进入",
       "help": "把有临时改动的战区能否常规进入恢复到原始值；从未修改的战区不动。",
-      "advanced": true
+      "advanced": true,
+      "result": "none"
     },
     "set_location_pl_num_limit": {
       "say": "{location} 最多容纳 {limit} 人",
@@ -2185,7 +2531,8 @@
     "restore_location_pl_num_limits": {
       "say": "恢复所有席位人数上限",
       "help": "把有临时改动的席位人数上限恢复到原始值；从未修改的席位不动。",
-      "advanced": true
+      "advanced": true,
+      "result": "none"
     },
     "restore_location_benefits": {
       "say": "恢复所有席位的地利",
@@ -2224,7 +2571,8 @@
     "discard_played_cards": {
       "say": "清理 {player_id} 场上的牌",
       "help": "回合清理：未关闭的残留牌留场；技能回技能区，普通攻击转暗置后进弃牌堆。",
-      "advanced": true
+      "advanced": true,
+      "result": "none"
     },
     "play_attack": {
       "say": "{player_id} 打出攻击 {attack}",
@@ -2264,7 +2612,8 @@
     "deal_player_cards": {
       "say": "给 {player_id} 重新发从者牌",
       "help": "按游戏的发牌规则重新发放该玩家从者的牌到牌库与技能区，常用于更换从者。",
-      "advanced": true
+      "advanced": true,
+      "result": "Dictionary"
     },
     "refill_hand": {
       "say": "{player_id} 把手牌补到 {limit} 张",
@@ -2274,14 +2623,15 @@
     "played_cards": {
       "say": "让 {player_id} 触发「打出卡牌时」",
       "help": "只派发该玩家的打出卡牌时机，不移动卡牌、不扣费，也不真正打出一张牌。",
-      "advanced": true
+      "advanced": true,
+      "result": "none"
     },
     "release_true_name": {
       "say": "{player_id} 真名解放",
       "help": "翻开从者概览与技能牌。",
       "result": "bool",
       "kinds": {
-        "shown_areas": "player_zone_path"
+        "shown_areas": "player_zone_paths"
       }
     },
     "hide_true_name": {
@@ -2289,14 +2639,14 @@
       "help": "将指定区域的技能牌重新暗置并派发真名隐藏时机；原本未解放时不执行并返回否。",
       "result": "bool",
       "kinds": {
-        "hidden_areas": "player_zone_path"
+        "hidden_areas": "player_zone_paths"
       }
     },
     "apply_card_keywords": {
       "say": "结算 {card} 的词条",
       "help": "按卡牌显式声明的词条派发对应规则动作；未知词条不生效，也不负责出牌。",
       "advanced": true,
-      "result": "none",
+      "result": "bool",
       "accepts": {
         "card": "BaseCard"
       }
@@ -2311,11 +2661,13 @@
     },
     "defeat": {
       "say": "给 {player_id} 败北",
-      "help": "先派发可取消的即将败北处理；未被取消时附加败北状态并派发战斗败北时机。"
+      "help": "先派发可取消的即将败北处理；未被取消时附加败北状态并派发战斗败北时机。",
+      "result": "bool"
     },
     "remove_defeat": {
       "say": "去掉 {player_id} 的所有败北",
-      "help": "移除该玩家全部败北状态及对应效果，不只移除其中一份。"
+      "help": "移除该玩家全部败北状态及对应效果，不只移除其中一份。",
+      "result": "bool"
     },
     "register_object_effects": {
       "say": "让 {object} 上的效果对 {player_id} 生效",
@@ -2336,7 +2688,8 @@
     "counter": {
       "say": "反制 {effect}",
       "help": "未指定具体操作时反制整条效果；指定操作时只跳过那一步，其余步骤仍结算。",
-      "advanced": true
+      "advanced": true,
+      "result": "none"
     },
     "close_time_point": {
       "say": "关闭时机 {time_point}",
@@ -2361,7 +2714,13 @@
     "queue_optional_effect_for_players": {
       "say": "让 {players} 各自选择要不要：{shown_name}",
       "help": "每人单独问一次。",
-      "result": "Array[BaseEffect]"
+      "result": "Array[BaseEffect]",
+      "script": [
+        "funcs"
+      ],
+      "kinds": {
+        "options": "options"
+      }
     },
     "create_buff": {
       "say": "新建状态 {buff_name}",
@@ -2379,15 +2738,19 @@
       }
     },
     "create_func": {
-      "say": "新建操作",
+      "say": "新建操作 {func_name} 参数 {parameters}",
       "help": "按操作的内部名和参数新建一个操作，先不执行。只能用已有的操作。",
       "advanced": true,
-      "result": "BaseFunc"
+      "result": "BaseFunc",
+      "kinds": {
+        "func_name": "operation_name"
+      }
     },
     "clone_object": {
       "say": "复制一份 {object}",
       "help": "复制出的东西不在任何一区里。",
-      "advanced": true
+      "advanced": true,
+      "result": "Variant"
     },
     "create_card": {
       "say": "新建一张 {card_type} {card_name}",
@@ -2405,7 +2768,7 @@
       "result": "BaseCard"
     },
     "location": {
-      "say": "新建席位",
+      "say": "新建席位 魔力 {magic} 地利 {benefit} 上限 {pl_num_limit} 落点 {will_move_to}",
       "help": "按传入的魔力、地利、人数上限和移动标志创建席位对象；此操作不把席位放到地图。",
       "advanced": true,
       "result": "BaseLocation"
@@ -2421,7 +2784,8 @@
       "help": "嘴里的事按次数做。",
       "script": [
         "body"
-      ]
+      ],
+      "result": "Array"
     },
     "foreach_func": {
       "say": "对 {arr} 里的每一个",
@@ -2429,23 +2793,27 @@
       "script": [
         "body"
       ],
-      "fill": "parameter_index"
+      "fill": "parameter_index",
+      "result": "Array"
     },
     "while_func": {
       "say": "当 {condition} 时重复",
       "help": "最多重复次数是防止写错卡死的保险。",
       "script": [
         "body"
-      ]
+      ],
+      "result": "Array"
     },
     "store_value": {
       "say": "记下 {value}",
       "help": "原样给出放进来的东西。常在「对每一个」里先记下当前这一个。",
-      "shape": "reporter"
+      "shape": "reporter",
+      "result": "Variant"
     },
     "do_nothing": {
       "say": "什么都不做",
-      "help": "不进行任何操作，用于需要占位但不触发规则动作的效果。"
+      "help": "不进行任何操作，用于需要占位但不触发规则动作的效果。",
+      "result": "none"
     },
     "set_number": {
       "say": "把数字 {target} 设为 {value}",
@@ -2490,7 +2858,8 @@
       "help": "发动者自己填「所有人」则所有人都能看到。",
       "kinds": {
         "player_id": "message_target"
-      }
+      },
+      "result": "none"
     },
     "power_contribution": {
       "say": "给 {player_id} 的合计威力加 {amount}",
@@ -2527,7 +2896,8 @@
       "advanced": true,
       "kinds": {
         "key": "map_data_key"
-      }
+      },
+      "result": "Variant"
     },
     "set_dictionary_value": {
       "say": "把 {dict} 里的 {key} 设为 {value}",
@@ -2535,7 +2905,8 @@
       "advanced": true,
       "kinds": {
         "key": "dict_key"
-      }
+      },
+      "result": "Variant"
     },
     "get_player_power_breakdown": {
       "say": "{player_id} 的合计威力，只算 {include_sources}，排除 {exclude_sources}",
@@ -2570,7 +2941,10 @@
     "build_effect": {
       "say": "新建一条效果 {effect_data}",
       "help": "按写好的效果内容新建一条效果，还没挂到任何牌上。用「把……放进……」放进某张牌的效果列表，再用「让……上的效果生效」让它起作用。",
-      "result": "BaseEffect"
+      "result": "BaseEffect",
+      "kinds": {
+        "effect_data": "effect_data"
+      }
     },
     "activate_effect": {
       "say": "让 {player_id} 发动 {effect}",
@@ -2604,7 +2978,8 @@
       "help": "只在「即将……时」这类时机里有用：取出即将发生的那件事带的东西。效果开始时叫 effect，即将关闭或移出的牌叫 card，即将获得的数量叫 amount。",
       "kinds": {
         "key": "pending_key"
-      }
+      },
+      "result": "Variant"
     },
     "set_battle_result": {
       "say": "把 {map_area} 本回合的胜者按 {mode} 改为 {winner_ids}",
@@ -2632,7 +3007,10 @@
     "skip_phase": {
       "say": "第 {round_num} 回合跳过 {phase_name} 阶段",
       "help": "回合号空着就是本回合。被跳过的阶段整个不发生：不开始、不结束，它的开始/结束效果也不触发。只能跳还没到来的阶段，当前阶段和已过去的会被拒绝；同一条写两次只算一次。跳过战斗阶段时，这一回合没有战果。",
-      "result": "bool"
+      "result": "bool",
+      "kinds": {
+        "phase_name": "phase_name"
+      }
     },
     "add_player": {
       "say": "新建一个由 {controller_id} 控制的玩家条目，共用 {shared_keys}，初值 {overrides}",
@@ -2658,7 +3036,11 @@
       "say": "记下一条事实 {type}",
       "help": "往游戏日志里记一条自己声明的事实（类型、谁、对谁、在哪、对象、标签、附加数据），之后可以用「查日志」「有没有发生过」读出来。",
       "advanced": true,
-      "result": "Dictionary"
+      "result": "Dictionary",
+      "kinds": {
+        "type": "log_type",
+        "place": "area_name"
+      }
     }
   },
   "categories": [
@@ -2801,7 +3183,13 @@
     "object_name": "internal_name",
     "effect_name": "internal_name",
     "tag_name": "card_tag",
-    "filter": "log_filter"
+    "filter": "log_filter",
+    "tag": "card_tag",
+    "payment_purpose": "payment_purpose",
+    "phase_name": "phase_name",
+    "phase_mids": "phase_mids",
+    "func_name": "operation_name",
+    "effect_data": "effect_data"
   },
   "param_accepts": {
     "note": "空位接受哪种结果：按形参原名声明，blocks[x].accepts 可逐个操作覆盖，都没写就按形参的类型。下拉主列表只列结果类型相符的积木和前面的结果，其余收进「显示其他所有字段」。写法：类名、int/float/bool/String/Dictionary、player（玩家编号）、number（任何数字）、Array[元素类型]，多种可接受用 | 隔开。",
@@ -2817,7 +3205,7 @@
     "to": "Array[BaseCard]",
     "buffs": "Array[BaseBuff]",
     "preview_cards": "Array[BaseCard]",
-    "preview_hidden": "Array[BaseCard]",
+    "preview_hidden": "Array[bool]",
     "attributes": "Array[String]",
     "required_attributes": "Array[String]",
     "add_attributes": "Array[String]",
@@ -2884,6 +3272,18 @@
       {
         "v": "berserker",
         "shown": "狂战士 Berserker"
+      },
+      {
+        "v": "avenger",
+        "shown": "复仇者 Avenger"
+      },
+      {
+        "v": "foreigner",
+        "shown": "降临者 Foreigner"
+      },
+      {
+        "v": "mooncancer",
+        "shown": "月癌 MoonCancer"
       }
     ],
     "player": [
@@ -3222,6 +3622,42 @@
           "type": "game_end"
         },
         "shown": "对局结束"
+      },
+      {
+        "v": {
+          "type": "player_number_changed"
+        },
+        "shown": "玩家数值变化"
+      },
+      {
+        "v": {
+          "type": "skill_awakened"
+        },
+        "shown": "技能觉醒"
+      },
+      {
+        "v": {
+          "type": "servant_assigned"
+        },
+        "shown": "从者分配完成"
+      },
+      {
+        "v": {
+          "type": "phase_skipped"
+        },
+        "shown": "阶段被跳过"
+      },
+      {
+        "v": {
+          "type": "root_rolled_back"
+        },
+        "shown": "根行动回滚"
+      },
+      {
+        "v": {
+          "type": "room_management"
+        },
+        "shown": "房间管理事件"
       }
     ],
     "log_field": [
@@ -3292,6 +3728,114 @@
       {
         "v": "from_area",
         "shown": "从哪个战区"
+      },
+      {
+        "v": "spent",
+        "shown": "实际支付值"
+      },
+      {
+        "v": "purpose",
+        "shown": "支付用途"
+      },
+      {
+        "v": "now",
+        "shown": "变化后当前值"
+      },
+      {
+        "v": "key",
+        "shown": "字段键名"
+      },
+      {
+        "v": "before",
+        "shown": "变化前数值"
+      },
+      {
+        "v": "after",
+        "shown": "变化后数值"
+      },
+      {
+        "v": "extra",
+        "shown": "是否追加打出"
+      },
+      {
+        "v": "concealed",
+        "shown": "是否暗置"
+      },
+      {
+        "v": "forced",
+        "shown": "是否强制打出"
+      },
+      {
+        "v": "from_index",
+        "shown": "来源下标"
+      },
+      {
+        "v": "limit",
+        "shown": "手牌上限"
+      },
+      {
+        "v": "drawn",
+        "shown": "抽牌张数"
+      },
+      {
+        "v": "hand_before",
+        "shown": "补牌前手牌数"
+      },
+      {
+        "v": "deck_before",
+        "shown": "补牌前牌库数"
+      },
+      {
+        "v": "count",
+        "shown": "数量"
+      },
+      {
+        "v": "powers",
+        "shown": "各方威力表"
+      },
+      {
+        "v": "has_out",
+        "shown": "是否有淘汰"
+      },
+      {
+        "v": "out_players",
+        "shown": "淘汰玩家列表"
+      },
+      {
+        "v": "field",
+        "shown": "威力明细项"
+      },
+      {
+        "v": "source_name",
+        "shown": "来源名称"
+      },
+      {
+        "v": "option_index",
+        "shown": "选项下标"
+      },
+      {
+        "v": "time_points",
+        "shown": "触发时机列表"
+      },
+      {
+        "v": "is_move",
+        "shown": "是否移动"
+      },
+      {
+        "v": "shown_count",
+        "shown": "翻开数量"
+      },
+      {
+        "v": "hidden_count",
+        "shown": "暗置数量"
+      },
+      {
+        "v": "card_names",
+        "shown": "卡牌名列表"
+      },
+      {
+        "v": "viewers",
+        "shown": "可见玩家列表"
       }
     ],
     "log_number_key": [
@@ -3330,6 +3874,30 @@
       {
         "v": "shown_count",
         "shown": "展示几张"
+      },
+      {
+        "v": "spent",
+        "shown": "实际支付值"
+      },
+      {
+        "v": "before",
+        "shown": "变化前数值"
+      },
+      {
+        "v": "after",
+        "shown": "变化后数值"
+      },
+      {
+        "v": "limit",
+        "shown": "上限"
+      },
+      {
+        "v": "hand_before",
+        "shown": "补牌前手牌数"
+      },
+      {
+        "v": "deck_before",
+        "shown": "补牌前牌库数"
       }
     ],
     "dict_key": [
@@ -3360,6 +3928,30 @@
       {
         "v": "EVENTS",
         "shown": "内嵌事件"
+      },
+      {
+        "v": "bound_upgrade_skill",
+        "shown": "绑定升华技内部名"
+      },
+      {
+        "v": "awaken_last_round",
+        "shown": "最晚觉醒回合"
+      },
+      {
+        "v": "servant_class",
+        "shown": "从者职阶（known_info 子键）"
+      },
+      {
+        "v": "active",
+        "shown": "激活标记（业务键）"
+      },
+      {
+        "v": "reward_paid",
+        "shown": "奖励已结算（业务键）"
+      },
+      {
+        "v": "ability_buff",
+        "shown": "能力状态引用（业务键）"
       }
     ],
     "power_source_tag": [
@@ -3418,6 +4010,24 @@
       {
         "v": "location_benefit",
         "shown": "地利"
+      },
+      {
+        "v": "power",
+        "shown": "合计威力字段"
+      },
+      {
+        "v": "total_power_bonus",
+        "shown": "合计威力加成字段"
+      },
+      {
+        "v": "card_power",
+        "shown": "单卡威力字段"
+      }
+    ],
+    "action_requirement": [
+      {
+        "v": "command_spell_used",
+        "shown": "本回合必须使用过一枚令咒"
       }
     ]
   },
@@ -3489,8 +4099,6 @@
     "attack_cost_discount": "攻击魔力消耗减免",
     "move_cost_discount_from_workshop": "离开工房移动减免",
     "victory_override": "胜利判定覆盖",
-    "current_time_points": "当前时机",
-    "dynamic_time_points": "动态时机",
     "self_effects": "自己的效果",
     "hand_limit": "手牌上限",
     "magic_limit": "魔力上限",
@@ -3502,7 +4110,8 @@
     "extra_zones": "独立牌区",
     "controller": "控制者",
     "phase_as": "阶段视为",
-    "regular_play_zones": "视为手牌的牌区"
+    "regular_play_zones": "视为手牌的牌区",
+    "known_info": "已知对手信息（视野契约：仅持有者可见）"
   },
   "time_point_groups": [
     {
@@ -3692,7 +4301,10 @@
         "others_before_magic_add",
         "deck_reshuffled",
         "self_deck_reshuffled",
-        "others_deck_reshuffled"
+        "others_deck_reshuffled",
+        "player_number_changed",
+        "self_player_number_changed",
+        "others_player_number_changed"
       ]
     },
     {
@@ -3787,7 +4399,10 @@
         "others_command_spell_used",
         "before_command_spell_spend",
         "self_before_command_spell_spend",
-        "others_before_command_spell_spend"
+        "others_before_command_spell_spend",
+        "skill_awakened",
+        "self_skill_awakened",
+        "others_skill_awakened"
       ]
     }
   ],
@@ -3858,7 +4473,15 @@
     "deck",
     "discard",
     "played_cards",
-    "command_spell"
+    "command_spell",
+    "master_skills",
+    "servant_skills",
+    "out_of_game.attacks",
+    "out_of_game.skills",
+    "out_of_game.others",
+    "side.attacks",
+    "side.skills",
+    "side.others"
   ],
   "custom_card_types": [
     {
@@ -3931,13 +4554,27 @@
       "fields": [
         "buff_name"
       ],
-      "kinds": []
+      "kinds": [
+        "master",
+        "servant",
+        "attack",
+        "event",
+        "situation",
+        "command_spell"
+      ]
     },
     "effect_name": {
       "fields": [
         "effect_name"
       ],
-      "kinds": []
+      "kinds": [
+        "master",
+        "servant",
+        "attack",
+        "event",
+        "situation",
+        "command_spell"
+      ]
     },
     "object_name": {
       "fields": [
@@ -3996,7 +4633,10 @@
       "extra": [
         "master._specials.SKILLS",
         "master._specials.ATTACKS",
-        "master._specials.BUFFS"
+        "master._specials.BUFFS",
+        "servant._specials.SKILLS",
+        "servant._specials.ATTACKS",
+        "servant._specials.BUFFS"
       ]
     }
   },
@@ -4014,7 +4654,6 @@
     "note": "从卡库文件里收集某个键的全部文字值做候选：kinds 是要读的卡种，field 是键名（任意层级都收）。",
     "card_tag": {
       "kinds": [
-        "tag_list",
         "master",
         "servant"
       ],
@@ -4037,7 +4676,8 @@
       "效果": "res://scripts/system/base_effect.gd",
       "席位": "res://scripts/system/base_location.gd",
       "战区": "res://scripts/system/base_map_area.gd",
-      "数字": "res://scripts/system/base_number.gd"
+      "数字": "res://scripts/system/base_number.gd",
+      "操作": "res://scripts/system/base_func.gd"
     }
   },
   "property_names": {
@@ -4090,33 +4730,70 @@
     "_placed_cards": "放置物",
     "_battle_override": "胜负改写",
     "_linked_map_area": "下一战区",
-    "_can_move_to": "能进入"
+    "_can_move_to": "能进入",
+    "_ignore_limit": "无视回合限制",
+    "_printed_benefit": "印刷地利",
+    "_self_vars": "效果局部变量",
+    "_printed_magic": "印刷魔力",
+    "_printed_power": "印刷威力",
+    "_printed_cost": "印刷消耗",
+    "_printed_score": "印刷战果",
+    "_pl_num_limit": "人数上限",
+    "_will_move_to": "常规移动落点",
+    "_score_need_win": "是否计胜负战区",
+    "_magic_source": "魔力来源标识",
+    "_need_extra_play": "只能追加打出",
+    "_play_requirements": "打出条件",
+    "_shown_notes": "卡面提示",
+    "_initial_zone": "开局所在区",
+    "_initial_count": "开局数量",
+    "_zoom_kind": "放大方式",
+    "_card_back_img": "卡背图",
+    "_is_climax": "高潮局势",
+    "_climax_round": "高潮回合",
+    "_related_effect_names": "关联效果名",
+    "_buff_img": "状态图",
+    "_count": "数量",
+    "_func_name": "操作名",
+    "_parameters": "参数",
+    "_condition": "条件",
+    "_var_index": "变量下标",
+    "_time_points": "触发时机",
+    "_priority": "先后顺序",
+    "_is_pure_passive": "自动发动",
+    "_is_residue": "回合结束留场",
+    "_need_activate": "需激活",
+    "_is_manual": "手动发动",
+    "_once_per_game": "整局一次",
+    "_source_bound": "仅本牌打出时",
+    "_options": "选项列表",
+    "_funcs": "执行操作列表",
+    "_power_query": "威力查询列表",
+    "_effect_numbers": "效果数字列表",
+    "_cost_spec": "发动费用",
+    "_max_choices": "单次最多选几项",
+    "_max_total_uses": "最多使用次数",
+    "_reset_counts_each_round": "每回合重置次数",
+    "_consumes_source_resource": "消耗来源资源",
+    "_allow_while_concealed": "暗置可触发",
+    "_require_all_time_points": "需全部时机成立",
+    "is_pure_number": "纯数字",
+    "is_float": "允许小数",
+    "players": "玩家表",
+    "current_round": "当前回合",
+    "total_rounds": "总回合数",
+    "current_phase": "当前阶段",
+    "player_order": "行动顺序",
+    "active_situation": "当前局势",
+    "areas": "全部战区",
+    "event_deck": "事件牌堆",
+    "event_discard": "事件弃牌区",
+    "situation_deck": "局势牌堆",
+    "situation_discard": "局势弃牌区"
   },
   "no_result": {
-    "note": "执行后不给出结果的操作：积木末尾不显示变量小标签。其余操作都当作有结果。",
-    "funcs": [
-      "add_map_area_buff",
-      "add_map_area_events",
-      "add_situations",
-      "change_pl_order",
-      "counter",
-      "deal_player_cards",
-      "defeat",
-      "discard_played_cards",
-      "do_nothing",
-      "edit_lives",
-      "edit_location_magic",
-      "edit_map_area_move_cost",
-      "edit_map_area_score",
-      "edit_power",
-      "edit_score",
-      "played_cards",
-      "remove_defeat",
-      "restore_location_pl_num_limits",
-      "restore_map_area_move_flags",
-      "set_player_data",
-      "show_message"
-    ]
+    "note": "已统一以操作反射返回值与 blocks[x].result == \"none\" 为唯一真值，不再单独维护 funcs 列表。",
+    "funcs": []
   },
   "requirement_types": {
     "min_magic": {

@@ -1,30 +1,44 @@
 extends Control
 
+## 本地对局完整选人仪式控制器：配置人数/模式 -> 御主选取 -> 从者召唤 -> 3D 掷骰决序 -> 进入战局。
+
 const MODE_INTERFACE = preload("res://scripts/selection/selection_mode.gd")
 const BATTLE_SCENE := "res://assets/scenes/game_scene/battle_board_v2.tscn"
 const LocalRoom = preload("res://scripts/net/session/local_room.gd")
+const MASTER_SELECT_SCENE = preload("res://assets/scenes/selection_room/master_select.tscn")
+const SUMMON_SCENE = preload("res://assets/scenes/selection_room/summoning.tscn")
+const DICE_ORDER_SCENE = preload("res://assets/scenes/selection_room/dice_order.tscn")
+const ArtResolver = preload("res://scripts/selection/visual/selection_art_resolver.gd")
+const LoadingOverlay = preload("res://scripts/selection/visual/battle_loading_overlay.gd")
 
-@onready var mode_picker: OptionButton = $Margin/Content/Settings/Mode
-@onready var player_count: SpinBox = $Margin/Content/Settings/Players
-@onready var status: Label = $Margin/Content/Status
-@onready var choices: VBoxContainer = $Margin/Content/Scroll/Choices
-@onready var begin_button: Button = $Margin/Content/Actions/Begin
-@onready var enter_button: Button = $Margin/Content/Actions/Enter
+@onready var mode_picker: OptionButton = %Mode
+@onready var player_count: SpinBox = %Players
+@onready var status: Label = %Status
+@onready var begin_button: Button = %Begin
+@onready var roster: Label = %Roster
+@onready var card_problems: Label = %CardProblems
+@onready var setup_layer: Control = %SetupLayer
+@onready var ritual_stage: Control = %RitualStage
+@onready var ritual_mount: Control = %RitualMount
+@onready var backdrop: Control = %Backdrop
+
 var modes: Array = []
 var session
 var _next_player := 0
 var _bot := DummyBot.new()
-@onready var roster: Label = $Margin/Content/RosterScroll/Roster
-@onready var card_problems: Label = $Margin/Content/CardProblems
 var _roster_signature: Array = []
 var _card_problem_text: String = ""
 var _refresh_elapsed := 0.0
+var _active_view: Node = null
+var _stage := "setup"
+var _entering_battle := false
 @export var roster_refresh_seconds := 1.0
 
 func _ready() -> void:
-	$Margin/Content/Actions/Back.pressed.connect(_back)
+	%Back.pressed.connect(_back)
+	%BackMenu.pressed.connect(_back)
+	%RestartSetup.pressed.connect(_return_to_setup)
 	begin_button.pressed.connect(begin_selection)
-	enter_button.pressed.connect(enter_battle)
 	mode_picker.item_selected.connect(_mode_changed)
 	var file := FileAccess.open(LoadHelper.get_data_dir().path_join("selection_modes.json"), FileAccess.READ)
 	if file == null:
@@ -46,6 +60,8 @@ func _ready() -> void:
 	_refresh_roster()
 
 func _process(delta: float) -> void:
+	if _stage != "setup":
+		return
 	_refresh_elapsed += delta
 	if _refresh_elapsed >= roster_refresh_seconds:
 		_refresh_elapsed = 0.0
@@ -73,12 +89,10 @@ func _refresh_roster() -> void:
 	if not LoadGame.roster_catalog.error.is_empty():
 		status.text = LoadGame.roster_catalog.error
 		begin_button.disabled = true
-		enter_button.disabled = true
 	elif begin_button.disabled and mode_picker.selected >= 0:
 		_mode_changed(mode_picker.selected)
 
-
-#卡牌问题只列出来，不禁用开始；挡开局的仍是 roster_catalog.error。
+# 卡牌问题只列出来，不禁用开始；挡开局的仍是 roster_catalog.error。
 func _update_card_problems() -> void:
 	var lines: PackedStringArray = []
 	for problem in LoadGame.card_problems:
@@ -88,10 +102,9 @@ func _update_card_problems() -> void:
 	if text != _card_problem_text:
 		_card_problem_text = text
 		card_problems.text = text
+		card_problems.visible = not text.is_empty()
 
 func _mode_changed(index: int) -> void:
-	_clear_choices()
-	enter_button.disabled = true
 	session = null
 	if index < 0 or index >= modes.size():
 		status.text = "没有可用选人模式"
@@ -111,12 +124,7 @@ func _mode_changed(index: int) -> void:
 	begin_button.disabled = maximum <= 0
 	player_count.min_value = 1
 	player_count.max_value = maxi(1, maximum)
-	status.text = candidate.error if maximum <= 0 else "选择人数后开始选人。当前容量：%d" % maximum
-
-func _clear_choices() -> void:
-	for child in choices.get_children():
-		choices.remove_child(child)
-		child.queue_free()
+	status.text = candidate.error if maximum <= 0 else "选择模式与参战人数后进入御主选取。当前最大容量：%d 人" % maximum
 
 func begin_selection() -> bool:
 	_refresh_roster()
@@ -125,7 +133,6 @@ func begin_selection() -> bool:
 	var config: Dictionary = modes[mode_picker.selected]
 	session = load(str(config.script)).new()
 	var ids: Array = []
-	# 本地玩家 ID 来自现有对局配置，不假定必须为 0。
 	ids.append(GameData.player_id)
 	for i in int(player_count.value):
 		if ids.size() >= int(player_count.value):
@@ -141,13 +148,56 @@ func begin_selection() -> bool:
 		session = null
 		return false
 	_next_player = 0
-	enter_button.disabled = true
-	_show_choices()
+	_enter_ritual_master_select()
 	return true
 
-func _show_choices() -> void:
-	_clear_choices()
-	# 同一提交入口处理人类与 AI；循环推进避免人数增加时递归堆栈增长。
+func _enter_ritual_master_select() -> void:
+	_advance_bots()
+	if session.is_complete():
+		_enter_ritual_summon()
+		return
+	_stage = "master"
+	setup_layer.visible = false
+	backdrop.visible = false
+	ritual_stage.visible = true
+	var view = MASTER_SELECT_SCENE.instantiate()
+	_mount_view(view)
+	var current_id: int = session.player_ids[_next_player]
+	var entries := _build_master_entries(GameStart.get_masters_can_use())
+	var available_names: Dictionary = {}
+	for m in session.available_masters(current_id):
+		available_names[m._name] = true
+	var taken: Array = []
+	for entry in entries:
+		if not available_names.has(entry.id):
+			taken.append(entry.id)
+	view.configure(entries, taken, {
+		"title": "%s · 御主选取" % _local_player_label(current_id),
+		"subtitle": "MASTER  /  SELECTION  (%d/%d)" % [_next_player + 1, session.player_ids.size()],
+		"confirm_text": "确认御主",
+	})
+	view.master_selected.connect(_on_visual_master_selected.bind(current_id))
+
+func _on_visual_master_selected(master_id: String, current_id: int) -> void:
+	if session == null or session.is_complete() or session.player_ids[_next_player] != current_id:
+		return
+	var chosen = null
+	for candidate in session.available_masters(current_id):
+		if candidate._name == master_id:
+			chosen = candidate
+			break
+	if chosen == null or not session.choose_master(current_id, chosen):
+		if _active_view != null and _active_view.has_method("set_status_hint"):
+			_active_view.set_status_hint(session.error)
+		return
+	_next_player += 1
+	_advance_bots()
+	if session.is_complete():
+		_enter_ritual_summon()
+	else:
+		_enter_ritual_master_select()
+
+func _advance_bots() -> void:
 	while not session.is_complete() and _next_player < session.player_ids.size():
 		var bot_id: int = session.player_ids[_next_player]
 		if bot_id == GameData.player_id:
@@ -155,57 +205,147 @@ func _show_choices() -> void:
 		var master = _bot.pick_master(session, bot_id)
 		if master == null or not session.choose_master(bot_id, master):
 			status.text = "AI 无法选择御主：" + session.error
+			_return_to_setup()
 			return
 		_next_player += 1
-	if session.is_complete():
-		# 选人界面是共用屏幕，完成状态不读取或展示私人从者归属。
-		status.text = "御主选择完成，从者已抽取。抽取结果不公示。"
-		enter_button.disabled = false
-		return
-	var id: int = session.player_ids[_next_player]
-	status.text = "%s 选择御主，已选御主不可重复" % (GameData.default_player_name_pattern % (id + 1))
-	for master in session.available_masters(id):
-		var button := Button.new()
-		button.text = master.get_shown_name()
-		button.pressed.connect(_choose.bind(id, master))
-		choices.add_child(button)
 
-func _choose(id: int, master) -> void:
-	_refresh_roster()
-	if not LoadGame.roster_catalog.error.is_empty():
-		return
-	if session == null or session.is_complete() or session.player_ids[_next_player] != id:
-		return
-	if not session.choose_master(id, master):
-		status.text = session.error
-		return
-	_next_player += 1
-	_show_choices()
+func _enter_ritual_summon() -> void:
+	_stage = "summon"
+	var view = SUMMON_SCENE.instantiate()
+	_mount_view(view)
+	var my_assignment: Dictionary = session.get_assignments().get(GameData.player_id, {})
+	var my_servant = my_assignment.get("servant", null)
+	var servant_tex: Texture2D = ArtResolver.resolve_servant_portrait_texture(my_servant)
+	var servant_title := ""
+	if my_servant != null:
+		servant_title = "%s · %s" % [my_servant._servant_class.capitalize(), my_servant.get_shown_name()]
+	view.configure({
+		"servant_texture": servant_tex,
+		"servant_title": servant_title,
+		"status_text": "御主契约已缔结 · 点击召唤你的从者",
+		"continue_text": "掷骰决定先后手",
+		"auto_transition_to_waiting": false,
+	})
+	view.continue_requested.connect(_enter_ritual_dice)
+
+func _enter_ritual_dice() -> void:
+	_stage = "dice"
+	var view = DICE_ORDER_SCENE.instantiate()
+	_mount_view(view)
+	var assignments: Dictionary = session.get_assignments()
+	var dice_players: Array = []
+	for pid in session.player_ids:
+		var master = assignments.get(pid, {}).get("master", null)
+		var master_label := str(master.get_shown_name()) if master != null else ""
+		var base_name := _local_player_label(int(pid))
+		var label := "%s (%s)" % [base_name, master_label] if not master_label.is_empty() else base_name
+		dice_players.append({
+			"player_id": int(pid),
+			"name": label,
+			"ai": int(pid) != GameData.player_id,
+		})
+	view.configure(dice_players, {
+		"local_player_id": GameData.player_id,
+		"remote_mode": false,
+		"can_proceed": true,
+		"proceed_text": "进入战局",
+	})
+	view.turn_order_decided.connect(func(order: Array):
+		if session != null:
+			session.override_initial_order(order)
+	)
+	view.proceed_requested.connect(func(order: Array):
+		if session != null:
+			session.override_initial_order(order)
+		enter_battle()
+	)
 
 func enter_battle() -> void:
-	# 防止刷新间隔内刚删除的角色进入对局。
+	if _entering_battle:
+		return
+	_entering_battle = true
+	var tree := get_tree()
+	var overlay = LoadingOverlay.present(tree, "正在进入圣杯战争", "正在校验阵容与规则数据…")
+	if overlay != null:
+		await overlay.ensure_rendered()
 	_refresh_roster()
 	if not LoadGame.roster_catalog.error.is_empty():
+		if is_instance_valid(overlay): overlay.queue_free()
+		_entering_battle = false
+		_return_to_setup()
 		return
 	if session == null or not session.is_complete():
+		if is_instance_valid(overlay): overlay.queue_free()
+		_entering_battle = false
 		return
-	# 本机单机局＝进程内一个房主会话（D90.19-115）：开局与录制都由会话完成，战板拿到会话后与联机房主同形态。
+	if is_instance_valid(overlay):
+		overlay.set_status("正在初始化本机对局与存档…", 0.22)
+		await overlay.ensure_rendered()
 	var room = LocalRoom.new()
-	var local_session = room.open(session, GameData.player_id, GameData.default_player_name_pattern % (GameData.player_id + 1), {"selection_mode": str(modes[mode_picker.selected].get("id", ""))})
+	var local_session = room.open(session, GameData.player_id, _local_player_label(GameData.player_id), {"selection_mode": str(modes[mode_picker.selected].get("id", ""))})
 	if local_session == null:
+		if is_instance_valid(overlay): overlay.queue_free()
+		_entering_battle = false
 		status.text = "阵容无效或对局已经启动" if room.error.is_empty() else room.error
+		_return_to_setup()
 		return
-	var board_scene := load(BATTLE_SCENE) as PackedScene
+	var board_scene: PackedScene = await overlay.load_scene_threaded(BATTLE_SCENE, "正在加载战板场景…", 0.45, 0.88) if is_instance_valid(overlay) else load(BATTLE_SCENE) as PackedScene
 	if board_scene == null:
 		local_session.close()
+		if is_instance_valid(overlay): overlay.queue_free()
+		_entering_battle = false
 		status.text = "无法进入对局"
+		_return_to_setup()
 		return
+	if is_instance_valid(overlay):
+		overlay.set_status("正在展开战场界面…", 0.94)
+		await overlay.ensure_rendered()
 	var board = board_scene.instantiate()
 	board.network_session = local_session
-	var tree := get_tree()
 	tree.root.add_child(board)
 	tree.current_scene = board
+	if is_instance_valid(overlay):
+		overlay.finish_and_fade(2)
 	queue_free()
+
+func _mount_view(view: Control) -> void:
+	if is_instance_valid(_active_view):
+		_active_view.queue_free()
+	_active_view = view
+	ritual_mount.add_child(view)
+
+func _return_to_setup() -> void:
+	_stage = "setup"
+	if is_instance_valid(_active_view):
+		_active_view.queue_free()
+		_active_view = null
+	ritual_stage.visible = false
+	backdrop.visible = true
+	setup_layer.visible = true
+
+func _build_master_entries(masters: Array) -> Array:
+	var result: Array = []
+	for m in masters:
+		result.append({
+			"id": m._name,
+			"name": m.get_shown_name(),
+			"avatar": ArtResolver.resolve_master_avatar_texture(m),
+			"portrait": ArtResolver.resolve_master_portrait_texture(m),
+		})
+	return result
+
+func _local_player_label(pid: int) -> String:
+	if pid == GameData.player_id:
+		return "玩家"
+	var ai_index := 0
+	if session != null:
+		for candidate_id in session.player_ids:
+			if int(candidate_id) == GameData.player_id:
+				continue
+			ai_index += 1
+			if int(candidate_id) == pid:
+				return "AI %d" % ai_index
+	return "AI %d" % maxi(1, pid)
 
 func _back() -> void:
 	get_tree().change_scene_to_file(GameStart.MAIN_MENU_SCENE)

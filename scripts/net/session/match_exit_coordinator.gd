@@ -99,7 +99,7 @@ func receive(s, member:int, kind:String, args:Dictionary) -> Dictionary:
 			if leave_tag.length() != 32 or not leave_tag.is_valid_hex_number(false): return _reject("退出请求标识无效")
 		if not leave_tag.is_empty() and (s.local_solo or GameProgress.is_game_over): return _reject("当前不是进行中的联机局")
 		if blocked(): return _reject("已有保存退出投票或保存操作")
-		if kind == "local_leave_unsaved" and (not s.local_solo or not s._host or member != s.peer_id() or GameProgress.is_game_over):
+		if kind == "local_leave_unsaved" and (not s.local_solo or not s._host or member != s.room.owner or GameProgress.is_game_over):
 			return _reject("只有进行中的单机局可不保存离开")
 		if kind in ["match_discard_start","local_leave_unsaved"]:
 			# 只有房主能发起作废；本局记录器的文件身份未登记（原生组件缺失等）时如实拒绝，不退回普通删除。

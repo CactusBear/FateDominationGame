@@ -98,9 +98,11 @@ func scan(root: String, provider: String) -> Array:
 				continue
 			var files: Array = []
 			var fingerprint := ""
-			for path in _files(root, relative.get_base_dir()):
-				var local: String = path.trim_prefix(relative.get_base_dir() + "/")
-				if path.get_extension() not in EXTENSIONS:
+			var base_dir: String = relative.get_base_dir()
+			var candidate_paths: Array = _flat_entry_paths(root, relative, data) if base_dir == category else _files(root, base_dir)
+			for path in candidate_paths:
+				var local: String = path.trim_prefix(base_dir + "/")
+				if path.get_extension().to_lower() not in EXTENSIONS:
 					continue
 				var content := FileAccess.open(root.path_join(path), FileAccess.READ)
 				var digest := FileAccess.get_sha256(root.path_join(path))
@@ -179,6 +181,35 @@ static func safe_path(path: String) -> bool:
 		if part in ["", ".", ".."]:
 			return false
 	return true
+
+func _flat_entry_paths(root: String, relative: String, data: Dictionary) -> Array:
+	var base_dir: String = relative.get_base_dir()
+	var seen: Dictionary = {relative: true}
+	var out: Array = [relative]
+	_collect_flat_assets(root, base_dir, data, seen, out)
+	out.sort()
+	return out
+
+
+func _collect_flat_assets(root: String, base_dir: String, value, seen: Dictionary, out: Array) -> void:
+	if value is String:
+		var text: String = value.strip_edges()
+		if text.is_empty() or text.begins_with("res://") or text.begins_with("user://") or text.is_absolute_path() or text.contains(":") or text.contains("\\"):
+			return
+		var ext: String = text.get_extension().to_lower()
+		if ext == "json" or ext not in EXTENSIONS:
+			return
+		var candidate: String = base_dir.path_join(text)
+		if safe_path(candidate) and not seen.has(candidate) and FileAccess.file_exists(root.path_join(candidate)):
+			seen[candidate] = true
+			out.append(candidate)
+	elif value is Dictionary:
+		for key in value:
+			_collect_flat_assets(root, base_dir, value[key], seen, out)
+	elif value is Array:
+		for item in value:
+			_collect_flat_assets(root, base_dir, item, seen, out)
+
 
 func _files(root: String, relative: String) -> Array:
 	var result: Array = []

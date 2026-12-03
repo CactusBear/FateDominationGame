@@ -25,6 +25,7 @@ const _SCRIPTS_BY_CLASS := {
 	"ReleaseTrueName": preload("res://scripts/system/operations/ReleaseTrueName.gd"),
 	"RemoveFromBoard": preload("res://scripts/system/operations/RemoveFromBoard.gd"),
 	"ReshuffleDiscard": preload("res://scripts/system/operations/ReshuffleDiscard.gd"),
+	"ReshuffleEventDiscard": preload("res://scripts/system/operations/ReshuffleEventDiscard.gd"),
 	"RestoreLocationBenefits": preload("res://scripts/system/operations/RestoreLocationBenefits.gd"),
 	"RestoreLocationPlNumLimits": preload("res://scripts/system/operations/RestoreLocationPlNumLimits.gd"),
 	"RestoreMapAreaMoveFlags": preload("res://scripts/system/operations/RestoreMapAreaMoveFlags.gd"),

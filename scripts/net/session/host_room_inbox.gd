@@ -24,11 +24,18 @@ func receive(room:Room, actor:int, kind:String, args:Dictionary, content_ready:b
 			if args.get("target") is int: return room.kick(actor,args.target)
 	return false
 
-## 仅适配 choose_master 载荷；阶段、认证、seq、错误选择与发布仍由 Session 决定。
-## choose 是当前请求的权威能力，不保存它，也不拥有选人状态。
+## 仅适配选人及仪式载荷（choose_master / summon_ready / roll_dice）；阶段、认证、seq、错误与发布仍由 Session 决定。
 func receive_choice(actor:int, args:Dictionary, choose:Callable) -> bool:
 	if args.get("seat") is int and args.get("name") is String:
 		return choose.call(actor,args.seat,args.name)
+	return false
+
+func receive_selection(kind:String, actor:int, args:Dictionary, selection) -> bool:
+	match kind:
+		"choose_master": return receive_choice(actor, args, selection.choose)
+		"summon_ready": return selection.mark_summon_ready(actor)
+		"roll_dice":
+			if args.get("seat") is int: return selection.roll_dice(actor, args.seat)
 	return false
 
 ## 仅适配 start 的能力调用；原请求没有载荷字段，不新增形状或 actor 取值限制。

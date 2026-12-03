@@ -4,6 +4,15 @@ How the engineering skills should consume this repo's domain documentation when 
 
 **布局：single-context（已确认）**——一个仓库共用一份根目录的 `GLOSSARY.md`，架构决定放 `docs/adr/`。本次初始化**不创建** `GLOSSARY-MAP.md`，也**不创建**各子项目的 `GLOSSARY.md`；等第一次真正写下词条时再建。
 
+## Rule references（规则主参考）
+
+涉及桌游规则语义、结算顺序、卡牌词条或边界判例时，以以下两篇本地抄录存档的中文规则文档为主参考（英文原版对照可辅以 [Fate/Domination Wiki](https://fatedomination.fandom.com/wiki/Fate/Domination_Wiki)）：
+
+- `docs/rules/详细规则.md`（原文：[圣杯战争桌游详细规则（B站）](https://bili2233.cn/C2nNjCu)）
+- `docs/rules/FAQ.md`（原文：[圣杯战争桌游FAQ（B站）](https://bili2233.cn/Nc9U009)）
+
+如代码实现或电子化特例与规则书存在刻意差异，以 `GLOSSARY.md` 和用户确认的裁定为准，并在术语表或 ADR 中写明边界。
+
 ## Before exploring, read these
 
 - **`GLOSSARY.md`** at the repo root, or

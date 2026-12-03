@@ -214,7 +214,8 @@ const TABLE := {
 	"set_battle_result" : { "category": EDIT_MAP, "class": "SetBattleResult", "summary": "改写本回合某战场的胜负" },
 
 	"draw_card_from_pl_deck_to_hand" : { "category": TRANSFER, "class": "DrawCardFromPlDeckToHand", "summary": "从牌库抽到手数" },
-	"reshuffle_discard" : { "category": TRANSFER, "class": "ReshuffleDiscard", "summary": "牌堆耗尽时把弃牌堆洗成新牌堆" },
+	"reshuffle_discard" : { "category": TRANSFER, "class": "ReshuffleDiscard", "summary": "玩家牌堆耗尽时把玩家弃牌堆洗成新牌堆" },
+	"reshuffle_event_discard" : { "category": TRANSFER, "class": "ReshuffleEventDiscard", "summary": "事件牌堆耗尽时把事件弃牌堆洗成新事件牌堆" },
 	"draw_card_by_card" : { "category": TRANSFER, "class": "DrawCardByCard", "summary": "指定卡在两数组间移动" },
 	"draw_card_by_index" : { "category": TRANSFER, "class": "DrawCardByIndex", "summary": "按下标在两数组间移动" },
 	"add_skill_to_skill_zone" : { "category": TRANSFER, "class": "AddSkillToSkillZone", "summary": "技能进技能区并登记效果" },
@@ -222,8 +223,8 @@ const TABLE := {
 
 	"play_attack" : { "category": ACTION, "class": "PlayAttack", "summary": "打出攻击" },
 	"play_skill" : { "category": ACTION, "class": "PlaySkill", "summary": "打出技能" },
-	"add_attack" : { "category": ACTION, "class": "AddAttack", "summary": "把攻击加入场上(不计费用上限)" },
-	"add_skill" : { "category": ACTION, "class": "AddSkill", "summary": "把技能加入场上(不计常规出牌上限)" },
+	"add_attack" : { "category": ACTION, "class": "AddAttack", "summary": "把攻击加入攻击组合(不计费用与出牌上限，不算打出)" },
+	"add_skill" : { "category": ACTION, "class": "AddSkill", "summary": "把技能加入攻击组合(不计常规出牌上限，不算打出)" },
 	"deploy" : { "category": ACTION, "class": "Deploy", "summary": "部署到地点" },
 	"move" : { "category": ACTION, "class": "Move", "summary": "常规移动并扣魔力" },
 	"move_location" : { "category": ACTION, "class": "MoveLocation", "summary": "只改位置并返回费用" },

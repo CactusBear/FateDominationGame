@@ -297,6 +297,14 @@ func _copy_templates(templates:Array, context:SessionContext) -> Dictionary:
 		return {"ok":false, "object":null, "context":context, "reason":copier.failure_reason()}
 	return copier.copy_result(templates, context)
 
+func copy_event_templates(templates:Array, context:SessionContext) -> Dictionary:
+	if SessionGeneration.in_private_frame(): return {"ok":false, "object":null, "context":context, "reason":&"unsupported_domain_runtime_factory"}
+	for template in templates:
+		if not LoadEvent.events.has(template):
+			return {"ok":false, "object":null, "context":context, "reason":&"untrusted_template"}
+	return _copy_templates(templates, context)
+
+
 func copy_climax(round_number:int, context:SessionContext) -> Dictionary:
 	if SessionGeneration.in_private_frame(): return {"ok":false, "object":null, "context":context, "reason":&"unsupported_domain_runtime_factory"}
 	if not LoadSituation.climax_situations.has(round_number):

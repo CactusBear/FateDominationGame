@@ -1,0 +1,183 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/scenes/selection_room/background.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/selection/visual/servant_summon_view.gd" id="2"]
+[ext_resource type="Shader" path="res://assets/scenes/selection_room/shaders/summoning_light.gdshader" id="3"]
+[ext_resource type="FontFile" path="res://assets/fonts/JiangChengJianRenHei.ttf" id="4"]
+
+[sub_resource type="ShaderMaterial" id="LightMaterial"]
+resource_local_to_scene = true
+shader = ExtResource("3")
+shader_parameter/strength = 0.0
+shader_parameter/source_center = Vector2(0.5, 0.64)
+shader_parameter/light_color = Color(0.4, 0.86, 1, 1)
+
+[sub_resource type="StyleBoxFlat" id="ButtonNormal"]
+bg_color = Color(0.025, 0.055, 0.075, 0.94)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.39, 0.71, 0.77, 0.8)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="ButtonHover"]
+bg_color = Color(0.06, 0.13, 0.17, 0.98)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.83, 0.75, 0.53, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="ButtonDisabled"]
+bg_color = Color(0.025, 0.055, 0.075, 0.8)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.3, 0.48, 0.52, 0.5)
+
+[node name="ServantSummoning" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("2")
+
+[node name="Background" parent="." instance=ExtResource("1")]
+layout_mode = 1
+
+[node name="Floor" parent="Background" index="0"]
+modulate = Color(0.61, 0.68, 0.77, 1)
+
+[node name="Sigil" parent="Background" index="1"]
+anchor_top = 0.64
+anchor_bottom = 0.64
+offset_left = -620.0
+offset_top = -230.0
+offset_right = 620.0
+offset_bottom = 230.0
+stretch_mode = 0
+
+[node name="Opening" parent="Background" index="2"]
+autoplay = ""
+
+[node name="Portrait" type="TextureRect" parent="."]
+layout_mode = 1
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -380.0
+offset_top = -410.0
+offset_right = 380.0
+offset_bottom = 230.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+modulate = Color(1, 1, 1, 0)
+
+[node name="ServantTitle" type="Label" parent="."]
+layout_mode = 1
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -420.0
+offset_top = 240.0
+offset_right = 420.0
+offset_bottom = 304.0
+mouse_filter = 2
+modulate = Color(1, 1, 1, 0)
+theme_override_colors/font_color = Color(0.93, 0.85, 0.65, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_fonts/font = ExtResource("4")
+theme_override_font_sizes/font_size = 40
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Light" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+material = SubResource("LightMaterial")
+
+[node name="Status" type="Label" parent="."]
+layout_mode = 1
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -360.0
+offset_top = -195.0
+offset_right = 360.0
+offset_bottom = -145.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.65, 0.82, 0.86, 0.9)
+theme_override_fonts/font = ExtResource("4")
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="SummonButton" type="Button" parent="."]
+layout_mode = 1
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -215.0
+offset_top = -135.0
+offset_right = 215.0
+offset_bottom = -55.0
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.91, 0.84, 0.66, 1)
+theme_override_colors/font_hover_color = Color(1, 0.94, 0.79, 1)
+theme_override_colors/font_disabled_color = Color(0.57, 0.71, 0.74, 1)
+theme_override_fonts/font = ExtResource("4")
+theme_override_font_sizes/font_size = 34
+theme_override_styles/normal = SubResource("ButtonNormal")
+theme_override_styles/hover = SubResource("ButtonHover")
+theme_override_styles/pressed = SubResource("ButtonHover")
+theme_override_styles/focus = SubResource("ButtonHover")
+theme_override_styles/disabled = SubResource("ButtonDisabled")
+text = "召唤"
+
+[node name="ContinueButton" type="Button" parent="."]
+visible = false
+layout_mode = 1
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -230.0
+offset_top = -135.0
+offset_right = 230.0
+offset_bottom = -55.0
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.94, 0.87, 0.68, 1)
+theme_override_colors/font_hover_color = Color(1, 0.96, 0.84, 1)
+theme_override_fonts/font = ExtResource("4")
+theme_override_font_sizes/font_size = 30
+theme_override_styles/normal = SubResource("ButtonNormal")
+theme_override_styles/hover = SubResource("ButtonHover")
+theme_override_styles/pressed = SubResource("ButtonHover")
+theme_override_styles/focus = SubResource("ButtonHover")
+theme_override_styles/disabled = SubResource("ButtonDisabled")
+text = "掷骰决定先后手"
+
+[editable path="Background"]

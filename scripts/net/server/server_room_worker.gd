@@ -20,11 +20,15 @@ var _supervisor_loss_published:bool = false
 var _recovery_attempted: bool = false
 var _lan_identity_bridge
 const RecoveryPaths = preload("res://scripts/net/server/recovery_path_safety.gd")
+const ConsoleChannel = preload("res://scripts/net/server/server_console_channel.gd")
+const RoomManager = preload("res://scripts/net/server/server_room_manager.gd")
 var _startup_pins:Array = []
 var _copy_source_root:String = ""
 var _copied_origin:Dictionary = {}
 var _origin_snapshot:String = ""
 var _idle_publish_msec:int = -1000
+var _supervisor_poll_msec:int = -1000
+var _control_poll_msec:int = -1000
 var recovery_copy_max_bytes:int = 2 * 1024 * 1024 * 1024
 var recovery_copy_max_file_bytes:int = 64 * 1024 * 1024
 const RECOVERY_COPY_CHUNK_BYTES:int = 64 * 1024
@@ -38,6 +42,7 @@ func configure_deployment_broadcast_confirmation(value:Variant) -> bool:
 
 
 func _ready() -> void:
+	Engine.max_fps = 60 # 限帧避免无头子进程空转扫盘拖慢前台
 	var stage:String = _startup_begin("signal_protection")
 	_system_signals = preload("res://scripts/net/server/server_process_signals.gd").create()
 	if _system_signals == null or not _system_signals.protect_worker():
@@ -63,14 +68,14 @@ func _ready() -> void:
 	var recovery_state_path:String = config.directory.path_join("recovery.json")
 	var has_recovery_state:bool = FileAccess.file_exists(recovery_state_path)
 	var recovery_digest:String = FileAccess.get_sha256(recovery_state_path) if has_recovery_state else ""
-	if not preload("res://scripts/net/server/server_room_manager.gd").valid_instance_id(config.id) or not RecoveryPaths.same(config.directory, arguments[2].path_join(config.id)) or not RecoveryPaths.same(arguments[0], config.directory.path_join("config.json")) or not RecoveryPaths.checked(arguments[2], config.directory) or (not has_recovery_state and (not RecoveryPaths.checked(arguments[1], config.data_root) or not RecoveryPaths.tree(arguments[1], config.data_root, [20000]))):
+	if not RoomManager.valid_instance_id(config.id) or not RecoveryPaths.same(config.directory, arguments[2].path_join(config.id)) or not RecoveryPaths.same(arguments[0], config.directory.path_join("config.json")) or not RecoveryPaths.checked(arguments[2], config.directory) or (not has_recovery_state and (not RecoveryPaths.checked(arguments[1], config.data_root) or not RecoveryPaths.tree(arguments[1], config.data_root, [20000]))):
 		_fail("房间目录或数据根越过批准范围或包含链接", stage)
 		return
 	for child in ["control", "cache", "data", "preflight", "matches", "recovery.json", "stored_jsons.dat", "ready.json", "ready.json.tmp"]:
 		if not RecoveryPaths.checked(config.directory, config.directory.path_join(child), true):
 			_fail("房间内部路径不安全：" + child, stage)
 			return
-	if config.get("authority_host_mode") not in preload("res://scripts/net/server/server_room_manager.gd").AUTHORITY_HOST_MODES or not preload("res://scripts/net/server/server_room_manager.gd").valid_instance_id(config.get("instance_id")):
+	if config.get("authority_host_mode") not in RoomManager.AUTHORITY_HOST_MODES or not RoomManager.valid_instance_id(config.get("instance_id")):
 		_fail("权威位置或进程实例未显式声明", stage)
 		return
 	if not _control.empty_policy.configure(config.get("room_runtime",{})):
@@ -319,7 +324,7 @@ func _publish_lan_restore_refusal() -> void:
 	var path:String = _directory.path_join("control").path_join("restore-refused." + _control.instance_id + ".json")
 	if not RecoveryPaths.checked(_directory, path, true) or not RecoveryPaths.checked(_directory, path + ".tmp", true): return
 	var receipt:Dictionary = {"room":_room_id, "pid":OS.get_process_id(), "instance_id":_control.instance_id, "authority_host_mode":"lan", "kind":"lan_restore_refused"}
-	if preload("res://scripts/net/server/server_console_channel.gd").write_json(path, receipt) != OK:
+	if ConsoleChannel.write_json(path, receipt) != OK:
 		push_error("无法发布 LAN 恢复失败回执；结果未知")
 
 func _load_process_content(data_root: String, cache_path: String) -> void:
@@ -345,19 +350,22 @@ func _startup_result(stage:String, result:int) -> void:
 	print("SERVER_ROOM_STARTUP stage=", stage, " result=", result)
 
 func _process(delta: float) -> void:
+	var now:int = Time.get_ticks_msec()
 	if not _directory.is_empty() and _supervisor_seen_msec > 0:
-		var path := _directory.path_join("supervisor.json")
-		var parser := JSON.new()
-		var pulse = null
-		if FileAccess.file_exists(path) and parser.parse(FileAccess.get_file_as_string(path)) == OK: pulse = parser.data
-		if pulse is Dictionary and pulse.get("id") == _room_id and pulse.get("pid") == OS.get_process_id() and pulse.get("instance_id") == _control.instance_id and _valid_integer(pulse.get("version"), 0, 9007199254740991) and pulse.version > _supervisor_version:
-			_supervisor_version = int(pulse.version)
-			_supervisor_seen_msec = Time.get_ticks_msec()
-			if not preload("res://scripts/net/server/server_console_channel.gd").saved_close_receipt(_supervisor_loss_result):
-				_supervisor_close_attempted = false
-				_supervisor_loss_result.clear()
-				_supervisor_loss_published = false
-		if Time.get_ticks_msec() - _supervisor_seen_msec > _supervisor_timeout_msec or preload("res://scripts/net/server/server_console_channel.gd").saved_close_receipt(_supervisor_loss_result):
+		if now - _supervisor_poll_msec >= 100:
+			_supervisor_poll_msec = now
+			var path := _directory.path_join("supervisor.json")
+			var parser := JSON.new()
+			var pulse = null
+			if FileAccess.file_exists(path) and parser.parse(FileAccess.get_file_as_string(path)) == OK: pulse = parser.data
+			if pulse is Dictionary and pulse.get("id") == _room_id and pulse.get("pid") == OS.get_process_id() and pulse.get("instance_id") == _control.instance_id and _valid_integer(pulse.get("version"), 0, 9007199254740991) and pulse.version > _supervisor_version:
+				_supervisor_version = int(pulse.version)
+				_supervisor_seen_msec = now
+				if not ConsoleChannel.saved_close_receipt(_supervisor_loss_result):
+					_supervisor_close_attempted = false
+					_supervisor_loss_result.clear()
+					_supervisor_loss_published = false
+		if now - _supervisor_seen_msec > _supervisor_timeout_msec or ConsoleChannel.saved_close_receipt(_supervisor_loss_result):
 			_close_after_supervisor_loss()
 			# 保存拒绝/发布未知时仍收管理请求，但不继续推进失去监督的对局。
 			_control.poll()
@@ -366,13 +374,14 @@ func _process(delta: float) -> void:
 		session.poll(delta)
 		_data_approval.poll()
 	if _authority_host_mode == "dedicated" and not _control.empty_policy.config.is_empty():
-		var now:int = Time.get_ticks_msec()
 		_control.observe_empty(now)
 		if now - _idle_publish_msec >= 1000:
 			_idle_publish_msec = now
-			preload("res://scripts/net/server/server_room_manager.gd").write_configuration(_directory.path_join("idle.json"),_control.idle_state(now))
-	_control.poll()
-	if _lan_identity_bridge != null: _lan_identity_bridge.poll()
+			RoomManager.write_configuration(_directory.path_join("idle.json"),_control.idle_state(now))
+	if now - _control_poll_msec >= 50:
+		_control_poll_msec = now
+		_control.poll()
+		if _lan_identity_bridge != null: _lan_identity_bridge.poll()
 	if not _recovery_attempted and session.room.phase == "restoring" and not session.match_authority.started:
 		_try_restore_match()
 
@@ -386,9 +395,9 @@ func _close_after_supervisor_loss() -> void:
 		_supervisor_loss_result.merge({"room":_room_id,"pid":OS.get_process_id(),"instance":_control.instance_id,"authority_host_mode":_authority_host_mode,"reason":"supervisor_timeout"},true)
 	# 原样发布真实保存结果；该诊断不是任何管理请求的成功回执。
 	if _supervisor_loss_result.is_empty() or _supervisor_loss_published: return
-	if preload("res://scripts/net/server/server_console_channel.gd").write_json(_directory.path_join("supervisor-loss.json"),_supervisor_loss_result) != OK: return
+	if ConsoleChannel.write_json(_directory.path_join("supervisor-loss.json"),_supervisor_loss_result) != OK: return
 	_supervisor_loss_published = true
-	if preload("res://scripts/net/server/server_console_channel.gd").saved_close_receipt(_supervisor_loss_result):
+	if ConsoleChannel.saved_close_receipt(_supervisor_loss_result):
 		get_tree().quit(0)
 
 func _try_restore_match() -> void:
@@ -454,7 +463,7 @@ func _prepare_recovery_snapshot() -> String:
 	return snapshot
 
 func _prepare_manual_restore_snapshot(source:String, archive_id:String) -> String:
-	if not session._restore_in_progress or not preload("res://scripts/net/server/server_console_channel.gd").valid_id(archive_id): return ""
+	if not session._restore_in_progress or not ConsoleChannel.valid_id(archive_id): return ""
 	if source.get_extension() != ARCHIVE_EXTENSION or not RecoveryPaths.checked(source.get_base_dir(),source): return ""
 	_copy_source_root = source.get_base_dir()
 	var snapshot:String = _directory.path_join("restore-"+_control.instance_id+"-"+archive_id+"."+ARCHIVE_EXTENSION)

@@ -68,10 +68,11 @@ static func public_room_request(source: Dictionary) -> Dictionary:
 			"ready": allowed_args = ["ready"]
 			"settings": allowed_args = ["changes"]
 			"choose_master": allowed_args = ["seat", "name"]
+			"roll_dice": allowed_args = ["seat"]
 			"transfer", "kick": allowed_args = ["target"]
 			"server_data_prepare": allowed_args = ["catalog_revision", "selected"]
 			"server_data_commit", "server_data_cancel": allowed_args = ["request_id"]
-			"identity_candidates", "server_data_catalog", "begin_match", "start": pass
+			"identity_candidates", "server_data_catalog", "begin_match", "start", "summon_ready": pass
 			_: return {}
 		result["args"] = {}
 		for field in allowed_args:

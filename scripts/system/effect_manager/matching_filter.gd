@@ -30,19 +30,7 @@ func ability_is_disabled(effect:BaseEffect) -> bool:
 		return true
 	if effect == null:
 		return true
-	var owner = effect.from.get_ref() if effect.from is WeakRef else effect.from
-	if not (owner is BaseHandCard):
-		return false
-	if not owner._attributes.has(Attributes.NOBLE_PHANTASM):
-		return false
-	var has_phase_window:bool = false
-	for phase in GameProgress.phases:
-		for prefix in [TimePoints.SELF_PREFIX, TimePoints.OTHERS_PREFIX, ""]:
-			if effect._time_points.has(prefix + str(phase["mid"])):
-				has_phase_window = true
-	if not has_phase_window:
-		return false
-	return BoardHasEffect.new().exec(ForbidNoblePhantasmEffect.EFFECT_NAME)
+	return not PlayRules.board_allows_effect(effect)
 
 func _hidden_passive_source(effect:BaseEffect):
 	if effect == null or effect._is_manual or effect._need_activate or not effect._is_pure_passive:

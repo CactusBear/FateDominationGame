@@ -3368,10 +3368,11 @@ func _bind_pause_menu_controls() -> void:
 	if _pause_menu == null:
 		return
 	(_pause_menu.get_node("Box/BtnResume") as Button).pressed.connect(_close_pause_menu)
-	if network_session == null:
+	var read_only: bool = network_session != null and network_session.get("read_only_replay") == true
+	if network_session == null or read_only:
 		(_pause_menu.get_node("Box/BtnMainMenu") as Button).pressed.connect(_return_to_main_menu)
 		(_pause_menu.get_node("Box/BtnQuit") as Button).pressed.connect(get_tree().quit)
-	if network_session != null:
+	else:
 		_save_exit_ui = preload("res://scripts/game_scene/battle_io/battle_save_exit.gd").new()
 		$ModalLayer.add_child(_save_exit_ui)
 		_save_exit_ui.configure(self, network_session, _pause_menu)
@@ -3540,16 +3541,14 @@ func _on_tactical_confirm_cancel() -> void:
 	_pending_confirm_desc = ""
 
 
-# --- 可发动效果的居中提示（「发动／稍后」，不阻塞其他流程） ---
-## 有此刻能点着发动的手动效果就居中提示一次；选「稍后」不再追问，下一回合/阶段再问。
-## 被结束条件指名要求的效果（actions.effects[].required）点结束阶段时会再问一次。
-## 「该问谁、问过谁」只在 EffectPromptQueue 里记账；合法性只来自 actions（与持有牌的发动入口同源），这里不判规则。
+# --- 可发动效果的居中提示（令咒直接点左下角发动，不弹窗） ---
 func _prompt_effects() -> Array:
 	var result: Array = []
 	if _source == null or not _battle_command_input_available():
 		return result
+	var spells: Array = _activation_effect_ids(true)
 	for effect in _source.read_actions().get("effects", []):
-		if effect is Dictionary and int(effect.get("id", 0)) > 0:
+		if effect is Dictionary and int(effect.get("id", 0)) > 0 and not spells.has(int(effect.id)):
 			result.append(effect)
 	return result
 

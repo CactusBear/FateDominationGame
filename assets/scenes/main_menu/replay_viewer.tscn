@@ -1,89 +1,303 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/main_menu/replay_viewer.gd" id="1"]
+[ext_resource type="Theme" path="res://assets/scenes/main_menu/lobby_theme.tres" id="2"]
+
+[sub_resource type="StyleBoxFlat" id="BarBg"]
+bg_color = Color(0.055, 0.082, 0.125, 0.9)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.78, 0.65, 0.36, 0.85)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_left = 8
+corner_radius_bottom_right = 8
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="CardBg"]
+bg_color = Color(0.065, 0.095, 0.14, 0.94)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.84, 0.71, 0.41, 0.9)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_left = 10
+corner_radius_bottom_right = 10
+content_margin_left = 28.0
+content_margin_top = 24.0
+content_margin_right = 28.0
+content_margin_bottom = 24.0
+
+[sub_resource type="StyleBoxFlat" id="PillBg"]
+bg_color = Color(0.065, 0.095, 0.14, 0.88)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.84, 0.71, 0.41, 0.85)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_left = 16
+corner_radius_bottom_right = 16
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 12.0
+content_margin_bottom = 6.0
 
 [node name="ReplayViewer" type="Control"]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2")
 script = ExtResource("1")
 
 [node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
-color = Color(0.073, 0.092, 0.106, 1)
+color = Color(0.055, 0.075, 0.105, 1)
 
-[node name="Content" type="VBoxContainer" parent="."]
+[node name="BoardHost" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 32.0
-offset_top = 24.0
-offset_right = -32.0
-offset_bottom = -24.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="EmptyState" type="CenterContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="EmptyState"]
+custom_minimum_size = Vector2(560, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("CardBg")
+
+[node name="Box" type="VBoxContainer" parent="EmptyState/Card"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Heading" type="Label" parent="EmptyState/Card/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.84, 0.56, 1)
+theme_override_font_sizes/font_size = 28
+text = "对局录像回放"
+horizontal_alignment = 1
+
+[node name="EmptyMessage" type="Label" parent="EmptyState/Card/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.84, 0.88, 0.92, 0.95)
+theme_override_font_sizes/font_size = 16
+text = "选择一份对局录像（.fatereplay 或 .fatesave），将在真实战板上逐步重现整场对局。"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Buttons" type="HBoxContainer" parent="EmptyState/Card/Box"]
+layout_mode = 2
+alignment = 1
 theme_override_constants/separation = 14
 
-[node name="Top" type="HBoxContainer" parent="Content"]
-
-[node name="ArchiveTitle" type="Label" parent="Content/Top"]
+[node name="EmptyOpen" type="Button" parent="EmptyState/Card/Box/Buttons"]
 unique_name_in_owner = true
-size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 26
+custom_minimum_size = Vector2(160, 42)
+layout_mode = 2
+theme_type_variation = &"LobbyReady"
+text = "选择录像"
+
+[node name="EmptyBack" type="Button" parent="EmptyState/Card/Box/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 42)
+layout_mode = 2
+text = "返回主菜单"
+
+[node name="Overlay" type="CanvasLayer" parent="."]
+layer = 110
+
+[node name="DockRoot" type="Control" parent="Overlay"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("2")
+
+[node name="ControlBar" type="PanelContainer" parent="Overlay/DockRoot"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -560.0
+offset_top = -104.0
+offset_right = 560.0
+offset_bottom = -12.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_styles/panel = SubResource("BarBg")
+
+[node name="Rows" type="VBoxContainer" parent="Overlay/DockRoot/ControlBar"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="TopRow" type="HBoxContainer" parent="Overlay/DockRoot/ControlBar/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ArchiveTitle" type="Label" parent="Overlay/DockRoot/ControlBar/Rows/TopRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.84, 0.56, 1)
+theme_override_font_sizes/font_size = 15
 text = "对局回看"
 text_overrun_behavior = 3
 
-[node name="Open" type="Button" parent="Content/Top"]
+[node name="RoundSummary" type="Label" parent="Overlay/DockRoot/ControlBar/Rows/TopRow"]
 unique_name_in_owner = true
-text = "选择录像"
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.84, 0.9, 0.94, 0.95)
+theme_override_font_sizes/font_size = 14
+text = ""
+text_overrun_behavior = 3
 
-[node name="Back" type="Button" parent="Content/Top"]
+[node name="PerspectiveLabel" type="Label" parent="Overlay/DockRoot/ControlBar/Rows/TopRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.72, 0.8, 0.86, 0.9)
+theme_override_font_sizes/font_size = 14
+text = "视角"
+
+[node name="Perspective" type="OptionButton" parent="Overlay/DockRoot/ControlBar/Rows/TopRow"]
 unique_name_in_owner = true
-text = "返回主菜单"
+custom_minimum_size = Vector2(168, 28)
+layout_mode = 2
 
-[node name="RoundSummary" type="Label" parent="Content"]
+[node name="Position" type="Label" parent="Overlay/DockRoot/ControlBar/Rows/TopRow"]
 unique_name_in_owner = true
-theme_override_colors/font_color = Color(0.95, 0.83, 0.56, 1)
-autowrap_mode = 3
+custom_minimum_size = Vector2(106, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.84, 0.56, 1)
+theme_override_font_sizes/font_size = 14
+text = "步 0 / 0"
+horizontal_alignment = 2
 
-[node name="Players" type="ItemList" parent="Content"]
+[node name="BottomRow" type="HBoxContainer" parent="Overlay/DockRoot/ControlBar/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Restart" type="Button" parent="Overlay/DockRoot/ControlBar/Rows/BottomRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 120)
-focus_mode = 0
+layout_mode = 2
+text = "从头"
 
-[node name="LogTitle" type="Label" parent="Content"]
-text = "公开战报"
-
-[node name="Journal" type="RichTextLabel" parent="Content"]
+[node name="PrevStep" type="Button" parent="Overlay/DockRoot/ControlBar/Rows/BottomRow"]
 unique_name_in_owner = true
-size_flags_vertical = 3
-scroll_following = true
-selection_enabled = true
+layout_mode = 2
+text = "上一步"
 
-[node name="Progress" type="ProgressBar" parent="Content"]
+[node name="Play" type="Button" parent="Overlay/DockRoot/ControlBar/Rows/BottomRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 6)
-show_percentage = false
-
-[node name="Controls" type="HBoxContainer" parent="Content"]
-theme_override_constants/separation = 10
-
-[node name="Restart" type="Button" parent="Content/Controls"]
-unique_name_in_owner = true
-text = "从头回看"
-
-[node name="Play" type="Button" parent="Content/Controls"]
-unique_name_in_owner = true
+custom_minimum_size = Vector2(72, 0)
+layout_mode = 2
+theme_type_variation = &"LobbyReady"
 text = "播放"
 
-[node name="Step" type="Button" parent="Content/Controls"]
+[node name="Step" type="Button" parent="Overlay/DockRoot/ControlBar/Rows/BottomRow"]
 unique_name_in_owner = true
+layout_mode = 2
 text = "下一步"
 
-[node name="Position" type="Label" parent="Content/Controls"]
+[node name="Speed" type="Button" parent="Overlay/DockRoot/ControlBar/Rows/BottomRow"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(56, 0)
+layout_mode = 2
+text = "1x"
+
+[node name="Timeline" type="HSlider" parent="Overlay/DockRoot/ControlBar/Rows/BottomRow"]
+unique_name_in_owner = true
+layout_mode = 2
 size_flags_horizontal = 3
-horizontal_alignment = 2
+size_flags_vertical = 4
+max_value = 0.0
+rounded = true
+
+[node name="DockToggle" type="Button" parent="Overlay/DockRoot/ControlBar/Rows/BottomRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "置顶"
+
+[node name="Collapse" type="Button" parent="Overlay/DockRoot/ControlBar/Rows/BottomRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "收起"
+
+[node name="Open" type="Button" parent="Overlay/DockRoot/ControlBar/Rows/BottomRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "换录像"
+
+[node name="Back" type="Button" parent="Overlay/DockRoot/ControlBar/Rows/BottomRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "返回主菜单"
+
+[node name="CollapsedPill" type="PanelContainer" parent="Overlay/DockRoot"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -210.0
+offset_top = -54.0
+offset_right = -14.0
+offset_bottom = -12.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_styles/panel = SubResource("PillBg")
+
+[node name="Row" type="HBoxContainer" parent="Overlay/DockRoot/CollapsedPill"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="PillStatus" type="Label" parent="Overlay/DockRoot/CollapsedPill/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.84, 0.56, 1)
+theme_override_font_sizes/font_size = 14
+text = "回放 0/0"
+
+[node name="Expand" type="Button" parent="Overlay/DockRoot/CollapsedPill/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "展开 (H)"
 
 [node name="FileDialog" type="FileDialog" parent="."]
 title = "选择对局录像"

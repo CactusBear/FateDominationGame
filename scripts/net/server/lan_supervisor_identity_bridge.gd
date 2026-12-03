@@ -15,37 +15,58 @@ var _confirmed_text:String = ""
 var _binding:Dictionary = {}
 var _next_attempt:int = 0
 var retry_msec:int = 250
+var idle_recheck_msec:int = 200
+var _next_recheck:int = 0
+var _last_route_sig:String = ""
 var error:String = ""
 var confirmed:bool = false
 
+func _route_signature(gateway, room:String, owner) -> String:
+	var parts:PackedStringArray = [str(owner.transport.peer_id()) if owner.transport.is_connected_to_host() else "0"]
+	for external in gateway.routes:
+		var route:Dictionary = gateway.routes[external]
+		if route.get("room") != room: continue
+		parts.append("%s:%s:%s" % [str(external), str(route.link.peer_id()) if route.link.is_connected_to_host() else "0", str(gateway.lan_identity.authenticated.get(external, ""))])
+	parts.sort()
+	return "|".join(parts)
+
 func poll(gateway, room:String, owner) -> void:
 	var target:Dictionary = gateway.manager.instance_binding(room)
-	confirmed = false
 	if not gateway.manager.binding_matches(target,true):
+		confirmed = false
 		error = "unverified_lan_supervisor"
 		return
 	if not _binding.is_empty() and _binding != target:
+		confirmed = false
 		error = "lan_worker_instance_changed"
 		return # 不把旧实例认证自动转交新 worker。
+	var now:int = Time.get_ticks_msec()
+	var route_sig:String = _route_signature(gateway, room, owner)
+	# 已确认且无待回执、连接路由未变动时按周期复查，避免前台 UI 每帧 60 次同步扫盘与哈希导致掉帧。
+	if confirmed and _pending.is_empty() and _binding == target and route_sig == _last_route_sig and now < _next_recheck:
+		return
+	confirmed = false
 	_binding = target.duplicate(true)
 	if not _pending.is_empty():
 		var result:Dictionary = sender.confirmation(gateway.manager,_pending)
-		if result.get("pending") == true and Time.get_ticks_msec() < _pending_deadline: return
+		if result.get("pending") == true and now < _pending_deadline: return
 		sender.abandon(_pending)
 		_pending = ""
 		if result.get("confirmed") == true:
 			_confirmed_text = _pending_text
 		else:
 			error = str(result.get("code","identity_delivery_unconfirmed"))
-		_next_attempt = Time.get_ticks_msec() + retry_msec
+		_next_attempt = now + retry_msec
 	var snapshot:Dictionary = snapshot_for(gateway,target,owner)
 	if snapshot.is_empty(): return
 	var text:String = JSON.stringify(snapshot)
 	if text == _confirmed_text:
 		confirmed = true
 		error = ""
+		_last_route_sig = route_sig
+		_next_recheck = now + idle_recheck_msec
 		return
-	if Time.get_ticks_msec() < _next_attempt: return
+	if now < _next_attempt: return
 	var sequence:int = allocator.reserve(gateway.manager,room)
 	if sequence <= 0:
 		error = "durable_management_sequence_unavailable"

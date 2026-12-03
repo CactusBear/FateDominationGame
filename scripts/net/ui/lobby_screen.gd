@@ -2,7 +2,9 @@ extends Control
 
 const Session = preload("res://scripts/net/session/lobby_session.gd")
 const Forms = preload("res://scripts/net/ui/lobby_screen_forms.gd")
+const SelectionFlow = preload("res://scripts/net/ui/lobby_selection_flow.gd")
 var session = Session.new()
+var _selection_flow: Control
 var cache = session.blobs.cache
 var _data_sync = preload("res://scripts/net/content/room_data_sync.gd").new()
 var _sync_revision: int = 0
@@ -29,12 +31,13 @@ var identity_key_path:String = "user://net_identity/private.pem"
 var identity_profile_path:String = "user://net_identity/profile.json"
 var _saved_identity_profile:Dictionary = {}
 @onready var content: VBoxContainer = $Margin/Content
-@onready var status: Label = $Margin/Content/Status
-@onready var mode: OptionButton = $Margin/Content/Settings/Mode
-@onready var ai: SpinBox = $Margin/Content/Settings/AI
+@onready var status: Label = %Status
+@onready var mode: OptionButton = %Settings/Mode
+@onready var ai: SpinBox = %Settings/AI
 
 var _leaving := false
 var _quit_after_leave := false
+var _return_to_menu_after_leave := false
 var _previous_auto_quit := true
 
 func _notification(what:int) -> void:
@@ -51,15 +54,15 @@ func _ready() -> void:
 		status.text = "房主已解散房间，你已返回联机大厅"
 	)
 	Forms.load_identity_preferences(self)
-	$Margin/Content/Identity/Username.focus_exited.connect(_remember_username)
-	$Margin/Content/Identity/Username.text_changed.connect(_username_changed)
-	$Margin/Content/ServerAdmin/Send.pressed.connect(func(): session.request("server_admin_command",{"command":$Margin/Content/ServerAdmin/Command.text}))
+	%Identity/Username.focus_exited.connect(_remember_username)
+	%Identity/Username.text_changed.connect(_username_changed)
+	%ServerAdmin/Send.pressed.connect(func(): session.request("server_admin_command",{"command":%ServerAdmin/Command.text}))
 	session.server_admin_result_received.connect(func(response:Dictionary): status.text = JSON.stringify(response))
-	$Margin/Content/Identity/Apply.pressed.connect(func():
+	%Identity/Apply.pressed.connect(func():
 		if _prepare_identity(): status.text = "正在登记身份资料" if session.transport.is_connected_to_host() else "身份资料已准备，连接服务端后登记"
 	)
-	$Margin/Content/RoomPassword/Apply.pressed.connect(func():
-		session.request("room_password",{"password":$Margin/Content/RoomPassword/Input.text})
+	%RoomPassword/Apply.pressed.connect(func():
+		session.request("room_password",{"password":%RoomPassword/Input.text})
 	)
 	_signal.room_created.connect(_on_signal_created)
 	_signal.rejected.connect(_on_rejected)
@@ -69,17 +72,18 @@ func _ready() -> void:
 	_server_archives.configure(self,session,$RestoreSeatPanel)
 	session.rejected.connect(_on_rejected)
 	session.inheritance_ticket_received.connect(_on_inheritance_ticket_received)
-	$Margin/Content/Actions/InheritIdentity.pressed.connect(_show_identity_inheritance)
+	%InheritIdentity.pressed.connect(_show_identity_inheritance)
 	session.server_notice_received.connect(func(text:String): status.text = "服务器通知：" + text)
-	$Margin/Content/Connection/Host.pressed.connect(_host)
-	$Margin/Content/Connection/Join.pressed.connect(_join)
-	$Margin/Content/Reconnect.pressed.connect(_reconnect)
-	$Margin/Content/Actions/Ready.pressed.connect(_ready_clicked)
-	$Margin/Content/Actions/Leave.pressed.connect(_leave)
-	$Margin/Content/Actions/ClearCache.pressed.connect(_clear_cache)
-	$Margin/Content/Actions/Sync.pressed.connect(_sync_data)
-	$Margin/Content/Actions/Data.pressed.connect(_show_room_data)
-	$Margin/Content/Archives/Restore.pressed.connect(func():
+	%Connection/Host.pressed.connect(_host)
+	%Connection/Join.pressed.connect(_join)
+	%Reconnect.pressed.connect(_reconnect)
+	%Ready.pressed.connect(_ready_clicked)
+	%Leave.pressed.connect(_leave)
+	%BackToMainMenu.pressed.connect(_back_to_main_menu)
+	%ClearCache.pressed.connect(_clear_cache)
+	%Sync.pressed.connect(_sync_data)
+	%Data.pressed.connect(_show_room_data)
+	%Archives/Restore.pressed.connect(func():
 		if session.authority_host == null:
 			_server_archives.open_list()
 			return
@@ -100,23 +104,30 @@ func _ready() -> void:
 		_refresh()
 	)
 	$RoomDataPanel.check_finished.connect(_refresh)
-	$Margin/Content/Actions/Start.pressed.connect(_request_broadcast_match.bind("start"))
-	$Margin/Content/Actions/BeginMatch.pressed.connect(_request_broadcast_match.bind("begin_match"))
-	$Margin/Content/Selection/Choose.pressed.connect(_choose_master)
-	$Margin/Content/Members.item_selected.connect(_select_member)
-	$Margin/Content/Actions/Transfer.pressed.connect(func(): session.request("transfer", {"target": _selected_member}))
-	$Margin/Content/Actions/Kick.pressed.connect(func(): session.request("kick", {"target": _selected_member}))
+	%Start.pressed.connect(_request_broadcast_match.bind("start"))
+	%BeginMatch.pressed.connect(_request_broadcast_match.bind("begin_match"))
+	%Selection/Choose.pressed.connect(_choose_master)
+	_selection_flow = SelectionFlow.new()
+	add_child(_selection_flow)
+	_selection_flow.choose_master_requested.connect(func(seat: int, master_name: String): session.request("choose_master", {"seat": seat, "name": master_name}))
+	_selection_flow.summon_ready_requested.connect(func(): session.request("summon_ready", {}))
+	_selection_flow.roll_dice_requested.connect(func(seat: int): session.request("roll_dice", {"seat": seat}))
+	_selection_flow.begin_match_requested.connect(_request_broadcast_match.bind("begin_match"))
+	%OpenVisualSelection.pressed.connect(_selection_flow.reopen)
+	%Members.item_selected.connect(_select_member)
+	%Transfer.pressed.connect(func(): session.request("transfer", {"target": _selected_member}))
+	%Kick.pressed.connect(func(): session.request("kick", {"target": _selected_member}))
 	mode.item_selected.connect(_mode_changed)
 	ai.value_changed.connect(_ai_changed)
-	$Margin/Content/Guard/Fields/Apply.pressed.connect(_apply_guard_config)
-	$Margin/Content/Simulation/Apply.pressed.connect(_apply_simulation_config)
-	$Margin/Content/Protocol/NetworkMode.item_selected.connect(_network_mode_changed)
-	$Margin/Content/Advanced.toggled.connect(func(_enabled:bool): _refresh_advanced())
-	$Margin/Content/P2P/Buttons/Invite.pressed.connect(_new_invite)
-	$Margin/Content/P2P/Buttons/Apply.pressed.connect(_apply_answer)
-	$Margin/Content/P2P/Buttons/Copy.pressed.connect(func():
-		if not $Margin/Content/P2P/Output.text.is_empty():
-			DisplayServer.clipboard_set($Margin/Content/P2P/Output.text)
+	%Guard/Fields/Apply.pressed.connect(_apply_guard_config)
+	%Simulation/Apply.pressed.connect(_apply_simulation_config)
+	%Protocol/NetworkMode.item_selected.connect(_network_mode_changed)
+	%Advanced.toggled.connect(func(_enabled:bool): _refresh_advanced())
+	%P2P/Buttons/Invite.pressed.connect(_new_invite)
+	%P2P/Buttons/Apply.pressed.connect(_apply_answer)
+	%P2P/Buttons/Copy.pressed.connect(func():
+		if not %P2P/Output.text.is_empty():
+			DisplayServer.clipboard_set(%P2P/Output.text)
 	)
 	var file := FileAccess.open(LoadHelper.get_data_dir().path_join("selection_modes.json"), FileAccess.READ)
 	if file == null:
@@ -132,9 +143,9 @@ func _ready() -> void:
 		mode.add_item(str(item.get("name", "")))
 	_mode_changed(0)
 	add_child(_service_picker)
-	_service_picker.setup($Margin/Content/P2P/Signaling/Server,$Margin/Content/P2P/Signaling/Room)
+	_service_picker.setup(%P2P/Signaling/Server,%P2P/Signaling/Room)
 	_service_picker.connection_approved.connect(func(joining:bool):
-		if $Margin/Content/Protocol/NetworkMode.selected!=3:return
+		if %Protocol/NetworkMode.selected!=3:return
 		if joining: _join()
 		else: _host()
 	)
@@ -144,7 +155,7 @@ func _ready() -> void:
 	_signal.code_expired.connect(func():
 		_service_picker.expired();status.text="邀请已过期，可以更换房间码。已连接的玩家不受影响。"
 	)
-	$Margin/Content/Protocol/NetworkMode.select(3)
+	%Protocol/NetworkMode.select(3)
 	_network_mode_changed(3)
 	if not session.view.is_empty():
 		_refresh()
@@ -153,14 +164,14 @@ func _process(delta: float) -> void:
 	session.poll(delta)
 	$IdentityInheritancePanel.refresh_context()
 	$RestoreSeatPanel.refresh_context()
-	$Margin/Content/Actions/InheritIdentity.disabled = not $IdentityInheritancePanel.can_manage(session, _selected_member)
+	%InheritIdentity.disabled = not $IdentityInheritancePanel.can_manage(session, _selected_member)
 	_refresh_reconnect()
 	if session.connection_driver != _p2p:
 		_p2p.poll()
-	if _invite_target != 0 and $Margin/Content/P2P/Output.text.is_empty():
+	if _invite_target != 0 and %P2P/Output.text.is_empty():
 		var code: String = _p2p.export_code(_invite_target)
 		if not code.is_empty():
-			$Margin/Content/P2P/Output.text = code
+			%P2P/Output.text = code
 		elif not _p2p.error.is_empty():
 			status.text = _p2p.error
 	if not session._host and session.view.get("phase") == "restoring" and not session.room_files.is_empty() and session.data_revision > 0 and _auto_sync_revision != session.data_revision and not _data_sync.running:
@@ -207,31 +218,31 @@ func _network_mode_changed(index: int) -> void:
 	var server := index == 1
 	var p2p := index in [2, 3]
 	var signaling := index == 3
-	$Margin/Content/Protocol/RoomName.visible = server
-	$Margin/Content/Protocol/RoomID.visible = server
-	$Margin/Content/Settings/BindLabel.visible = not server and not p2p
-	$Margin/Content/Settings/BindAddress.visible = not server and not p2p
-	$Margin/Content/Connection/Address.visible = not p2p
-	$Margin/Content/Connection/Port.visible = not p2p
-	$Margin/Content/P2P.visible = p2p
-	$Margin/Content/P2P/Signaling.visible = signaling
-	$Margin/Content/P2P/Output.visible = not signaling
-	$Margin/Content/P2P/Input.visible = not signaling
-	$Margin/Content/P2P/Buttons.visible = not signaling
-	$Margin/Content/P2P/Help.text = "粘贴朋友的邀请即可加入；使用同一联机服务时也可输入短房间码。" if signaling else "房主发送邀请内容，对方加入后发回回复，房主点击接收回复。每位玩家需要单独邀请。"
-	$Margin/Content/Connection/Host.text = "创建直连房间" if p2p else ("创建服务器房间" if server else "创建局域网房间")
+	%Protocol/RoomName.visible = server
+	%Protocol/RoomID.visible = server
+	%Settings/BindLabel.visible = not server and not p2p
+	%Settings/BindAddress.visible = not server and not p2p
+	%Connection/Address.visible = not p2p
+	%Connection/Port.visible = not p2p
+	%P2P.visible = p2p
+	%P2P/Signaling.visible = signaling
+	%P2P/Output.visible = not signaling
+	%P2P/Input.visible = not signaling
+	%P2P/Buttons.visible = not signaling
+	%P2P/Help.text = "粘贴朋友的邀请即可加入；使用同一联机服务时也可输入短房间码。" if signaling else "房主发送邀请内容，对方加入后发回回复，房主点击接收回复。每位玩家需要单独邀请。"
+	%Connection/Host.text = "创建直连房间" if p2p else ("创建服务器房间" if server else "创建局域网房间")
 	_refresh_advanced()
 
 func _refresh_advanced() -> void:
-	var expanded:bool = $Margin/Content/Advanced.button_pressed
-	$Margin/Content/Protocol/NetworkMode.set_item_disabled(2,not expanded and $Margin/Content/Protocol/NetworkMode.selected!=2)
-	$Margin/Content/Guard.visible = expanded
-	$Margin/Content/Simulation.visible = expanded
-	$Margin/Content/P2P/STUN.visible = expanded
-	var lan:bool = $Margin/Content/Protocol/NetworkMode.selected == 0
-	$Margin/Content/Settings/BindLabel.visible = expanded and lan
-	$Margin/Content/Settings/BindAddress.visible = expanded and lan
-	$Margin/Content/ServerAdmin.visible = expanded and session.identity_authenticated and session.identity_is_admin
+	var expanded:bool = %Advanced.button_pressed
+	%Protocol/NetworkMode.set_item_disabled(2,not expanded and %Protocol/NetworkMode.selected!=2)
+	%Guard.visible = expanded
+	%Simulation.visible = expanded
+	%P2P/STUN.visible = expanded
+	var lan:bool = %Protocol/NetworkMode.selected == 0
+	%Settings/BindLabel.visible = expanded and lan
+	%Settings/BindAddress.visible = expanded and lan
+	%ServerAdmin.visible = expanded and session.identity_authenticated and session.identity_is_admin
 
 func _on_rejected(reason: String) -> void:
 	status.text = reason
@@ -262,8 +273,8 @@ func _activate_inheritance_ticket() -> void:
 
 func _refresh_reconnect() -> void:
 	var lost:bool = session.resume_connection_lost()
-	$Margin/Content/Reconnect.visible = lost and session.reconnect_available()
-	$Margin/Content/Reconnect.disabled = not session.can_reconnect()
+	%Reconnect.visible = lost and session.reconnect_available()
+	%Reconnect.disabled = not session.can_reconnect()
 	if not lost: return
 	if not session.lan_restore_result.is_empty():
 		status.text = session.lan_restore_result
@@ -271,8 +282,8 @@ func _refresh_reconnect() -> void:
 		status.text = "正在重新连接" if session.is_reconnecting() or session.transport.is_connecting() else "与房主连接中断"
 		if not session.error.is_empty(): status.text += "\n" + session.error
 	for action in ["Data","Sync","Start","Ready","Transfer","Kick","BeginMatch"]:
-		get_node("Margin/Content/Actions/"+action).disabled = true
-	$Margin/Content/Selection/Choose.disabled = true
+		get_node("%"+action).disabled = true
+	%Selection/Choose.disabled = true
 
 func _on_signal_created(code: String) -> void:
 	_service_picker.created(code,_signal.service_url())
@@ -280,7 +291,7 @@ func _on_signal_created(code: String) -> void:
 
 func _refresh_signal_status() -> void:
 	# 回环权威席位不等于联机注册；最后覆盖普通大厅刷新，保留首个失败。
-	if $Margin/Content/Protocol/NetworkMode.selected != 3 or session.connection_driver != _signal:
+	if %Protocol/NetworkMode.selected != 3 or session.connection_driver != _signal:
 		return
 	if session.identity_authenticated and not session.view.get("members",[]).is_empty() and not _signal.room_code.is_empty(): _service_picker.remember(_signal.service_url())
 	if not _signal.error.is_empty():
@@ -291,7 +302,7 @@ func _refresh_signal_status() -> void:
 
 func _ice_configuration() -> Dictionary:
 	var servers: Array = []
-	for value in $Margin/Content/P2P/STUN.text.split(",", false):
+	for value in %P2P/STUN.text.split(",", false):
 		var address: String = value.strip_edges()
 		if not address.is_empty():
 			servers.append({"urls": address})
@@ -304,13 +315,13 @@ func _new_invite() -> void:
 		status.text = _p2p.error
 		return
 	_invite_target = _p2p.offer()
-	$Margin/Content/P2P/Output.text = ""
+	%P2P/Output.text = ""
 	status.text = "正在收集直连地址" if _invite_target > 1 else "无法创建邀请码"
 
 func _apply_answer() -> void:
 	if session.authority_host == null or session.connection_driver != _p2p:
 		return
-	status.text = "正在建立 P2P 直连" if _p2p.accept_answer($Margin/Content/P2P/Input.text.strip_edges()) else "应答码无效、已使用或不属于此房间"
+	status.text = "正在建立 P2P 直连" if _p2p.accept_answer(%P2P/Input.text.strip_edges()) else "应答码无效、已使用或不属于此房间"
 
 func _initialize_local_owner() -> void:
 	_local_data_root = LoadHelper.get_data_dir()
@@ -359,7 +370,7 @@ func _validate_username() -> bool:
 	return Forms.validate_username(self)
 
 func _host() -> void:
-	if $Margin/Content/Protocol/NetworkMode.selected == 3 and not _service_picker.prepare(false):
+	if %Protocol/NetworkMode.selected == 3 and not _service_picker.prepare(false):
 		status.text = "请确认联机服务；公网地址必须使用 wss://"
 		return
 	if not _validate_username(): return
@@ -382,11 +393,11 @@ func _host() -> void:
 	settings.merge(simulation.config)
 	# 此组合根固定移交正式 v2，拥有真实播报确认消费者。
 	# 本机部署必须先于 LAN/P2P（包括联机）主机创建；不替远端服务器声明。
-	if $Margin/Content/Protocol/NetworkMode.selected != 1 and not session.configure_deployment_broadcast_confirmation(true):
+	if %Protocol/NetworkMode.selected != 1 and not session.configure_deployment_broadcast_confirmation(true):
 		status.text = "部署播报确认能力配置失败，未创建房间；请检查会话状态"
 		return
-	if $Margin/Content/Protocol/NetworkMode.selected == 3:
-		var result: Error = _signal.host(_service_picker.active_url, session, $Margin/Content/Connection/Name.text, settings, _ice_configuration())
+	if %Protocol/NetworkMode.selected == 3:
+		var result: Error = _signal.host(_service_picker.active_url, session, %Connection/Name.text, settings, _ice_configuration())
 		if result == OK:
 			_initialize_local_owner()
 			status.text = "正在连接联机服务"
@@ -394,12 +405,12 @@ func _host() -> void:
 		else:
 			status.text = "联机创建失败：" + error_string(result)
 		return
-	if $Margin/Content/Protocol/NetworkMode.selected == 2:
+	if %Protocol/NetworkMode.selected == 2:
 		session.close()
 		_p2p.close()
 		var p2p_result: Error = _p2p.link.open(1, _ice_configuration())
 		if p2p_result == OK:
-			p2p_result = session.host_authority_peer(_p2p.link.peer, $Margin/Content/Connection/Name.text, settings)
+			p2p_result = session.host_authority_peer(_p2p.link.peer, %Connection/Name.text, settings)
 		if p2p_result != OK:
 			status.text = "P2P 创建失败：" + error_string(p2p_result)
 			return
@@ -408,11 +419,11 @@ func _host() -> void:
 		_new_invite()
 		_refresh()
 		return
-	if $Margin/Content/Protocol/NetworkMode.selected == 1:
-		var server_result: Error = session.join_server($Margin/Content/Connection/Address.text, int($Margin/Content/Connection/Port.value), $Margin/Content/Connection/Name.text, "", $Margin/Content/Protocol/RoomName.text, settings)
+	if %Protocol/NetworkMode.selected == 1:
+		var server_result: Error = session.join_server(%Connection/Address.text, int(%Connection/Port.value), %Connection/Name.text, "", %Protocol/RoomName.text, settings)
 		status.text = "正在服务端创建房间" if server_result == OK else "服务端连接失败：" + error_string(server_result)
 		return
-	var result: Error = session.host_authority(int($Margin/Content/Connection/Port.value), $Margin/Content/Connection/Name.text, settings, $Margin/Content/Settings/BindAddress.text)
+	var result: Error = session.host_authority(int(%Connection/Port.value), %Connection/Name.text, settings, %Settings/BindAddress.text)
 	_owner = result == OK
 	if _owner:
 		_initialize_local_owner()
@@ -448,8 +459,8 @@ func _restore_archive(source:String, selected:Dictionary) -> void:
 	await _server_archives.submit_selected(source,selected)
 
 func _join() -> void:
-	var network_mode:int = $Margin/Content/Protocol/NetworkMode.selected
-	if (network_mode == 1 and $Margin/Content/Protocol/RoomID.text.strip_edges().is_empty()) or (network_mode == 3 and $Margin/Content/P2P/Signaling/Room.text.strip_edges().is_empty()):
+	var network_mode:int = %Protocol/NetworkMode.selected
+	if (network_mode == 1 and %Protocol/RoomID.text.strip_edges().is_empty()) or (network_mode == 3 and %P2P/Signaling/Room.text.strip_edges().is_empty()):
 		status.text = "请输入房间码"
 		return
 	if network_mode == 3 and not _service_picker.prepare(true):
@@ -457,40 +468,40 @@ func _join() -> void:
 		return
 	if not _validate_username(): return
 	if not _prepare_identity(): return
-	session.join_password = $Margin/Content/RoomPassword/Input.text
+	session.join_password = %RoomPassword/Input.text
 	_reset_data_sync()
 	_owner = false
-	if $Margin/Content/Protocol/NetworkMode.selected == 3:
-		var result: Error = _signal.join(_service_picker.active_url, _service_picker.wire_code($Margin/Content/P2P/Signaling/Room.text), session, $Margin/Content/Connection/Name.text, $Margin/Content/Connection/Spectator.button_pressed, _ice_configuration())
+	if %Protocol/NetworkMode.selected == 3:
+		var result: Error = _signal.join(_service_picker.active_url, _service_picker.wire_code(%P2P/Signaling/Room.text), session, %Connection/Name.text, %Connection/Spectator.button_pressed, _ice_configuration())
 		status.text = "正在自动建立 P2P 直连" if result == OK else "联机加入失败：" + error_string(result)
 		return
-	if $Margin/Content/Protocol/NetworkMode.selected == 2:
+	if %Protocol/NetworkMode.selected == 2:
 		session.close()
 		_p2p.close()
 		if not _p2p.configure_timeout(_signal.handshake_seconds):
 			status.text = _p2p.error
 			return
-		if not _p2p.accept_offer($Margin/Content/P2P/Input.text.strip_edges(), _ice_configuration()):
+		if not _p2p.accept_offer(%P2P/Input.text.strip_edges(), _ice_configuration()):
 			status.text = "邀请码或 STUN 配置无效"
 			return
-		var p2p_result: Error = session.join_peer(_p2p.link.peer, $Margin/Content/Connection/Name.text, $Margin/Content/Connection/Spectator.button_pressed)
+		var p2p_result: Error = session.join_peer(_p2p.link.peer, %Connection/Name.text, %Connection/Spectator.button_pressed)
 		if p2p_result != OK:
 			status.text = "P2P 加入失败：" + error_string(p2p_result)
 			return
 		session.connection_driver = _p2p
 		_invite_target = 1
-		$Margin/Content/P2P/Output.text = ""
+		%P2P/Output.text = ""
 		status.text = "正在生成应答码，生成后请发回房主"
 		return
 	var result: Error
-	if $Margin/Content/Protocol/NetworkMode.selected == 1:
-		var id: String = $Margin/Content/Protocol/RoomID.text.strip_edges()
+	if %Protocol/NetworkMode.selected == 1:
+		var id: String = %Protocol/RoomID.text.strip_edges()
 		if id.is_empty():
 			status.text = "请输入房间码"
 			return
-		result = session.join_server($Margin/Content/Connection/Address.text, int($Margin/Content/Connection/Port.value), $Margin/Content/Connection/Name.text, id, "", {}, $Margin/Content/Connection/Spectator.button_pressed)
+		result = session.join_server(%Connection/Address.text, int(%Connection/Port.value), %Connection/Name.text, id, "", {}, %Connection/Spectator.button_pressed)
 	else:
-		result = session.join($Margin/Content/Connection/Address.text, int($Margin/Content/Connection/Port.value), $Margin/Content/Connection/Name.text, $Margin/Content/Connection/Spectator.button_pressed)
+		result = session.join(%Connection/Address.text, int(%Connection/Port.value), %Connection/Name.text, %Connection/Spectator.button_pressed)
 	status.text = "正在连接" if result == OK else "连接失败：" + error_string(result)
 
 func _ready_clicked() -> void:
@@ -534,16 +545,16 @@ func _refresh() -> void:
 	for key in ["server_name","motd"]:
 		var text:String = session.server_info.get(key, "")
 		if not text.is_empty(): server_lines.append(text)
-	$Margin/Content/ServerInfo.text = "\n".join(server_lines)
-	$Margin/Content/ServerInfo.tooltip_text = $Margin/Content/ServerInfo.text
-	$Margin/Content/ServerInfo.visible = not server_lines.is_empty()
+	%ServerInfo.text = "\n".join(server_lines)
+	%ServerInfo.tooltip_text = %ServerInfo.text
+	%ServerInfo.visible = not server_lines.is_empty()
 	var p2p_host: bool = session.authority_host != null and session.connection_driver == _p2p
-	$Margin/Content/P2P/Buttons/Invite.disabled = not p2p_host
-	$Margin/Content/P2P/Buttons/Apply.disabled = not p2p_host
+	%P2P/Buttons/Invite.disabled = not p2p_host
+	%P2P/Buttons/Apply.disabled = not p2p_host
 	if _data_sync.running and _sync_revision != session.data_revision:
 		_data_sync.cancel()
-	$Margin/Content/Actions/Sync.disabled = session.view.is_empty() or session._host or session.data_revision <= 0 or _data_sync.running or _synced_revision == session.data_revision
-	var members: ItemList = $Margin/Content/Members
+	%Sync.disabled = session.view.is_empty() or session._host or session.data_revision <= 0 or _data_sync.running or _synced_revision == session.data_revision
+	var members: ItemList = %Members
 	members.clear()
 	var view: Dictionary = session.view
 	var authority_mode:String = str(view.get("authority_host_mode", ""))
@@ -557,24 +568,24 @@ func _refresh() -> void:
 		for index in range(modes.size()):
 			if modes[index].id == view.get("settings", {}).get("selection_mode"): mode.select(index)
 		ai.max_value = maxi(0, _capacity() - 1)
-	if is_dedicated_authority and $Margin/Content/Protocol/NetworkMode.selected != 1:
-		$Margin/Content/Protocol/NetworkMode.select(1)
+	if is_dedicated_authority and %Protocol/NetworkMode.selected != 1:
+		%Protocol/NetworkMode.select(1)
 		_network_mode_changed(1)
 	_owner = not view.is_empty() and view.get("owner") == session.peer_id()
-	$Margin/Content/Actions/Sync.visible = not _owner or not _data_sync.error.is_empty()
-	$Margin/Content/Actions/Sync.text = "重试准备本局内容" if _owner else "下载本局内容"
+	%Sync.visible = not _owner or not _data_sync.error.is_empty()
+	%Sync.text = "重试准备本局内容" if _owner else "下载本局内容"
 	if _owner and not session._host and view.get("phase") == "lobby" and session.data_revision > 0 and not session.room_files.is_empty() and _synced_revision != session.data_revision and not _data_sync.running:
 		if _sync_revision != session.data_revision or _data_sync.error.is_empty():
 			call_deferred("_sync_data")
-	$Margin/Content/RoomPassword/Apply.disabled = not _owner or view.get("phase") != "lobby"
-	$Margin/Content/RoomPassword/State.text = "已设置密码" if view.get("password_required",false) else "无密码"
-	$Margin/Content/Archives.visible = view.is_empty() or (_owner and view.get("phase") == "lobby")
-	$Margin/Content/Archives/Restore.disabled = not $RestoreSeatPanel.can_restore(session) or $RoomDataPanel._preparing or $RoomDataPanel._validation.running or _data_sync.running
-	$Margin/Content/Archives/Path.tooltip_text = ProjectSettings.globalize_path(session.archive_root)
+	%RoomPassword/Apply.disabled = not _owner or view.get("phase") != "lobby"
+	%RoomPassword/State.text = "已设置密码" if view.get("password_required",false) else "无密码"
+	%Archives.visible = view.is_empty() or (_owner and view.get("phase") == "lobby")
+	%Archives/Restore.disabled = not $RestoreSeatPanel.can_restore(session) or $RoomDataPanel._preparing or $RoomDataPanel._validation.running or _data_sync.running
+	%Archives/Path.tooltip_text = ProjectSettings.globalize_path(session.archive_root)
 	if not session.server_room_id.is_empty():
-		$Margin/Content/Protocol/RoomID.text = session.server_room_code
-	$Margin/Content/Actions/Data.disabled = view.get("phase") != "lobby" or (session._host and not _owner)
-	$Margin/Content/Actions/Data.text = "本局内容" if session._host or (is_dedicated_authority and _owner) else "分享我的内容"
+		%Protocol/RoomID.text = session.server_room_code
+	%Data.disabled = view.get("phase") != "lobby" or (session._host and not _owner)
+	%Data.text = "本局内容" if session._host or (is_dedicated_authority and _owner) else "分享我的内容"
 	var local_can_ready := false
 	for member in view.get("members", []):
 		var state := "已准备" if member.ready else "未准备"
@@ -597,16 +608,16 @@ func _refresh() -> void:
 		members.set_item_metadata(members.item_count - 1, 0)
 	if view.get("phase") == "restoring":
 		status.text = "存档已读取，正在准备本局内容。" if not _local_content_ready() else ("请点击准备；所有参战玩家准备后进入对局。" if local_can_ready and not _ready_state else "正在等待参战玩家准备。")
-	$Margin/Content/Actions/Ready.disabled = not local_can_ready or view.get("phase") not in ["lobby", "restoring"] or (not _ready_state and not _local_content_ready())
-	$Margin/Content/Actions/Ready.tooltip_text = _start_block_reason() if not _local_content_ready() else ""
-	$Margin/Content/Actions/Ready.text = "取消准备" if _ready_state else "准备"
+	%Ready.disabled = not local_can_ready or view.get("phase") not in ["lobby", "restoring"] or (not _ready_state and not _local_content_ready())
+	%Ready.tooltip_text = _start_block_reason() if not _local_content_ready() else ""
+	%Ready.text = "取消准备" if _ready_state else "准备"
 	mode.disabled = not view.is_empty()
 	ai.editable = view.is_empty() or (_owner and view.get("phase") == "lobby")
 	if not view.is_empty():
 		ai.set_value_no_signal(count)
 	_refresh_guard_config(view)
-	$Margin/Content/Actions/Start.disabled = not _owner or not view.get("can_start", false)
-	$Margin/Content/Actions/Start.tooltip_text = _start_block_reason()
+	%Start.disabled = not _owner or not view.get("can_start", false)
+	%Start.tooltip_text = _start_block_reason()
 	if view.get("phase") == "lobby":
 		status.text = "已连接房间 · 你拥有房间管理权" if _owner else "已连接房间 · 等待房主开始选人"
 		if session._host and session.require_room_data and session._rules_revision != session.data_revision:
@@ -615,13 +626,13 @@ func _refresh() -> void:
 			status.text = "请打开房间数据，选择条目并校验应用"
 	_update_management()
 	var selection: Dictionary = session.selection_view
-	$Margin/Content/Selection.visible = not selection.is_empty()
-	var picker: OptionButton = $Margin/Content/Selection/Master
+	%Selection.visible = not selection.is_empty()
+	var picker: OptionButton = %Selection/Master
 	picker.clear()
 	for item in selection.get("choices", []):
 		picker.add_item(item.label)
 		picker.set_item_metadata(picker.item_count - 1, item)
-	$Margin/Content/Selection/Choose.disabled = picker.item_count == 0
+	%Selection/Choose.disabled = picker.item_count == 0
 	if selection.get("complete", false):
 		status.text = "御主选择完成，从者已抽取。抽取结果不公示。"
 	if _data_sync.running:
@@ -629,7 +640,9 @@ func _refresh() -> void:
 	elif session.data_revision > 0 and not session._host:
 		status.text = "房间数据同步完成" if _synced_revision == session.data_revision else "房间数据已更新，请同步后继续"
 	if view.get("phase") == "lobby": status.text = _start_block_reason()
-	$Margin/Content/Actions/BeginMatch.disabled = not _owner or not selection.get("complete", false) or view.get("phase") != "selecting" or not view.get("data_ready", true)
+	%BeginMatch.disabled = not _owner or not selection.get("complete", false) or view.get("phase") != "selecting" or not view.get("data_ready", true)
+	if is_instance_valid(_selection_flow):
+		_selection_flow.sync(view, selection, session.self_id, _owner, _entering_match or not view.get("data_ready", true))
 	_refresh_reconnect()
 	_refresh_signal_status()
 	if not session.lan_restore_result.is_empty(): status.text = session.lan_restore_result
@@ -644,29 +657,41 @@ func _enter_match() -> void:
 	if not is_inside_tree() or not _can_enter_match():
 		_entering_match = false
 		return
-	var scene := load("res://assets/scenes/game_scene/battle_board_v2.tscn") as PackedScene
+	var tree := get_tree()
+	var overlay = preload("res://scripts/selection/visual/battle_loading_overlay.gd").present(tree, "正在进入联机战局", "正在同步房间战局数据…")
+	var scene: PackedScene = await overlay.load_scene_threaded("res://assets/scenes/game_scene/battle_board_v2.tscn", "正在加载战板场景…", 0.25, 0.88) if is_instance_valid(overlay) else load("res://assets/scenes/game_scene/battle_board_v2.tscn") as PackedScene
+	if not is_inside_tree() or not _can_enter_match():
+		if is_instance_valid(overlay): overlay.queue_free()
+		_entering_match = false
+		return
 	if scene == null:
+		if is_instance_valid(overlay): overlay.queue_free()
 		_entering_match = false
 		status.text = "无法加载对局场景"
 		return
+	if is_instance_valid(overlay):
+		overlay.set_status("正在展开战场界面…", 0.94)
+		await overlay.ensure_rendered()
 	var board = scene.instantiate()
 	board.network_session = session
 	_session_transferred = true
 	set_process(false)
 	session.changed.disconnect(_refresh)
-	get_tree().root.add_child(board)
-	get_tree().current_scene = board
+	tree.root.add_child(board)
+	tree.current_scene = board
+	if is_instance_valid(overlay):
+		overlay.finish_and_fade(2)
 	queue_free()
 
 func _choose_master() -> void:
-	var picker: OptionButton = $Margin/Content/Selection/Master
+	var picker: OptionButton = %Selection/Master
 	if picker.selected < 0:
 		return
 	var choice: Dictionary = picker.get_item_metadata(picker.selected)
 	session.request("choose_master", {"seat": choice.seat, "name": choice.name})
 
 func _select_member(index: int) -> void:
-	_selected_member = int($Margin/Content/Members.get_item_metadata(index))
+	_selected_member = int(%Members.get_item_metadata(index))
 	_update_management()
 
 func _update_management() -> void:
@@ -675,9 +700,9 @@ func _update_management() -> void:
 		if member.id == _selected_member:
 			target = member
 	var allowed: bool = _owner and not target.is_empty() and _selected_member != session.view.get("owner", 0)
-	$Margin/Content/Actions/Kick.disabled = not allowed
-	$Margin/Content/Actions/Transfer.disabled = not allowed or not target.get("connected", false) or target.get("spectator", true)
-	$Margin/Content/Actions/InheritIdentity.disabled = not $IdentityInheritancePanel.can_manage(session, _selected_member)
+	%Kick.disabled = not allowed
+	%Transfer.disabled = not allowed or not target.get("connected", false) or target.get("spectator", true)
+	%InheritIdentity.disabled = not $IdentityInheritancePanel.can_manage(session, _selected_member)
 	$IdentityInheritancePanel.refresh_context()
 
 func _show_identity_inheritance() -> void:
@@ -687,6 +712,18 @@ func _show_identity_inheritance() -> void:
 		if member.id == _selected_member:
 			$IdentityInheritancePanel.open_for(session, _selected_member, str(member.name))
 			return
+
+func _back_to_main_menu() -> void:
+	if _leaving: return
+	_remember_username()
+	if session.view.is_empty() and session.authority_host == null and not session.transport.is_connected_to_host():
+		session.close()
+		_signal.close()
+		_p2p.close()
+		get_tree().change_scene_to_file(GameStart.MAIN_MENU_SCENE)
+		return
+	_return_to_menu_after_leave = true
+	_leave()
 
 func _leave() -> void:
 	if _leaving: return
@@ -704,12 +741,12 @@ func _leave() -> void:
 	_signal.close()
 	_p2p.close()
 	_invite_target = 0
-	$Margin/Content/P2P/Output.text = ""
+	%P2P/Output.text = ""
 	_owner = false
 	_ready_state = false
 	status.text = "已离开房间"
 	_refresh()
-	if _quit_after_leave and departing_host != null:
+	if (_quit_after_leave or _return_to_menu_after_leave) and departing_host != null:
 		var progress:Dictionary = departing_host.close_progress()
 		while progress.get("state") in ["processing", "saved", "room_state_saved", "exited"]:
 			status.text = "正在关闭房间：" + str(progress.get("reason", "等待权威回执"))
@@ -717,9 +754,14 @@ func _leave() -> void:
 			progress = departing_host.close_progress()
 		if not progress.get("released", false):
 			_quit_after_leave = false
+			_return_to_menu_after_leave = false
 			status.text = "房间关闭尚未确认：" + str(progress.get("reason", "状态未知"))
 	_leaving = false
-	if _quit_after_leave: get_tree().quit()
+	if _quit_after_leave:
+		get_tree().quit()
+	elif _return_to_menu_after_leave:
+		_return_to_menu_after_leave = false
+		get_tree().change_scene_to_file(GameStart.MAIN_MENU_SCENE)
 
 func _reset_data_sync() -> void:
 	$IdentityInheritancePanel.close_panel()

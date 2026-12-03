@@ -169,20 +169,12 @@ static func load_locations(host, locations:Array, from) -> Array:
 static func load_events(host, events:Array, pic_path:String, from, source_context:Variant = null, problem_sink:Callable = Callable()) -> Array:
 	var source:Dictionary = LoadHelper.validate_source_context(source_context)
 	if not source.ok: return []
+	var sink:Callable = func(problem:Dictionary): host._emit_problem(problem, problem_sink)
 	var event_arr:Array = []
 	for even:Dictionary in events:
-		var card_name = even["card_name"]
-		var card_img = pic_path + "/" + even["card_img"]
-		var score = host.load_number(even["score"])
-		var event = BaseEvent.new(card_name, card_img, score, [], source.context == null)
-		var declared:Array = even["effects"]
-		event.set_effects(host.load_effects(declared, event, source.context))
-		if event._effects.size() != declared.size():
-			host._emit_problem(EffectDescriptorCheck.card_problem(card_name, EffectDescriptorCheck.describe_effects_problem(declared, source.context, event)), problem_sink)
-			LoadHelper.discard_rejected_card(event)
+		var event:BaseEvent = LoadEvent.build_event(even, pic_path, source.context, sink, from)
+		if event == null:
 			continue
-		event.from = from
-		if not LoadHelper.finalize_loaded_card(event, source.context): return []
 		event_arr.append(event)
 	return event_arr
 

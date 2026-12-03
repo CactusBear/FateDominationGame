@@ -20,7 +20,7 @@
 	},
 	{
 	  "effect_name": "forbid_special_attack",
-	  "shown_effect_name": "特殊攻击禁止打出",
+	  "shown_effect_name": "特殊属性禁止（禁止打出特殊属性牌）",
 	  "time_points": [],
 	  "priority": 0,
 	  "is_pure_passive": true,

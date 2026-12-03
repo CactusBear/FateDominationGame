@@ -29,3 +29,20 @@ func get_assignments() -> Dictionary:
 
 func get_initial_order() -> Array:
 	return initial_order.duplicate() if is_complete() else []
+
+func override_initial_order(order: Array) -> bool:
+	if not is_complete() or order.size() != player_ids.size():
+		return false
+	var expected: Dictionary = {}
+	for pid in player_ids:
+		expected[int(pid)] = true
+	var seen: Dictionary = {}
+	var normalized: Array = []
+	for pid in order:
+		var id := int(pid)
+		if not expected.has(id) or seen.has(id):
+			return false
+		seen[id] = true
+		normalized.append(id)
+	initial_order = normalized
+	return true

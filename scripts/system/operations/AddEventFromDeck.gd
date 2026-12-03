@@ -1,10 +1,10 @@
 class_name AddEventFromDeck
 extends RefCounted
 
-#从事件牌堆头取一张事件牌的克隆体挂到指定战区。局势牌「于某战场增加一张事件牌」
+#从事件牌堆头真消耗抽一张事件牌挂到指定战区。局势牌「于某战场增加一张事件牌」
 #（新都之战/深山町的杀人魔/转机/命运之夜等）都走这里，add_count 由调用方传入，不写死几张。
-#挂克隆体而不是模板：效果登记时会写 _trigger_player_id，直接挂模板会让同一张牌
-#下次进场不再被登记（与 EventResolver.place 同一条规则，这里补 add_count 循环）。
+#事件牌堆里的牌已是开局或重洗时构建的本局独立实例，直接弹出上场；
+#牌堆耗尽时通过 reshuffle_event_discard 把事件弃牌堆洗混重组成新牌堆，双空时安全停止。
 #concealed=false：正面事件牌明置进场
 func exec(map_area:BaseMapArea, add_count:int = 1, concealed:bool = false):
 	var state:Dictionary = start(map_area, add_count, concealed)
@@ -43,15 +43,17 @@ static func _resume_add(state:Dictionary):
 			if not checkpoint_source.ok: return checkpoint_source
 			return
 		if state.deck.is_empty():
-			break
-		var template = state.deck.pop_front()
-		state.deck.append(template)
+			var reshuffled = preload("res://scripts/system/operation_router.gd").exec_registered("reshuffle_event_discard", [state.context], state.context)
+			if reshuffled is Dictionary and not reshuffled.get("ok", true):
+				return reshuffled
+			var after_reshuffle:Dictionary = _state_source_status(state)
+			if not after_reshuffle.ok: return after_reshuffle
+			if state.deck.is_empty():
+				break
+		var event = state.deck.pop_front() as BaseEvent
 		SetLocation.ReplayChanges.track_container(state.deck)
-		var event = CloneObject.new().exec(template) as BaseEvent
-		var cloned:Dictionary = _state_source_status(state)
-		if not cloned.ok: return cloned
-		# 克隆消费口不为未绑定对象补票；可信 runtime 克隆厂须另行接源。
-		if not SetCardConcealed.source_is_current(event, state.context):
+		# 事件牌直接消耗自本局牌堆；未绑定或来源失配时拒绝，不为旧对象补票。
+		if event == null or not SetCardConcealed.source_is_current(event, state.context):
 			return DrawCardFromPlDeckToHand.rejection(state.context, &"unbound_origin")
 		preload("res://scripts/system/operation_router.gd").exec_registered("add_map_area_events", [state.area, event], state.context)
 		var added:Dictionary = _state_source_status(state)

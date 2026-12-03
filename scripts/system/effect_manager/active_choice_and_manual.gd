@@ -110,6 +110,16 @@ func submit_active_choice(effect:BaseEffect, should_activate:bool) -> bool:
 		var active_source = effect.from.get_ref() if effect.from is WeakRef else effect.from
 		if active_source is BaseCard:
 			active_source.mark_revealed()
+			#使用卡牌（含发动【被动/XX阶段】等主动/可选能力）时，若牌面带【真名解放】等词条须同步结算；
+			#纯被动效果不经本入口确认，不视为使用卡牌（规则主参考：docs/rules/FAQ.md《使用卡牌与打出卡牌》）。
+			if not (active_source as BaseCard)._keywords.is_empty():
+				var keyword_applied = preload("res://scripts/system/operation_router.gd").exec_registered(
+					"apply_card_keywords", [active_source, effect._trigger_player_id, origin.get("context")], origin.get("context")
+				)
+				if typeof(keyword_applied) != TYPE_BOOL or not keyword_applied:
+					return false
+				if not rt.mod_execution_origin._wait_origin_is_current(origin):
+					return false
 		rt.mod_pipeline_runner.add_to_activation_pool(effect)
 	if !rt.pub["is_running"]:
 		rt.mod_pipeline_runner.run_pipeline()

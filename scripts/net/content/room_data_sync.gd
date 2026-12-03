@@ -16,6 +16,7 @@ var _required_hashes:Dictionary = {}
 var _required_sizes:Dictionary = {}
 const JsonLayout = preload("res://scripts/net/content/json_layout_bytes.gd")
 const MAX_LAYOUT_BYTES := 1024 * 1024
+const LOCAL_BUDGET_MSEC := 8
 var _layout_candidates:Array = []
 var _layout_index := 0
 var _remaining_json:Dictionary = {}
@@ -78,48 +79,53 @@ func poll() -> void:
 	if not _session.transport.is_connected_to_host():
 		_fail("同步过程中连接中断")
 		return
-	if _local_index < _local_candidates.size():
+	var budget_deadline:int = Time.get_ticks_msec() + LOCAL_BUDGET_MSEC
+	while _local_index < _local_candidates.size():
 		_precheck_local_file(_local_candidates[_local_index])
 		_local_index += 1
-		return
-	if not _remaining_json.is_empty() and _layout_index < _layout_candidates.size():
+		if Time.get_ticks_msec() >= budget_deadline:
+			return
+	while not _remaining_json.is_empty() and _layout_index < _layout_candidates.size():
 		_precheck_local_file(_layout_candidates[_layout_index], true)
 		_layout_index += 1
-		return
-	if _index >= _files.size():
-		var result: bool = assembler.assemble(_destination, _files, _session.blobs.cache)
-		if not result:
-			_fail(assembler.error)
+		if Time.get_ticks_msec() >= budget_deadline:
 			return
-		complete = true
-		running = false
-		_release_pins()
-		return
-	var item: Dictionary = _files[_index]
-	if not _active_hash.is_empty():
-		var pending_offset:int = _receiver.offset_for(1, _active_hash)
-		if pending_offset >= 0:
-			if pending_offset != _last_offset:
-				_last_offset = pending_offset
-				_last_progress = Time.get_ticks_msec()
-			if Time.get_ticks_msec() - _last_progress > timeout_seconds * 1000.0:
-				_fail("文件同步超时：" + item.path)
+	while _index < _files.size():
+		var item: Dictionary = _files[_index]
+		if not _active_hash.is_empty():
+			var pending_offset:int = _receiver.offset_for(1, _active_hash)
+			if pending_offset >= 0:
+				if pending_offset != _last_offset:
+					_last_offset = pending_offset
+					_last_progress = Time.get_ticks_msec()
+				if Time.get_ticks_msec() - _last_progress > timeout_seconds * 1000.0:
+					_fail("文件同步超时：" + item.path)
+				return
+		var bytes: PackedByteArray = _cache.fetch(item.hash)
+		if bytes.size() == item.size:
+			_index += 1
+			completed_files = _index
+			_active_hash = ""
+			if Time.get_ticks_msec() >= budget_deadline:
+				return
+			continue
+		if _active_hash.is_empty():
+			if not _session.download_blob(item.hash, item.size):
+				_fail("无法请求所需文件：" + item.path)
+				return
+			_active_hash = item.hash
+			_last_offset = 0
+			_last_progress = Time.get_ticks_msec()
 			return
-	var bytes: PackedByteArray = _cache.fetch(item.hash)
-	if bytes.size() == item.size:
-		_index += 1
-		completed_files = _index
-		_active_hash = ""
+		_fail("主机拒绝或文件校验失败：" + item.path)
 		return
-	if _active_hash.is_empty():
-		if not _session.download_blob(item.hash, item.size):
-			_fail("无法请求所需文件：" + item.path)
-			return
-		_active_hash = item.hash
-		_last_offset = 0
-		_last_progress = Time.get_ticks_msec()
+	var result: bool = assembler.assemble(_destination, _files, _session.blobs.cache)
+	if not result:
+		_fail(assembler.error)
 		return
-	_fail("主机拒绝或文件校验失败：" + item.path)
+	complete = true
+	running = false
+	_release_pins()
 
 func cancel() -> void:
 	if _receiver != null and not _active_hash.is_empty():

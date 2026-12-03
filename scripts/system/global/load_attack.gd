@@ -84,7 +84,7 @@ static func _report(card_name:String, detail:Dictionary, problem_sink:Callable) 
 		problem_sink.call(EffectDescriptorCheck.card_problem(card_name, detail))
 
 
-#按属性+威力查找攻击卡（力量/敏捷/魔术）。基础牌优先于职阶牌，
+#按属性+威力查找攻击卡（力量/迅捷/魔术）。基础牌优先于职阶牌，
 #与牌库引用"attribute:power"的原语义一致（如 magic:4 匹配基础高位魔术而非月之癌）。
 static func find_by_attribute_power(attribute:String, power:int, source_context:Variant = null, problem_sink:Callable = Callable()) -> BaseAttack:
 	for data:Dictionary in _attack_datas:
