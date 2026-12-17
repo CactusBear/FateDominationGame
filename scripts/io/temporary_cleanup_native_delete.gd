@@ -1,7 +1,7 @@
 extends RefCounted
 ## 可选原生单文件删除能力；不生成批准/身份，不枚举、不提供生命周期证明。
 ## caller 先持久化意图，提供历史批准证据并保持完整登记与部署排他门。
-const Paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+const Paths = preload("res://server/scripts/recovery_path_safety.gd")
 
 static func remove_verified(request:Dictionary) -> Dictionary:
 	var reason:String = evidence_error(request)

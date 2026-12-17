@@ -59,8 +59,8 @@
     ],
     "source_code_must_remain": [
       "scripts/net/identity/**",
-      "scripts/net/server/recovery_save_diagnostic.gd",
-      "addons/fate_server_signals/fate_server_signals.gdextension",
+      "server/scripts/recovery_save_diagnostic.gd",
+      "server/native/fate_server_signals/fate_server_signals.gdextension",
       "addons/webrtc_native/webrtc_native.gdextension",
       "addons/fate_archive_read/fate_archive_read.gdextension"
     ],
@@ -188,7 +188,7 @@
       }
     },
     "assembly_extra_files": {
-      "Server/server.cfg": "only reviewed frozen assets/config/server.cfg; no existing identity registry or saves",
+      "Server/server.cfg": "only reviewed frozen server/config/server.cfg; no existing identity registry or saves",
       "README-真人测试.md": "only reviewed current docs/human-test-quickstart.md",
       "SHA256SUMS.json": "generated manifest excluding its own entry"
     },
@@ -209,7 +209,7 @@
       "item": "identity directory/private key",
       "existing_evidence": [
         "scripts/net/ui/lobby_screen.gd:24-25 identity_key_path/identity_profile_path",
-        "assets/config/server.cfg:16 identity_registry"
+        "server/config/server.cfg:16 identity_registry"
       ],
       "coverage": "known path components and exact names covered by EXCLUDED; arbitrary .pem/.key suffix not covered by existing inventory"
     },
@@ -218,14 +218,14 @@
       "existing_evidence": [
         "scripts/net/session/lobby_session.gd:141 archive_root",
         "scripts/net/session/authority_host_client.gd:32 storage_root",
-        "assets/config/server.cfg:13 storage_root"
+        "server/config/server.cfg:13 storage_root"
       ],
       "coverage": "known match_saves/server_rooms/authority_rooms components covered; renamed archive content unknown"
     },
     {
       "item": "logs",
       "existing_evidence": [
-        "scripts/net/server/server_gateway.gd:493-495 _log_transport_diagnostic",
+        "server/scripts/server_gateway.gd:493-495 _log_transport_diagnostic",
         "scripts/net/session/lobby_session.gd:1781-1784 RECOVERY_SAVE_DIAGNOSTIC"
       ],
       "coverage": "logs component covered; *.log elsewhere not enforced by existing inventory; actual log root unknown"

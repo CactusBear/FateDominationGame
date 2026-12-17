@@ -62,6 +62,9 @@ func slot_groups(type_name:String, kind:String, kind_key:String, eff) -> Array:
 		out[0]["open"] = true
 	out.append_array(var_groups(eff, accept, true))
 	var special:Array = [{"id": "", "shown": "清空这一格", "value": {"_pick": "clear"}}]
+	var empty_label := null_label(kind_key)
+	if empty_label != "":
+		special[0].shown = empty_label
 	if ui.maker.type_fits(accept, "BaseNumber"):
 		special.append({"id": "", "shown": "新建效果数字", "value": {"_pick": "number"}, "tip": "记成这条效果的新数字，别的效果可以改它"})
 		if eff is Dictionary and eff.get("effect_numbers") is Array:
@@ -69,6 +72,8 @@ func slot_groups(type_name:String, kind:String, kind_key:String, eff) -> Array:
 				var nd = eff.effect_numbers[ni]
 				if nd is Dictionary:
 					special.append({"id": "num_" + str(ni), "shown": "复用效果数字 #%d（%s）" % [ni, str(nd.get("number", 0))], "value": {"_pick": "reuse_num", "i": ni}, "tip": "与其他空位共享同一个效果数字"})
+	if kind == "effect_number_only":
+		return [{"shown": "效果数字", "items": special}]
 	if not type_name in ["bool", "int", "float"]:
 		special.append({"id": "", "shown": "↻ 当前这一项", "value": {"_pick": "loop"}, "tip": "在循环积木里代表正在处理的对象"})
 		special.append({"id": "", "shown": "切换为列表 [ ]", "value": {"_pick": "list"}, "tip": "可放入多项字面值、变量或嵌套积木"})
@@ -76,6 +81,14 @@ func slot_groups(type_name:String, kind:String, kind_key:String, eff) -> Array:
 	out.append({"shown": "特殊", "items": special})
 	out.append_array(block_groups(accept, true))
 	return out
+
+
+func null_label(kind_key:String) -> String:
+	var parts := kind_key.split(":")
+	if parts.size() != 2: return ""
+	var op:Dictionary = ui.maker.operation_of(parts[0])
+	var index:int = ui._param_index(op, parts[1])
+	return str(op.params[index].get("null_label", "")) if index >= 0 else ""
 
 
 func _slot_accepts(type_name:String, value) -> bool:
@@ -108,16 +121,8 @@ func kind_groups(kind:String, kind_key:String = "") -> Array:
 			return ui._time_point_groups()
 		"card_back_type":
 			return ui.maker.card_back_groups()
-		"builtin_effect_name":
-			return ui.maker.builtin_effect_name_groups()
-		"tag_type":
-			return ui.maker.tag_type_groups()
-		"servant_class":
-			return ui.maker.servant_class_groups()
 		"func_name":
-			return ui.maker.func_name_groups()
-		"magic_source":
-			return ui.maker.magic_source_groups()
+			return ui.maker.kind_choice_groups("operation_name")
 		"player_zone_paths":
 			return ui.maker.kind_choice_groups("player_zone_path")
 	var declared = ui.maker.kind_choice_groups(kind)
@@ -232,13 +237,23 @@ func apply_pick(holder, key, value, type_name:String, eff) -> void:
 			"number": holder[key] = ui._new_number_slot(0, eff)
 			"reuse_num": holder[key] = {"s": "num", "i": int(value.i)}
 			"loop": holder[key] = {"s": "lit", "v": null, "loop": true}
-			"list": holder[key] = {"s": "list", "items": []}
+			"list": holder[key] = as_list(holder[key])
 			"empty_dict": holder[key] = {"s": "lit", "v": {}}
 	elif type_name == "BaseNumber" and (value is int or value is float):
 		holder[key] = ui._new_number_slot(value, eff)
 	else:
 		holder[key] = {"s": "lit", "v": ui.maker._whole_numbers(value) if value is float else value}
 	ui._refresh_scripts()
+
+
+func as_list(slot:Dictionary) -> Dictionary:
+	if slot.s == "list": return slot
+	var value = slot.get("v", slot.get("d"))
+	var items:Array = []
+	if value is Array:
+		for item in value:
+			items.append({"s": "lit", "v": item})
+	return {"s": "list", "items": items}
 
 
 func apply_typed(holder, key, text:String, type_name:String, eff) -> void:

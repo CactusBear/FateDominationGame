@@ -2,7 +2,7 @@ class_name MatchContentCache
 extends RefCounted
 
 const AtomicReplace = preload("res://scripts/io/atomic_file_replace.gd")
-const Paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+const Paths = preload("res://server/scripts/recovery_path_safety.gd")
 
 ## 只存已校验的内容块；不解释 JSON、不解压、不执行文件。
 var root: String = "user://net_cache/blobs"

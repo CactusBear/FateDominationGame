@@ -92,19 +92,11 @@ func build(ui, row:Control, obj:Dictionary, key:String, _field:Dictionary) -> vo
 
 static func _collect_areas(ui) -> Array:
 	var areas:Array = []
-	for group in ui._area_groups():
+	for group in ui.slot_menus.area_groups():
 		for item in group.items:
 			var aid := str(item.id)
 			if not areas.has(aid):
 				areas.append(aid)
-	if ui.data is Dictionary and ui.data.get("specials") is Dictionary:
-		var custom_areas = ui.data.specials.get("MAP_AREAS", [])
-		if custom_areas is Array:
-			for a in custom_areas:
-				if a is Dictionary:
-					var nm = str(a.get("area_name", "")).strip_edges()
-					if nm != "" and not areas.has(nm):
-						areas.append(nm)
 	return areas
 
 

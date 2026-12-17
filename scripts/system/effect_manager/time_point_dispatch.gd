@@ -44,8 +44,6 @@ func _listens_pending(effect:BaseEffect, time_point:String, player_id:int, sourc
 	if not rt.mod_effect_registry._effect_entry_is_current(effect): return false
 	if effect == null or effect._trigger_player_id == -1 or effect._is_manual or !effect._is_pure_passive:
 		return false
-	if !rt.mod_matching_filter.card_state_allows(effect):
-		return false
 	var points:Array = [time_point]
 	if player_id >= 0:
 		points.append((TimePoints.SELF_PREFIX if effect._trigger_player_id == player_id else TimePoints.OTHERS_PREFIX) + time_point)
@@ -57,6 +55,8 @@ func _listens_pending(effect:BaseEffect, time_point:String, player_id:int, sourc
 		return false
 	var owner = effect.from.get_ref() if effect.from is WeakRef else effect.from
 	if effect._source_bound and owner != source:
+		return false
+	if !rt.mod_matching_filter.card_state_allows(effect, matched, source):
 		return false
 	effect.set_trigger_time_points(matched)
 	return true
@@ -227,10 +227,6 @@ func collect_current_effects(source = null, event_player_id:int = -1):
 		if matched.is_empty() and expired:
 			rt.mod_effect_registry.unregister_effect(effect)
 			continue
-		#规则书149：隐藏牌的纯「被动：」满足条件即结算，展示放到执行后按真实局面变化决定
-		#（见 _finish_effect）；收集阶段就展示会把条件不满足/无变化的技能区牌提前亮给所有人。
-		if !rt.mod_matching_filter.card_state_allows(effect):
-			continue
 		if source != null:
 			var owner = effect.from.get_ref() if effect.from is WeakRef else effect.from
 			#卡牌亮出时的三个来源语义：任意不筛选，自身只保留同一张卡，
@@ -242,6 +238,10 @@ func collect_current_effects(source = null, event_player_id:int = -1):
 			if effect._source_bound and owner != source:
 				continue
 		if matched.is_empty():
+			continue
+		#规则书149：隐藏牌的纯「被动：」满足条件即结算，展示放到执行后按真实局面变化决定
+		#（见 _finish_effect）；收集阶段就展示会把条件不满足/无变化的技能区牌提前亮给所有人。
+		if !rt.mod_matching_filter.card_state_allows(effect, matched, source):
 			continue
 		#持续阶段窗口（self_action_phase / self_battle_phase / self_climax …）派发后会一直留在
 		#玩家的时点表里，直到阶段轮转才被 clear_player_scope_time_points 清掉。同一阶段内

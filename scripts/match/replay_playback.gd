@@ -55,6 +55,8 @@ func advance() -> bool:
 		if not _cursor.error.is_empty(): return _fail("第 %d 步：%s" % [_cursor.failed_step, _cursor.error])
 		return false
 	position = _cursor.applied
+	# 部署等相对回合查询与普通读档使用相同的日志上下文。
+	GameLog.set_context(GameProgress.current_round, str(GameProgress.get_current_phase().get("name", "")))
 	return true
 
 ## 跳转到任意合法步数：前进直接步进，后退复用只读装载从初始表重放至目标步。

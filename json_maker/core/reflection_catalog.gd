@@ -1,16 +1,15 @@
 class_name JsonMakerReflectionCatalog
 extends RefCounted
 
-## 负责全部有限规则枚举与动态候选查询：
-## 同步 RuleConventions、time_points.gd、Attributes、GameData.new_player_data()、
-## ReplayStatePolicy（对象属性读写分离）、selection_modes.json（动态职阶）、
-## MapData（动态魔力来源）与全卡库标签/内部名扫描。
+## 从规则约定、对象属性、地图与卡库汇集编辑器候选项。
 
 const SELECTION_MODES_PATH := "res://data/selection_modes.json"
 const TAG_LIST_CACHE_PATH := "res://data/tag_list.json"
 const ReplayStatePolicy = preload("res://scripts/match/replay_state_policy.gd")
 
-var _maker
+var _maker_ref:WeakRef
+var _maker:
+	get: return _maker_ref.get_ref()
 var time_points:Array = []
 var attributes:Array = []
 var player_keys:Array = []
@@ -23,7 +22,7 @@ var _magic_sources_cache = null
 
 
 func _init(maker) -> void:
-	_maker = maker
+	_maker_ref = weakref(maker)
 
 
 func reset_caches() -> void:

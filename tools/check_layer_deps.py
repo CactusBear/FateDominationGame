@@ -19,11 +19,11 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 
-LAYER_ROOTS = ("scripts/system/", "scripts/match/") + tuple(
+LAYER_ROOTS = ("scripts/system/", "scripts/match/", "server/scripts/") + tuple(
     f"scripts/net/{part}/" for part in
-    ("authority", "session", "server", "content", "validation", "transport", "identity")
+    ("authority", "session", "content", "validation", "transport", "identity")
 )
-UI_ROOTS = ("scripts/game_scene/", "scripts/net/ui/", "assets/scenes/")
+UI_ROOTS = ("scripts/game_scene/", "scripts/net/ui/", "assets/scenes/", "server/scenes/")
 # 用户裁定：分层只约束正式代码，newtests/ 里直接读 owner 私有成员的测试不算违规。
 # 豁免显式登记于此，命中项照常打印 EXEMPT 并计数，绝不静默丢弃；
 # scripts/ 等生产目录、以及 tests/（其"退役访问重现必须被拒"断言在本文件外）规则不变。
@@ -169,10 +169,10 @@ class ExceptionSite:
 ALLOWLIST = (
 
 
-    ExceptionSite("layer", 'scripts/net/server/server_bootstrap.gd', 'res://assets/scenes/main_menu/server_console.tscn', '"--server-console":"res://assets/scenes/main_menu/server_console.tscn",', 76),
-    ExceptionSite("layer", 'scripts/net/server/server_bootstrap.gd', 'res://assets/scenes/main_menu/server_room_worker.tscn', '"--server-room-worker":"res://assets/scenes/main_menu/server_room_worker.tscn",', 77),
-    ExceptionSite("layer", 'scripts/net/server/server_bootstrap.gd', 'res://assets/scenes/main_menu/room_data_validation_worker.tscn', '"--room-data-validation-worker":"res://assets/scenes/main_menu/room_data_validation_worker.tscn",', 78),
-    ExceptionSite("layer", 'scripts/net/server/server_bootstrap.gd', 'res://assets/scenes/main_menu/server_cli.tscn', '"--server-gateway":"res://assets/scenes/main_menu/server_cli.tscn"', 79),
+    ExceptionSite("layer", 'server/scripts/server_bootstrap.gd', 'res://server/scenes/server_console.tscn', '"--server-console":"res://server/scenes/server_console.tscn",', 76),
+    ExceptionSite("layer", 'server/scripts/server_bootstrap.gd', 'res://server/scenes/server_room_worker.tscn', '"--server-room-worker":"res://server/scenes/server_room_worker.tscn",', 77),
+    ExceptionSite("layer", 'server/scripts/server_bootstrap.gd', 'res://assets/scenes/main_menu/room_data_validation_worker.tscn', '"--room-data-validation-worker":"res://assets/scenes/main_menu/room_data_validation_worker.tscn",', 78),
+    ExceptionSite("layer", 'server/scripts/server_bootstrap.gd', 'res://server/scenes/server_cli.tscn', '"--server-gateway":"res://server/scenes/server_cli.tscn"', 79),
 
 
 

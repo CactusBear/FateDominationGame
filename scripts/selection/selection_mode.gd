@@ -31,7 +31,7 @@ func get_initial_order() -> Array:
 	return initial_order.duplicate() if is_complete() else []
 
 func override_initial_order(order: Array) -> bool:
-	if not is_complete() or order.size() != player_ids.size():
+	if player_ids.is_empty() or order.size() != player_ids.size():
 		return false
 	var expected: Dictionary = {}
 	for pid in player_ids:

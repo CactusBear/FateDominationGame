@@ -55,6 +55,7 @@ class Cursor:
 	func report() -> Dictionary:
 		return {"ok":error.is_empty(), "steps":steps.size(), "applied":applied, "error":error, "step_index":failed_step,
 			"nodes":nodes if error.is_empty() else [], "bindings":applier.bindings_snapshot() if applier != null else {},
+			"deleted_slots":applier.deleted_slots() if applier != null else {},
 			"deleted":applier.deleted_ids() if applier != null else [], "dictionaries":dictionaries}
 
 static func prepare(records: Array, objects: Dictionary, globals: Dictionary, strict: bool = true, birth_finish: Callable = Callable()) -> Cursor:

@@ -9,6 +9,13 @@ func clone_data(context):
 	cloned._specials = context.copy_specials(_specials, cloned)
 	cloned._upgrade_skill = context.copy(_upgrade_skill)
 	cloned._other_things = context.copy(_other_things)
+	for item in cloned._upgrade_skill + cloned._other_things:
+		if item is Object and item.has_method("set_from"):
+			item.set_from(cloned)
+	var orig_buffs:Array = _specials.get("BUFFS", []) if _specials is Dictionary else []
+	var cloned_buffs:Array = cloned._specials.get("BUFFS", []) if cloned._specials is Dictionary else []
+	CloneContext.rebind_related_buffs(cloned._upgrade_skill, orig_buffs, cloned_buffs)
+	CloneContext.rebind_related_buffs(cloned._other_things, orig_buffs, cloned_buffs)
 	return cloned
 
 var _header_img:String

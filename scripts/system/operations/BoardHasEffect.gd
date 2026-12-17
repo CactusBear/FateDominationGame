@@ -16,6 +16,8 @@ func exec(effect_name:String) -> bool:
 				return true
 	for area:BaseMapArea in MapData.areas:
 		for event in area._events:
+			if event == null or event._is_concealed:
+				continue
 			for eff in event._effects:
 				if eff is BaseEffect and eff._name == effect_name:
 					return true

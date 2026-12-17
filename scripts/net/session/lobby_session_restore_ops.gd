@@ -140,6 +140,9 @@ static func begin_selected_match(s) -> bool:
 	var authority = s.match_authority
 	if not authority.declare_broadcast_confirmation(s._broadcast_confirmation_capable): return false
 	var original_selection = s.selection
+	if original_selection == null or not original_selection.is_ready_to_start():
+		authority.error = "请等待所有玩家完成掷骰、御主选取与从者召唤"
+		return false
 	s._begin_cancelled = false
 	s._begin_in_progress = true
 	var maintenance:Callable = func() -> bool:

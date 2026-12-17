@@ -22,8 +22,12 @@ config/use_custom_user_dir=true
 config/custom_user_dir_name="FateDomination"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
-run/main_scene.fate_server="res://assets/scenes/main_menu/server_bootstrap.tscn"
+run/main_scene.fate_server="res://server/scenes/server_bootstrap.tscn"
 run/flush_stdout_on_print.fate_server=true
+
+[audio]
+
+buses/default_bus_layout="res://assets/audio/default_bus_layout.tres"
 
 [autoload]
 
@@ -43,6 +47,7 @@ EffectManager="*res://scripts/system/global/effect_manager.gd"
 _mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
 WindowOccupancyNotice="*res://scripts/system/global/window_occupancy_notice.gd"
 BgmManager="*res://scripts/audio/bgm_manager.gd"
+SfxManager="*res://scripts/audio/sfx_manager.gd"
 
 [display]
 

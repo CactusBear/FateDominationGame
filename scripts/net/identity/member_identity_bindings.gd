@@ -81,7 +81,7 @@ static func migrate_legacy_file(path:String, actor:int, approved:Dictionary, tru
 		tickets[member] = {"member":int(member),"token":token}
 	var prepared:Dictionary = prepare_legacy_bindings(parser.data,actor,approved,context)
 	if not prepared.ok: return prepared
-	if preload("res://scripts/net/server/server_console_channel.gd").write_json(path,prepared.state) != OK:
+	if preload("res://server/scripts/server_console_channel.gd").write_json(path,prepared.state) != OK:
 		return {"ok":false,"error":"旧档迁移写盘失败，原恢复档保留"}
 	return {"ok":true,"revision":prepared.state.room.revision,"private_tickets":tickets}
 

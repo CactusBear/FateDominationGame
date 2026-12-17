@@ -12,13 +12,16 @@ var _model = SessionGeneration.ModelBacking.new({
 	"magic_workshop3":BaseLocation.new(BaseNumber.new(1),BaseNumber.new(0),1,true),
 	"magic_workshop4":BaseLocation.new(BaseNumber.new(0),BaseNumber.new(0),-1,false,false),
 	"magic_workshop":BaseMapArea.new(
-	"魔术工房"
+	"魔术工房",
+	BaseNumber.new(0),
+	BaseNumber.new(1)
 ),
 	"miyama0":BaseLocation.new(BaseNumber.new(0),BaseNumber.new(3)),
 	"miyama1":BaseLocation.new(BaseNumber.new(0),BaseNumber.new(1)),
 	"miyama2":BaseLocation.new(BaseNumber.new(0),BaseNumber.new(0),-1,true),
 	"miyama":BaseMapArea.new(
 	"深山町",
+	BaseNumber.new(2),
 	BaseNumber.new(2)
 ),
 	"shinto0":BaseLocation.new(BaseNumber.new(0),BaseNumber.new(3)),
@@ -26,13 +29,15 @@ var _model = SessionGeneration.ModelBacking.new({
 	"shinto2":BaseLocation.new(BaseNumber.new(0),BaseNumber.new(0),-1,true),
 	"shinto":BaseMapArea.new(
 	"新都",
-	BaseNumber.new(3)
+	BaseNumber.new(3),
+	BaseNumber.new(2)
 ),
 	"scout0":BaseLocation.new(BaseNumber.new(0),BaseNumber.new(0),1,true),
 	"scout1":BaseLocation.new(BaseNumber.new(0),BaseNumber.new(0),-1,false,false),
 	"scout":BaseMapArea.new(
 	"侦察",
-	BaseNumber.new(2)
+	BaseNumber.new(2),
+	BaseNumber.new(0)
 ),
 	"areas":[]
 })
@@ -141,6 +146,11 @@ var areas:Array:
 	set(value): _model.write(&"areas", value)
 
 func _init():
+	_restore_default_topology()
+	_assign_areas()
+
+
+func _restore_default_topology() -> void:
 	magic_workshop._locations = [
 		magic_workshop0,
 		magic_workshop1,
@@ -149,7 +159,6 @@ func _init():
 		magic_workshop4
 	]
 	magic_workshop._linked_map_area = miyama
-	magic_workshop._move_cost = BaseNumber.new(1)
 	#工房区的战果不通过战斗获得，因此不参与战力结算
 	magic_workshop._score_need_win = false
 	#前哨阶段可部署的战区由地图数据声明（缺声明的战区不具备部署席位）：
@@ -157,32 +166,32 @@ func _init():
 	magic_workshop._can_deploy = true
 	#工房席位的魔力来自"工房"：限制类效果（cannot_gain_magic_from_workshop）按这个名字查
 	magic_workshop._magic_source = "workshop"
-	miyama._can_deploy = true
-	shinto._can_deploy = true
-	
+
 	miyama._locations = [
 		miyama0,
 		miyama1,
 		miyama2
 	]
 	miyama._linked_map_area = shinto
-	miyama._move_cost = BaseNumber.new(2)
-	
+	miyama._score_need_win = true
+	miyama._can_deploy = true
+
 	shinto._locations = [
 		shinto0,
 		shinto1,
 		shinto2
 	]
 	shinto._linked_map_area = scout
-	shinto._move_cost = BaseNumber.new(2)
-	
+	shinto._score_need_win = true
+	shinto._can_deploy = true
+
 	scout._locations = [
 		scout0,
 		scout1,
 	]
+	scout._linked_map_area = null
 	scout._score_need_win = false
-
-	_assign_areas()
+	scout._can_deploy = false
 
 
 #把四个固定战区挂到 areas 并做位置→战区的反向登记。开局构造与中途结束对局后重建共用。
@@ -207,21 +216,21 @@ func _assign_areas():
 #效果新增的战区不在固定四区里，随 release_game_objects 一起作废
 func reset_board():
 	if SessionGeneration.in_private_frame() and domain_model_status().status != "COMPLETED": return
+	_restore_default_topology()
 	_assign_areas()
 	for area:BaseMapArea in areas:
 		area._events.clear()
 		area._buffs.clear()
 		area._battle_override.clear()
-		area._score = area._printed_score
-		area._move_cost = area._printed_move_cost
-		if area._printed_can_move_to != null:
-			area._can_move_to = area._printed_can_move_to
-			area._printed_can_move_to = null
+		area._score = area._printed_score.clone_value(null) if area._printed_score is BaseNumber else BaseNumber.new(0)
+		area._move_cost = area._printed_move_cost.clone_value(null) if area._printed_move_cost is BaseNumber else BaseNumber.new(0)
+		area._can_move_to = area._printed_can_move_to if area._printed_can_move_to != null else true
+		area._printed_can_move_to = null
 		for loc:BaseLocation in area._locations:
 			loc._players.clear()
 			loc._placed_cards.clear()
-			loc._magic = loc._printed_magic
-			loc._benefit = loc._printed_benefit
+			loc._magic = loc._printed_magic.clone_value(null) if loc._printed_magic is BaseNumber else BaseNumber.new(0)
+			loc._benefit = loc._printed_benefit.clone_value(null) if loc._printed_benefit is BaseNumber else BaseNumber.new(0)
 			if loc._printed_pl_num_limit != null:
 				loc._pl_num_limit = loc._printed_pl_num_limit
 				loc._printed_pl_num_limit = null

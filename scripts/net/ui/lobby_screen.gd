@@ -35,10 +35,10 @@ var _saved_identity_profile:Dictionary = {}
 @onready var mode: OptionButton = %Settings/Mode
 @onready var ai: SpinBox = %Settings/AI
 
+const CloseGuard = preload("res://scripts/system/global/window_close_guard.gd")
 var _leaving := false
 var _quit_after_leave := false
 var _return_to_menu_after_leave := false
-var _previous_auto_quit := true
 
 func _notification(what:int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready() and not _session_transferred:
@@ -46,16 +46,14 @@ func _notification(what:int) -> void:
 		_leave()
 
 func _ready() -> void:
-	_previous_auto_quit = get_tree().auto_accept_quit
-	get_tree().auto_accept_quit = false
+	CloseGuard.acquire(get_tree(), self)
 	session.lobby_dissolved.connect(func():
 		_service_picker.reset_room()
 		_reset_data_sync()
 		status.text = "房主已解散房间，你已返回联机大厅"
 	)
 	Forms.load_identity_preferences(self)
-	%Identity/Username.focus_exited.connect(_remember_username)
-	%Identity/Username.text_changed.connect(_username_changed)
+	Forms.bind_identity_inputs(self)
 	%ServerAdmin/Send.pressed.connect(func(): session.request("server_admin_command",{"command":%ServerAdmin/Command.text}))
 	session.server_admin_result_received.connect(func(response:Dictionary): status.text = JSON.stringify(response))
 	%Identity/Apply.pressed.connect(func():
@@ -109,9 +107,7 @@ func _ready() -> void:
 	%Selection/Choose.pressed.connect(_choose_master)
 	_selection_flow = SelectionFlow.new()
 	add_child(_selection_flow)
-	_selection_flow.choose_master_requested.connect(func(seat: int, master_name: String): session.request("choose_master", {"seat": seat, "name": master_name}))
-	_selection_flow.summon_ready_requested.connect(func(): session.request("summon_ready", {}))
-	_selection_flow.roll_dice_requested.connect(func(seat: int): session.request("roll_dice", {"seat": seat}))
+	_selection_flow.bind_session(session)
 	_selection_flow.begin_match_requested.connect(_request_broadcast_match.bind("begin_match"))
 	%OpenVisualSelection.pressed.connect(_selection_flow.reopen)
 	%Members.item_selected.connect(_select_member)
@@ -143,7 +139,7 @@ func _ready() -> void:
 		mode.add_item(str(item.get("name", "")))
 	_mode_changed(0)
 	add_child(_service_picker)
-	_service_picker.setup(%P2P/Signaling/Server,%P2P/Signaling/Room)
+	_service_picker.setup(%P2P/Signaling/Server,%P2P/Signaling/Room,%Connection/Address,%Connection/Port)
 	_service_picker.connection_approved.connect(func(joining:bool):
 		if %Protocol/NetworkMode.selected!=3:return
 		if joining: _join()
@@ -226,6 +222,7 @@ func _network_mode_changed(index: int) -> void:
 	%Connection/Port.visible = not p2p
 	%P2P.visible = p2p
 	%P2P/Signaling.visible = signaling
+	_service_picker.on_mode_changed(server, signaling)
 	%P2P/Output.visible = not signaling
 	%P2P/Input.visible = not signaling
 	%P2P/Buttons.visible = not signaling
@@ -245,7 +242,7 @@ func _refresh_advanced() -> void:
 	%ServerAdmin.visible = expanded and session.identity_authenticated and session.identity_is_admin
 
 func _on_rejected(reason: String) -> void:
-	status.text = reason
+	status.text = Forms.format_rejection(reason)
 	$IdentityInheritancePanel.request_failed()
 
 func _reconnect() -> void:
@@ -287,18 +284,10 @@ func _refresh_reconnect() -> void:
 
 func _on_signal_created(code: String) -> void:
 	_service_picker.created(code,_signal.service_url())
-	status.text = "房间已创建，可以复制邀请给朋友"
+	status.text = Forms.signal_host_ready_text(self)
 
 func _refresh_signal_status() -> void:
-	# 回环权威席位不等于联机注册；最后覆盖普通大厅刷新，保留首个失败。
-	if %Protocol/NetworkMode.selected != 3 or session.connection_driver != _signal:
-		return
-	if session.identity_authenticated and not session.view.get("members",[]).is_empty() and not _signal.room_code.is_empty(): _service_picker.remember(_signal.service_url())
-	if not _signal.error.is_empty():
-		status.text = "联机连接失败：" + _signal.error
-	elif _signal.room_code.is_empty():
-		var diagnostic: Dictionary = _signal.diagnostics()
-		status.text = "正在等待联机建房回执" if diagnostic.request_sent else "正在连接联机服务，尚未取得房间码"
+	Forms.refresh_signal_status(self)
 
 func _ice_configuration() -> Dictionary:
 	var servers: Array = []
@@ -363,17 +352,14 @@ func _prepare_identity() -> bool:
 func _remember_username() -> void:
 	Forms.remember_username(self)
 
-func _username_changed(value:String) -> void:
-	Forms.username_changed(self, value)
-
 func _validate_username() -> bool:
 	return Forms.validate_username(self)
 
 func _host() -> void:
-	if %Protocol/NetworkMode.selected == 3 and not _service_picker.prepare(false):
-		status.text = "请确认联机服务；公网地址必须使用 wss://"
-		return
 	if not _validate_username(): return
+	if %Protocol/NetworkMode.selected == 3 and not _service_picker.prepare(false):
+		status.text = _service_picker.last_error
+		return
 	if not _prepare_identity(): return
 	var budget := _read_guard_config()
 	if not budget.ok:
@@ -391,8 +377,8 @@ func _host() -> void:
 	var settings := {"capacity": capacity, "minimum": 1, "selection_mode": str(modes[mode.selected].id), "ai_count": int(ai.value), "spectator_limit": capacity}
 	settings["runtime_guard"] = budget.config
 	settings.merge(simulation.config)
-	# 此组合根固定移交正式 v2，拥有真实播报确认消费者。
-	# 本机部署必须先于 LAN/P2P（包括联机）主机创建；不替远端服务器声明。
+	# 本机部署必须先于 LAN/P2P 主机创建；切模式重开前先释放旧大厅连接。
+	Forms.reset_idle_session_for_host(self)
 	if %Protocol/NetworkMode.selected != 1 and not session.configure_deployment_broadcast_confirmation(true):
 		status.text = "部署播报确认能力配置失败，未创建房间；请检查会话状态"
 		return
@@ -403,7 +389,7 @@ func _host() -> void:
 			status.text = "正在连接联机服务"
 			_refresh()
 		else:
-			status.text = "联机创建失败：" + error_string(result)
+			status.text = Forms.format_host_failure("联机创建失败：", result, _signal.error)
 		return
 	if %Protocol/NetworkMode.selected == 2:
 		session.close()
@@ -412,7 +398,7 @@ func _host() -> void:
 		if p2p_result == OK:
 			p2p_result = session.host_authority_peer(_p2p.link.peer, %Connection/Name.text, settings)
 		if p2p_result != OK:
-			status.text = "P2P 创建失败：" + error_string(p2p_result)
+			status.text = Forms.format_host_failure("P2P 创建失败：", p2p_result, session.error)
 			return
 		session.connection_driver = _p2p
 		_initialize_local_owner()
@@ -427,7 +413,7 @@ func _host() -> void:
 	_owner = result == OK
 	if _owner:
 		_initialize_local_owner()
-	status.text = "房间已创建" if result == OK else "无法监听端口：" + error_string(result)
+	status.text = "房间已创建" if result == OK else Forms.format_host_failure("无法创建局域网房间：", result, session.error)
 	_refresh()
 
 func _show_room_data() -> void:
@@ -463,10 +449,10 @@ func _join() -> void:
 	if (network_mode == 1 and %Protocol/RoomID.text.strip_edges().is_empty()) or (network_mode == 3 and %P2P/Signaling/Room.text.strip_edges().is_empty()):
 		status.text = "请输入房间码"
 		return
-	if network_mode == 3 and not _service_picker.prepare(true):
-		status.text = "请确认邀请地址；公网地址必须使用 wss://"
-		return
 	if not _validate_username(): return
+	if network_mode == 3 and not _service_picker.prepare(true):
+		status.text = _service_picker.last_error
+		return
 	if not _prepare_identity(): return
 	session.join_password = %RoomPassword/Input.text
 	_reset_data_sync()
@@ -640,9 +626,9 @@ func _refresh() -> void:
 	elif session.data_revision > 0 and not session._host:
 		status.text = "房间数据同步完成" if _synced_revision == session.data_revision else "房间数据已更新，请同步后继续"
 	if view.get("phase") == "lobby": status.text = _start_block_reason()
-	%BeginMatch.disabled = not _owner or not selection.get("complete", false) or view.get("phase") != "selecting" or not view.get("data_ready", true)
+	%BeginMatch.disabled = not _owner or not selection.get("ready", false) or view.get("phase") != "selecting" or not view.get("data_ready", true)
 	if is_instance_valid(_selection_flow):
-		_selection_flow.sync(view, selection, session.self_id, _owner, _entering_match or not view.get("data_ready", true))
+		_selection_flow.sync(view, selection, session.peer_id(), _owner, _entering_match or not view.get("data_ready", true))
 	_refresh_reconnect()
 	_refresh_signal_status()
 	if not session.lan_restore_result.is_empty(): status.text = session.lan_restore_result
@@ -776,7 +762,7 @@ func _reset_data_sync() -> void:
 
 func _exit_tree() -> void:
 	if is_node_ready(): _remember_username()
-	get_tree().auto_accept_quit = _previous_auto_quit
+	CloseGuard.release(get_tree(), self)
 	_data_sync.cancel()
 	if _signal.room_created.is_connected(_on_signal_created):
 		_signal.room_created.disconnect(_on_signal_created)

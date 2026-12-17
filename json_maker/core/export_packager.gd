@@ -7,11 +7,13 @@ extends RefCounted
 const IMAGE_EXTS := ["png", "jpg", "jpeg", "webp"]
 const PENDING_PREFIX := "res://json_maker/pending_images/"
 
-var _maker
+var _maker_ref:WeakRef
+var _maker:
+	get: return _maker_ref.get_ref()
 
 
 func _init(maker) -> void:
-	_maker = maker
+	_maker_ref = weakref(maker)
 
 
 func res_path(p:String) -> String:

@@ -20,6 +20,8 @@ class _ReadOnlyTransport:
 
 const read_only_replay := true
 var local_solo := true
+var playback_speed: float = 1.0
+var silent_jump: bool = false
 var identity_authenticated := false
 var error := ""
 var lan_restore_result := ""

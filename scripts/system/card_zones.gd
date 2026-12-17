@@ -81,9 +81,44 @@ static func _contains(value, card) -> bool:
 	return false
 
 
-static func record_moved(card, _from_info:Dictionary, _to_info:Dictionary) -> bool:
+# 效果出牌与加入攻击共享入场写点。费用、词条、日志和派发由各入口负责。
+static func can_enter(card:BaseHandCard, id:int) -> bool:
+	if not GameData.player_data_library.has(id): return false
+	for data in GameData.player_data_library.values():
+		if data.played_cards.has(card): return false
+	return true
+
+static func enter_play(card:BaseHandCard, id:int, power:BaseNumber) -> bool:
+	if not can_enter(card, id): return false
+	var data:Dictionary = GameData.player_data_library[id]
+	var owner := owner_of(card)
+	if owner >= 0:
+		var zone = FindPlayerArrayContaining.new().exec(card, owner)
+		if not zone is Array: return false
+		zone.erase(card)
+		ReplayChanges.track_container(zone)
+	card.set_concealed(false)
+	card.set_closed(false)
+	card.set_if_activating(true)
+	data.played_cards.append(card)
+	ReplayChanges.track_container(data.played_cards)
+	card.mark_revealed()
+	if CardCountsPower.new().exec(card, id):
+		data.power.add(card._power)
+		if power != null and power.number != card._power.number:
+			preload("res://scripts/system/power_modifiers.gd").register(id, {
+				"step":2, "target":card, "add":power.number - card._power.number,
+				"source":card, "effect":null, "bound":true, "kind":"rule", "by":id})
+	return true
+
+static func record_moved(card, from_info:Dictionary, to_info:Dictionary) -> bool:
 	if card == null or not card is Object:
 		return false
+	if card is BaseHandCard and from_info.zone == "played_cards" and to_info.zone != "played_cards":
+		var id:int = from_info.player_id
+		if card._is_activating and CardCountsPower.new().counts_when_played(card, card._is_concealed, id):
+			GameData.player_data_library[id].power.minus(card._power)
+		card.set_if_activating(false)
 	# 牌所在区摘要没有数组顺序和插入位置（D52.3），不记；牌区容器按自己的号记内容。
 	return true
 

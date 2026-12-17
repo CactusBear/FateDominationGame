@@ -184,7 +184,6 @@ var _zoom_hover_candidate_id := 0
 var _zoom_hover_elapsed := 0.0
 var _desc_source_id := 0
 var _scroll_tween: Tween
-var _scroll_leave_time := 0.0
 var _refresh_accum: float = 0.0
 ## 正在呼吸的描边节点；每次整屏刷新会随克隆体一起释放，所以刷新时清空重收集
 var _breathing: Array = []
@@ -295,7 +294,7 @@ const EVENT_STACK_GAP := 16.0           ## 事件牌堆与混战区之间保留�
 const ZOOM_PREVIEW_HEIGHT := 460.0
 const ZOOM_PREVIEW_MAX_WIDTH := 760.0
 const ZOOM_KEEPALIVE_SECONDS := 0.18       ## 从源卡移向预览时跨过间隙的保活时间
-const ZOOM_HOVER_DELAY_SECONDS := 0.45     ## 悬浮停留多久才弹放大图，短暂划过不触发
+const ZOOM_HOVER_DELAY_SECONDS := 1.0      ## 悬浮停留多久才弹放大图，短暂划过不触发
 
 
 @onready var _tactical_confirm: Control = $ModalLayer/TacticalConfirm
@@ -319,6 +318,9 @@ func _ready() -> void:
 	_bind_pause_menu_controls()
 	_bind_fly_layer()
 	_bind_discard_browsing_controls()
+	var oog_btn := _ops.get_node_or_null("BuffBox/OutOfGameButton") as Button
+	if oog_btn and not oog_btn.pressed.is_connected(_on_local_out_of_game_pressed):
+		oog_btn.pressed.connect(_on_local_out_of_game_pressed)
 	$CardBrowser/Panel/Close.pressed.connect(_close_card_browser)
 	$LogBrowser/Panel/Close.pressed.connect(func() -> void: $LogBrowser.hide())
 	$CardModificationHistory/Panel/Close.pressed.connect(_close_card_modification_history)
@@ -499,7 +501,6 @@ func _process(delta: float) -> void:
 		_update_hover_zoom_keepalive(delta)
 		_update_event_fan(delta, get_global_mouse_position())
 		_update_local_spell_box(delta)
-		_update_default_area(delta)
 		_update_breathing()
 		_update_battle_broadcast(delta)
 		if not _is_paused():
@@ -514,22 +515,6 @@ func _update_breathing() -> void:
 	for frame in _breathing:
 		if is_instance_valid(frame):
 			frame.modulate.a = alpha
-
-func _update_default_area(delta:float) -> void:
-	if _main_area_index >= 0 and _main_area_index < _strips.get_child_count():
-		var scroll := _strips.get_child(_main_area_index) as Control
-		var over_seats := false
-		for row_name in ["MeleeScroll", "SeatScroll"]:
-			var row := scroll.get_node("Seats/" + row_name) as Control
-			over_seats = over_seats or (row.visible and row.get_global_rect().has_point(get_global_mouse_position()))
-		if scroll.get_global_rect().has_point(get_global_mouse_position()) or over_seats:
-			_scroll_leave_time = 0.0
-		else:
-			_scroll_leave_time += delta
-			if _scroll_leave_time >= SCROLL_LEAVE_SECONDS and not _scroll_is_animating():
-				_select_scroll(_default_area_index())
-	elif not _scroll_is_animating():
-		_select_scroll(_default_area_index())
 
 ## 规则数据被外部直接改动后用：会话局先让会话按当前规则状态重新发布视图，再刷新界面；无会话时等同 refresh_all_ui。
 ## 不并入 refresh_all_ui：后者被大量日常刷新调用，不能每次都触发一次发布。
@@ -556,6 +541,8 @@ func refresh_all_ui() -> void:
 	_bind_rivals()
 	_bind_situation_and_piles()
 	_bind_strips()
+	if _main_area_index < 0 and _strips.get_child_count() > 0:
+		_select_scroll(_default_area_index())
 	_bind_hint()
 	_bind_self()
 	_bind_master()
@@ -952,7 +939,30 @@ func _hide_toast(generation: int) -> void:
 
 func _bind_top() -> void:
 	var view: Dictionary = _source.read_view() if _source != null else {}
+	_bind_out_of_game_button(view)
 	_bind_shared_phase_view(view)
+
+## 本方“游戏外”入口跟随当前视图里的本人牌区；没有牌时收起，避免常驻空按钮。
+func _bind_local_out_of_game_button(player: Dictionary) -> void:
+	var button := _ops.get_node_or_null("BuffBox/OutOfGameButton") as Button
+	if button == null:
+		return
+	var cards: Array = player.get("out_of_game_cards", [])
+	button.visible = not cards.is_empty()
+	button.text = "游戏外 ×%d" % cards.size()
+	var list := _ops.get_node_or_null("BuffBox/List") as Control
+	if list != null:
+		list.offset_bottom = 130.0 if button.visible else 162.0
+
+## 供网络视图刷新同步本方状态区入口；空视图按无牌处理。
+func _bind_out_of_game_button(view: Dictionary) -> void:
+	var observer := int(view.get("observer", -1))
+	var player: Dictionary = {}
+	for item in view.get("players", []):
+		if int(item.get("id", -1)) == observer:
+			player = item
+			break
+	_bind_local_out_of_game_button(player)
 
 ## 同源生命周期：首次及 observer/恢复重绑不播；同 key 不重播，终局终止。
 func _bind_shared_phase_view(view: Dictionary) -> void:
@@ -1747,17 +1757,20 @@ func _bind_seat_rows(area: Dictionary, seats: Control) -> void:
 ## 卷轴本体（战区）点击。点击落在这里时消费等待中的位置选择，或走部署/移动
 ## 入口。复用 _on_battlefield_clicked 已写好的判据链：等位置 → 部署 → 移动
 func _on_strip_gui_input(event: InputEvent, strip: Control) -> void:
+	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var idx := int(strip.get_meta("area_idx", -1))
+	if idx < 0:
+		return
+	# 卷轴改为点击展开：收起态第一次点击只选中/展开，展开后再点击才进入战区操作。
+	if idx != _main_area_index:
+		_select_scroll(idx)
+		strip.accept_event()
+		return
 	if network_session != null:
 		_network_presenter.area_input(event, strip)
 		return
 	if _is_progress_blocked():
-		return
-	if not event is InputEventMouseButton or not event.pressed:
-		return
-	if event.button_index != MOUSE_BUTTON_LEFT:
-		return
-	var idx := int(strip.get_meta("area_idx", -1))
-	if idx < 0:
 		return
 	# v2 已定交互：左键选牌、本面手牌右键暗置、部署/移动按"点战区"确认。
 	# 直接复用 _on_battlefield_clicked：它已统一处理"等待选位置 / 前哨部署 / 行动移动"，
@@ -1847,8 +1860,6 @@ func _input(event: InputEvent) -> void:
 			return
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_handle_escape()
-		elif event is InputEventMouseMotion:
-			_handle_scroll_hover(event)
 		return
 	# 抽屉分区行没有滚动条：鼠标落在哪一行，滚轮就滚哪一行（卡行横向、状态行纵向）
 	if event is InputEventMouseButton and event.pressed and _opponent_drawer != null \
@@ -1884,32 +1895,6 @@ func _input(event: InputEvent) -> void:
 		_hide_event_zoom()
 		get_viewport().set_input_as_handled()
 		return
-	# 只响应真实鼠标移动，不响应布局移动引发的 mouse_entered，避免静止连环切图。
-	_handle_scroll_hover(event)
-
-func _handle_scroll_hover(event: InputEvent) -> void:
-	if not event is InputEventMouseMotion or event.relative.is_zero_approx():
-		return
-	if _native_modal_visible():
-		return
-	if (_pause_menu != null and _pause_menu.visible) or (_debug_console != null and _debug_console.is_panel_open()):
-		return
-	if _board.visible:
-		return
-	var point: Vector2 = get_global_transform().affine_inverse() * event.position
-	if _main_area_index >= 0:
-		var active := _strips.get_child(_main_area_index)
-		for row_name in ["MeleeScroll", "SeatScroll"]:
-			var sc := active.get_node("Seats/" + row_name) as Control
-			if sc.visible and sc.get_global_rect().has_point(event.position):
-				return
-	for i in range(_strips.get_child_count()):
-		var strip := _strips.get_child(i) as Control
-		if strip.get_rect().has_point(point):
-			_select_scroll(i)
-			return
-
-
 func _scroll_target(index: int) -> Rect2:
 	var count := _strips.get_child_count()
 	var narrow := (_tpl.get_node("Strip") as Control).size.x
@@ -1934,7 +1919,6 @@ func _select_scroll(index: int) -> void:
 	if index >= 0:
 		_set_text($AreaTitle, "Name", area_name)
 		_set_text($AreaTitle, "Latin", str(AREA_LATIN.get(area_name, "")))
-	_scroll_leave_time = 0.0
 	if _scroll_tween != null:
 		_scroll_tween.kill()
 	_scroll_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
@@ -2197,7 +2181,7 @@ func _bind_hint() -> void:
 	var pending_loc: Dictionary = _source.read_pending() if _source != null else {}
 	if pending_loc.get("kind") == "location_choice":
 		main_text = "请点击要选定的战区"
-		sub_text = str(pending_loc.get("label", "")) + " · 请选择目标地点"
+		sub_text = preload("res://scripts/game_scene/native_choice_renderer.gd").location_text(pending_loc)
 	_set_text(_hint, "Main", main_text)
 	_set_text(_hint, "Sub", sub_text)
 	_bind_action_banner(curr)
@@ -2600,7 +2584,6 @@ func _bind_effect_button(slot: Control) -> void:
 
 func _on_held_card_input(event: InputEvent, slot: Control) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-		# 只读翻看交给共用卡面入口，不提交规则翻面命令。
 		return
 	if network_session != null:
 		_network_presenter.card_input(event, slot)
@@ -2611,8 +2594,8 @@ func _on_held_card_input(event: InputEvent, slot: Control) -> void:
 	if not card is BaseCard:
 		return
 	var pl := _pl(_local_player_id)
-
-	if card is BaseSkill and slot.get_meta("held_group", "") == "zone" and (pl.get("played_cards", []) as Array).has(card):
+	if ((card is BaseSkill and slot.get_meta("held_group", "") == "zone" and (pl.get("played_cards", []) as Array).has(card))
+			or (not (card is BaseHandCard) and not _manual_effects_of(card).is_empty())):
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_on_held_effect_pressed(slot)
 			slot.accept_event()
@@ -2622,10 +2605,8 @@ func _on_held_card_input(event: InputEvent, slot: Control) -> void:
 	if event.button_index == MOUSE_BUTTON_LEFT:
 		if _selected_cards.has(card):
 			_selected_cards.erase(card)
-
 		else:
 			_selected_cards.append(card)
-
 	else:
 		return
 	slot.accept_event()
@@ -3100,6 +3081,7 @@ func _bind_ops() -> void:
 	var list := _ops.get_node("BuffBox/List")
 	var buffs: Array = _projected_buffs(_local_player_id)
 	(list.get_node("None") as Control).visible = _fill_buff_rows(list, buffs, ["None"]) == 0
+	_bind_out_of_game_button(_source.read_view() if _source != null else {})
 	# 牌堆由 _bind_situation_and_piles 统一消费 source 投影。
 
 
@@ -3613,25 +3595,11 @@ func _check_effect_prompt() -> void:
 	if id > 0:
 		_open_effect_prompt(id)
 
-func _effect_label_of(id: int) -> String:
-	for effect in _prompt_effects():
-		if int(effect.get("id", 0)) == id:
-			return str(effect.get("label", ""))
-	return ""
-
 func _open_effect_prompt(id: int) -> void:
 	_effect_prompt_queue.mark_asked(id)
 	_effect_prompt_id = id
-	var required := false
-	for effect in _prompt_effects():
-		if int(effect.get("id", 0)) == id:
-			var flag: Variant = effect.get("required", false)
-			required = flag is bool and flag
-	var desc := "可以发动：%s" % _effect_label_of(id)
-	if required:
-		desc += "\n（本回合必须发动才能结束阶段，可以稍后再选）"
 	var desc_lbl := _tactical_confirm.get_node("Box/ConfirmDesc") as Label
-	desc_lbl.text = desc
+	desc_lbl.text = preload("res://scripts/game_scene/native_choice_renderer.gd").effect_prompt_text(_prompt_effects(), id)
 	var btn_ok := _tactical_confirm.get_node("Box/ButtonsRow/BtnConfirmAction") as Button
 	btn_ok.visible = true
 	btn_ok.text = "发动"
@@ -3939,15 +3907,7 @@ func _show_card_select_panel(pending: Dictionary) -> void:
 
 ## 选牌面板标题：效果名 + 数量范围。秘密选择不展示数量提示以免泄露
 func _select_card_title(pending: Dictionary) -> String:
-	var eff = pending.get("effect")
-	var base_name := str(pending.get("shown_name", "请选择牌"))
-	if pending.get("secret",false): return base_name
-	if eff != null and (eff._options[int(pending.get("option_index", 0))] as Dictionary).get("tags", []).has("secret_choice"):
-		return base_name
-	var low: int = int(pending.get("min", 1))
-	var high: int = int(pending.get("max", low))
-	var range_text: String = ("%d-%d" % [low, high]) if high != -1 else ("至少 %d" % low)
-	return "%s · 选择 %s" % [base_name, range_text]
+	return preload("res://scripts/game_scene/native_choice_renderer.gd").card_select_title(pending)
 
 
 ## 选牌面板"确认"按钮文案：动词来自选项 declaration.verb，缺省按数据语义"确认弃置/确认选择"
@@ -5085,6 +5045,18 @@ func _on_drawer_out_of_game_pressed() -> void:
 	for player in view.get("players", []):
 		if int(player.get("id", -1)) == _selected_opponent_id:
 			_show_card_browser(title, player.get("out_of_game_cards", []))
+			return
+
+
+## 本方状态区的只读游戏外入口；只消费当前视图，不补全规则数据。
+func _on_local_out_of_game_pressed() -> void:
+	if _source == null:
+		return
+	var view: Dictionary = _source.read_view()
+	var observer := int(view.get("observer", _local_player_id))
+	for player in view.get("players", []):
+		if int(player.get("id", -1)) == observer:
+			_show_card_browser("游戏外", player.get("out_of_game_cards", []), true)
 			return
 
 

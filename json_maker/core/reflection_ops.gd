@@ -9,14 +9,16 @@ const OPS_DIR := "res://scripts/system/operations/"
 const ALL_OPS_PATH := "res://scripts/system/global/all_operations.gd"
 const UNREGISTERED := "未登记"
 
-var _maker
+var _maker_ref:WeakRef
+var _maker:
+	get: return _maker_ref.get_ref()
 var operations:Array = []
 var _op_mtimes := {}
 var _class_parents = null
 
 
 func _init(maker) -> void:
-	_maker = maker
+	_maker_ref = weakref(maker)
 
 
 func load_operations() -> void:
@@ -45,12 +47,17 @@ func load_operations() -> void:
 			continue
 		var row:Dictionary = table.get(func_name, {})
 		var registered := not row.is_empty()
+		var null_labels:Dictionary = block_spec(func_name).get("null_labels", {})
+		for param in reflected.params:
+			if null_labels.has(param.name):
+				param["null_label"] = str(null_labels[param.name])
 		var summary := str(row.get("summary", "")) if registered else _script_comment(path)
 		var item := {
 			"func_name": func_name,
 			"shown": str(block_spec(func_name).get("say", summary if summary != "" else func_name)),
 			"category": str(category_shown.get(row.get("category", ""), row.get("category", ""))) if registered else UNREGISTERED,
 			"params": reflected.params,
+			"variadic": reflected.variadic,
 			"returns": str(reflected.returns),
 			"registered": registered,
 			"hidden": RuleConventions.HIDDEN_INTERNAL_OPS.has(func_name),
@@ -86,7 +93,7 @@ func is_hidden_op(func_name:String) -> bool:
 
 
 func is_power_only_op(func_name:String) -> bool:
-	return func_name in ["power_contribution", "attack_power_contribution", "card_power_contribution"]
+	return bool(operation_of(func_name).get("power_only", false))
 
 
 func is_power_query_op(func_name:String) -> bool:
@@ -289,10 +296,14 @@ func _is_subclass(child:String, parent:String) -> bool:
 
 func _power_blocks() -> Array:
 	return [
+		{"func_name": "area_benefit_factor", "shown": "战场地利倍率", "category": "威力计算", "returns": "none", "registered": true, "hidden": false, "power_only": true, "params": [
+			{"name": "factor", "type": "BaseNumber", "required": true, "default": null}
+		]},
 		{"func_name": "power_contribution", "shown": "给这名玩家加上合计威力", "category": "威力计算", "returns": "none", "registered": true, "hidden": false, "power_only": true, "params": [
 			{"name": "unused", "type": "Variant", "required": false, "default": null},
 			{"name": "amount", "type": "BaseNumber", "required": true, "default": null},
-			{"name": "player_id", "type": "int", "required": true, "default": null}
+			{"name": "player_id", "type": "int", "required": true, "default": null},
+			{"name": "set_value", "type": "BaseNumber", "required": false, "default": null}
 		]},
 		{"func_name": "attack_power_contribution", "shown": "按攻击牌条件加上合计威力", "category": "威力计算", "returns": "none", "registered": true, "hidden": false, "power_only": true, "params": [
 			{"name": "attributes", "type": "Array", "required": false, "default": []},
@@ -306,8 +317,9 @@ func _power_blocks() -> Array:
 		{"func_name": "card_power_contribution", "shown": "把这张牌的威力加减", "category": "威力计算", "returns": "none", "registered": true, "hidden": false, "power_only": true, "params": [
 			{"name": "card", "type": "BaseCard", "required": true, "default": null},
 			{"name": "vary", "type": "BaseNumber", "required": true, "default": null},
-			{"name": "set_value", "type": "Variant", "required": false, "default": null},
-			{"name": "player_id", "type": "int", "required": false, "default": null}
+			{"name": "set_value", "type": "BaseNumber", "required": false, "default": null},
+			{"name": "player_id", "type": "int", "required": true, "default": null},
+			{"name": "allowed", "type": "Array", "required": false, "default": []}
 		]}
 	]
 
@@ -366,7 +378,7 @@ func _reflect_exec(class_name_text:String) -> Dictionary:
 				entry["sentinel_empty_array_str"] = true
 			params.append(entry)
 		var ret_type := _extract_return_type(method.get("return", {}))
-		return {"params": params, "returns": ret_type}
+		return {"params": params, "returns": ret_type, "variadic": (int(method.flags) & METHOD_FLAG_VARARG) != 0}
 	return {}
 
 

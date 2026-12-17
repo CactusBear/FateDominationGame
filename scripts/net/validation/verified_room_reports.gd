@@ -2,7 +2,7 @@ extends RefCounted
 
 ## 本机成功报告，不接受网络提供的报告、目录或缓存键。
 const ROOT := "user://room_validation_reports"
-const Paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+const Paths = preload("res://server/scripts/recovery_path_safety.gd")
 const MAX_REPORT := 16 * 1024 * 1024
 
 static func identity(files:Array, version:String, simulation:Dictionary) -> String:

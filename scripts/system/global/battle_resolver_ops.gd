@@ -125,11 +125,8 @@ static func resolve_battle_area(resolver, area:BaseMapArea, player_ids:Array, re
 			return false
 		if winners.has(id):
 			continue
-		var already_excluded:bool = buffs_checker.exec(ExcludedFromBattleWinEffect.EFFECT_NAME, id)
+		# 规则：被赋予【败北】的玩家在本次战斗中同样视为战败者，照常派发 BATTLE_LOSE（十二试炼、小丑、神言等）。
+		TimePointChecker.dynamic_time_point([TimePoints.BATTLE_LOSE], GameDataManager.represented_id(id), null, resolver._context)
 		if not resolver._battle_is_current(result):
 			return false
-		if !already_excluded:
-			TimePointChecker.dynamic_time_point([TimePoints.BATTLE_LOSE], GameDataManager.represented_id(id), null, resolver._context)
-			if not resolver._battle_is_current(result):
-				return false
 	return true

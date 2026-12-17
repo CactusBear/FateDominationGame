@@ -8,10 +8,6 @@ static func candidates(id: int) -> Array:
 	cards.append_array(d.servant_skills)
 	cards.append_array(d.master_skills)
 	cards.append_array(d.side.skills)
-	var master = d.get("master")
-	if master != null:
-		cards.append_array(master._specials.get("SKILLS", []))
-		cards.append_array(master._specials.get("ATTACKS", []))
 	var unique: Array = []
 	for card in cards:
 		if not (card is BaseHandCard) or card._is_activating or d.played_cards.has(card) or unique.has(card):
@@ -128,31 +124,34 @@ static func payment_quote(id:int, source:Variant = null) -> Dictionary:
 static func payment_quote_is_current(id:int, payment:Dictionary) -> bool:
 	return source_member_is_current(payment) and payment.id == id
 
-static func faceup_allowed(card: BaseHandCard, id: int, start_magic_val = null, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool:
+static func faceup_allowed(card: BaseHandCard, id: int, start_magic_val = null, allow_magic_overdraft:bool = false, payment:Dictionary = {}, ignore_skill_magic_limit:bool = false) -> bool:
 	if payment.is_empty(): payment = payment_quote(id)
 	if payment.is_empty() or not source_member_is_current(payment) or payment.id != id: return false
 	var d: Dictionary = payment.data
 	if not PlayRules.can_play(card, d): return false
 	if card is BaseSkill and not card._is_awakened: return false
 	var threshold: float = d.magic.number if start_magic_val == null else float(start_magic_val)
-	if not in_play_zone(d, card) and not d.is_magic_immune and not d.ignore_skill_zone_magic_limit:
+	if not in_play_zone(d, card) and not d.is_magic_immune and not d.ignore_skill_zone_magic_limit and not ignore_skill_magic_limit:
 		if not (card is BaseSkill and card._ignore_limit) and threshold < GameData.skill_zone_magic_limit.number: return false
 	return PayMagic.can_pay(BaseNumber.new(cost(card, d)), id, minf(d.magic.number, GameData.player_magic_limit(id).number), allow_magic_overdraft, payment.source, payment.data, payment.magic)
 
-static func mode_basic(id: int, card, hidden: bool, magic: float, start_magic_val: float, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool:
+static func mode_basic(id: int, card, hidden: bool, magic: float, start_magic_val: float, allow_magic_overdraft:bool = false, payment:Dictionary = {}, ignore_skill_magic_limit:bool = false) -> bool:
 	var d: Dictionary = GameDataManager.find_player_data(id)
 	if d.is_empty(): return false
-	if not candidates(id).has(card) or not PlayRules.board_allows(card, d): return false
+	if not candidates(id).has(card): return false
+	# 面朝下暗置牌不激活、不属于攻击，不受宝具/特殊攻击等场面属性禁令限制；仅需追加打出的牌不能暗置。
 	if hidden:
 		return in_play_zone(d, card) and card is BaseAttack and not card._need_extra_play
-	return faceup_allowed(card, id, start_magic_val, allow_magic_overdraft, payment) and PayMagic.can_pay(BaseNumber.new(cost(card, d)), id, magic, allow_magic_overdraft, payment.get("source"), payment.get("data"), payment.get("magic"))
+	return faceup_allowed(card, id, start_magic_val, allow_magic_overdraft, payment, ignore_skill_magic_limit) and PayMagic.can_pay(BaseNumber.new(cost(card, d)), id, magic, allow_magic_overdraft, payment.get("source"), payment.get("data"), payment.get("magic"))
 
 static func path_exists(id: int, cards: Array, magic: float, count: int, faceup: bool, start_magic_val: float, payment:Dictionary) -> bool:
 	var d: Dictionary = GameDataManager.find_player_data(id)
 	if d.is_empty(): return false
-	if count >= minimum(id) and (not battlefield(d) or faceup): return true
-	if count >= limit(id): return false
+	var contract: Dictionary = preload("res://scripts/system/regular_play_queries.gd").group_contract(id, payment)
+	if count >= int(contract.get("min", minimum(id))) and (not bool(contract.get("require_faceup", battlefield(d))) or faceup): return true
+	if count >= int(contract.get("limit", limit(id))): return false
 	for card in cards:
+		if card is BaseHandCard and card._need_extra_play: continue
 		for hidden in [false, true]:
 			if not mode_basic(id, card, hidden, magic, start_magic_val, false, payment): continue
 			var left := cards.duplicate(); left.erase(card)
@@ -162,21 +161,9 @@ static func path_exists(id: int, cards: Array, magic: float, count: int, faceup:
 
 static func can_add(id: int, card, hidden: bool, payment:Dictionary = {}) -> bool:
 	if payment.is_empty(): payment = payment_quote(id)
-	if not GameData.player_data_library.has(id) or completed(id): return false
-	var d: Dictionary = GameDataManager.get_player_data(id)
-	if d.is_out or GameProgress.current_player_id != id or not GameProgress.is_phase_for(id, "action"): return false
-	if PlayerBuffsHaveEffect.new().exec(CannotPlayCardsEffect.EFFECT_NAME, id): return false
-	var count := played_count(id)
-	if count >= limit(id): return false
-	var s_magic := start_magic(id)
-	if not mode_basic(id, card, hidden, d.magic.number, s_magic, false, payment): return false
-	var left := candidates(id); left.erase(card)
-	var next_magic: float = d.magic.number if hidden or d.is_magic_immune else d.magic.number - cost(card, d)
-	return path_exists(id, left, next_magic, count + 1, has_faceup(id) or not hidden, s_magic, payment)
+	var modes_list: Array = preload("res://scripts/system/regular_play_queries.gd").pending_modes(id, [], [], card, payment)
+	return modes_list.has(hidden)
 
 static func modes(id: int, card, payment:Dictionary = {}) -> Array:
 	if payment.is_empty(): payment = payment_quote(id)
-	var result := []
-	for hidden in [false, true]:
-		if can_add(id, card, hidden, payment): result.append(hidden)
-	return result
+	return preload("res://scripts/system/regular_play_queries.gd").pending_modes(id, [], [], card, payment)

@@ -12,6 +12,9 @@ func exec(object, property:String, value):
 		return null
 	if !_has_property(object, property):
 		return null
+	if object is BaseHandCard and property == "_is_activating" and value is bool:
+		object.set_if_activating(value)
+		return object._is_activating
 	var before = object.get(property)
 	object.set(property, value)
 	var after = object.get(property)

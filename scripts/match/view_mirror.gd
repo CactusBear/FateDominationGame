@@ -23,7 +23,8 @@ func reset(observer: int = -1) -> void:
 func accepts_pending(prompt: Dictionary) -> bool:
 	if prompt.is_empty(): return true
 	if _observer < 0 or not _primitive(prompt) or not _types(prompt,{"kind":TYPE_STRING,"effect":TYPE_INT,"label":TYPE_STRING,"allow_cancel":TYPE_BOOL}) or prompt.effect <= 0: return false
-	var common: Array = ["kind","effect","label","allow_cancel"]
+	if prompt.has("source_name") and typeof(prompt.source_name) != TYPE_STRING: return false
+	var common: Array = ["kind","effect","label","allow_cancel","source_name"]
 	match prompt.kind:
 		"active_choice":
 			if not _keys(prompt,common+["options","multi","cost_text"]) or not _types(prompt,{"options":TYPE_ARRAY,"multi":TYPE_BOOL,"cost_text":TYPE_STRING}): return false

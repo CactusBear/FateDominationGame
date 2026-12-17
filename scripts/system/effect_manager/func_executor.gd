@@ -2,6 +2,7 @@ extends RefCounted
 
 const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 const RuntimeState = preload("res://scripts/system/effect_manager/runtime_state.gd")
+const ParameterResolver = preload("res://scripts/system/parameter_resolver.gd")
 
 var rt: RuntimeState = null
 
@@ -115,8 +116,9 @@ func _run_base_func(f:BaseFunc, effect:BaseEffect, frame:Dictionary) -> Array:
 	var paras = f._parameters.duplicate()
 	frame.stage = "parameters"
 	var paras_ready:bool = true
+	var lookup := resolve_placeholder.bind(effect, context)
 	for i in paras.size():
-		var resolved = resolve_placeholder(paras[i], effect, context)
+		var resolved := ParameterResolver.resolve(paras[i], f._name, i, lookup)
 		if !resolved[0]:
 			paras_ready = false
 			break

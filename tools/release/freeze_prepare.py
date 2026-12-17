@@ -7,7 +7,7 @@ from path_safety import checked, new_output, scratch_root, write_new_json
 from release_contract import NAME, declarations
 
 EXTENSIONS = {'.gd','.uid','.tscn','.tres','.gdshader','.gdshaderinc','.glb','.json','.png','.jpg','.jpeg','.webp','.svg','.ttf','.otf','.woff','.woff2','.ogv','.ogg','.wav','.mp3','.txt','.md','.csv','.import','.theme','.res','.cfg'}
-DIRECTORIES = ('scripts', 'operations', 'assets', 'data', 'json_maker')
+DIRECTORIES = ('scripts', 'operations', 'assets', 'data', 'json_maker', 'server/scripts', 'server/scenes')
 # 仅按显式路径组件排除；不按目录存在猜发行角色，不改导出过滤器。
 # 任意 *.pem/*.key/*.log 与无凭据内容审批仍需独立发行门，见 release_privacy_policy.json。
 EXCLUDED = {
@@ -23,14 +23,14 @@ EXCLUDED = {
 }
 FILES = ('project.godot', 'export_presets.cfg', 'icon.svg', 'icon.svg.import')
 SIGNALING_SEEDS = (
-    'scripts/net/server/server_bootstrap.gd',
-    'scripts/net/server/server_process_signals.gd',
+    'server/scripts/server_bootstrap.gd',
+    'server/scripts/server_process_signals.gd',
     'scripts/net/p2p/p2p_signal_server.gd',
     'scripts/net/p2p/room_service_discovery.gd',
     'scripts/net/p2p/p2p_invite.gd',
     'scripts/net/transport/webrtc_link.gd',
-    'addons/fate_server_signals/fate_server_signals.gdextension',
-    'assets/scenes/main_menu/server_bootstrap.tscn',
+    'server/native/fate_server_signals/fate_server_signals.gdextension',
+    'server/scenes/server_bootstrap.tscn',
 )
 
 
@@ -44,7 +44,7 @@ def sha(path):
 def transform_project(source, role=None):
     text = (source / 'project.godot').read_text(encoding='utf-8-sig')
     if role == 'signaling':
-        text = re.sub(r'(?m)^run/main_scene="[^"]*"$', 'run/main_scene="res://assets/scenes/main_menu/server_bootstrap.tscn"', text)
+        text = re.sub(r'(?m)^run/main_scene="[^"]*"$', 'run/main_scene="res://server/scenes/server_bootstrap.tscn"', text)
     output = []
     for block in re.split(r'(?m)^(?=\[[^\n]+\]\s*$)', text):
         if role == 'signaling' and block.startswith('[autoload]'):
@@ -88,7 +88,7 @@ def inventory(root, runtime_files=None, role=None, *, cold=False):
         for path in base.rglob('*'):
             if path.is_file() and (directory == 'data' or path.suffix.lower() in EXTENSIONS) and not (set(p.lower() for p in path.relative_to(root).parts) & EXCLUDED):
                 result.add(path.relative_to(root).as_posix())
-    for rel in ('addons/fate_server_signals/fate_server_signals.gdextension', 'addons/webrtc_native/webrtc_native.gdextension', 'addons/fate_archive_read/fate_archive_read.gdextension'):
+    for rel in ('server/native/fate_server_signals/fate_server_signals.gdextension', 'addons/webrtc_native/webrtc_native.gdextension', 'addons/fate_archive_read/fate_archive_read.gdextension'):
         if role == 'signaling' and rel not in result: continue
         descriptor = root / rel
         if not descriptor.is_file(): continue

@@ -158,9 +158,14 @@ static func rebind_object(rec, object_id: int, value) -> void:
 		rec._number_source.rebind(object_id, value)
 
 
-static func seed_container_baselines(rec, containers: Array, exclude: Array = []) -> bool:
+static func seed_container_baselines(rec, containers: Array, exclude: Array = [], deleted_slots: Dictionary = {}) -> bool:
 	if not rec.enabled or not rec.error.is_empty():
 		return false
+	# 仅在恢复旧内容时识别仍被历史容器持有的已删对象，不写入续录号源。
+	var retired := {}
+	for id in deleted_slots:
+		var original = deleted_slots[id].original()
+		if original != null: retired[original] = id
 	var staged: Dictionary = {}
 	for container in containers:
 		if not (container is Array or container is Dictionary):
@@ -171,7 +176,7 @@ static func seed_container_baselines(rec, containers: Array, exclude: Array = []
 		var container_id: int = rec._known_id(container)
 		if container_id <= 0:
 			continue
-		var content: Array = rec._content_code(container, false)
+		var content: Array = rec.Encoder.content_code(rec, container, false, retired)
 		if not rec.error.is_empty() or content.is_empty():
 			if rec.error.is_empty():
 				rec.error = "容器基线内容含未编号的引用: 容器 %d" % container_id

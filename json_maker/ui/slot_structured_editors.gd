@@ -13,12 +13,12 @@ const LogFilterField := preload("res://json_maker/fields/log_filter_field.gd")
 const DictField := preload("res://json_maker/fields/dict_field.gd")
 
 var ui
-var parent_editors
+var parent_editors:
+	get: return ui.slot_editors
 
 
-func _init(owner_ui, owner_editors) -> void:
+func _init(owner_ui) -> void:
 	ui = owner_ui
-	parent_editors = owner_editors
 
 
 func card_data_editor(holder, key, kind_key:String) -> Control:
@@ -126,7 +126,7 @@ func log_filter_editor(holder, key, type_name:String, kind:String, kind_key:Stri
 	btn.text = "✎ " + parent_editors.short_text(LogFilterField.summary_of(slot, ui), 34)
 	btn.tooltip_text = "点击打开日志筛选构造器（可配日志类型、执行者、标签、data 子字段及变量引用）。"
 	btn.pressed.connect(func():
-		LogFilterField.open_dialog(ui, holder[key], func(new_slot:Dictionary):
+		LogFilterField.open_dialog(ui, holder[key], holder, func(new_slot:Dictionary):
 			holder[key] = new_slot
 			ui._refresh_scripts()))
 	row.add_child(btn)

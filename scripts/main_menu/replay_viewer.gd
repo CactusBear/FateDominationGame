@@ -93,7 +93,7 @@ func open_file(path: String) -> void:
 	_mount_board()
 	%EmptyState.hide()
 	_set_collapsed(false)
-	_push_board_frame()
+	_push_board_frame(true)
 	_refresh_controls()
 
 func _mount_board() -> void:
@@ -129,7 +129,7 @@ func _populate_perspectives() -> void:
 func _on_perspective_selected(index: int) -> void:
 	var meta = %Perspective.get_item_metadata(index)
 	_observer = int(meta) if meta is int else -1
-	_push_board_frame()
+	_push_board_frame(true)
 
 func _restart() -> void:
 	if _archive.is_empty():
@@ -137,7 +137,7 @@ func _restart() -> void:
 	_playing = false
 	_elapsed = 0.0
 	if _playback.seek(0):
-		_push_board_frame()
+		_push_board_frame(true)
 	else:
 		_show_error(_playback.error)
 	_refresh_controls()
@@ -148,7 +148,7 @@ func _step_prev() -> void:
 	_playing = false
 	_elapsed = 0.0
 	if _playback.seek(_playback.position - 1):
-		_push_board_frame()
+		_push_board_frame(true)
 	else:
 		_show_error(_playback.error)
 	_refresh_controls()
@@ -159,7 +159,7 @@ func _step_once() -> void:
 	_playing = false
 	_elapsed = 0.0
 	if _playback.advance():
-		_push_board_frame()
+		_push_board_frame(false, 1.0)
 	elif not _playback.error.is_empty():
 		_show_error(_playback.error)
 	_refresh_controls()
@@ -171,7 +171,7 @@ func _toggle_play() -> void:
 		if not _playback.seek(0):
 			_show_error(_playback.error)
 			return
-		_push_board_frame()
+		_push_board_frame(true)
 	_playing = not _playing
 	_elapsed = 0.0
 	_refresh_controls()
@@ -179,6 +179,7 @@ func _toggle_play() -> void:
 func _cycle_speed() -> void:
 	_speed_index = (_speed_index + 1) % SPEEDS.size()
 	var s: float = SPEEDS[_speed_index]
+	_board_session.playback_speed = s
 	%Speed.text = ("%dx" % int(s)) if is_equal_approx(s, round(s)) else ("%.1fx" % s)
 
 func _toggle_dock() -> void:
@@ -219,7 +220,7 @@ func _seek_to(target: int) -> void:
 	_playing = false
 	_elapsed = 0.0
 	if _playback.seek(target):
-		_push_board_frame()
+		_push_board_frame(true)
 	else:
 		_show_error(_playback.error)
 	_refresh_controls()
@@ -232,7 +233,7 @@ func _process(delta: float) -> void:
 		return
 	_elapsed = 0.0
 	if _playback.advance():
-		_push_board_frame()
+		_push_board_frame(false, float(SPEEDS[_speed_index]))
 		if _playback.position >= _playback.length:
 			_playing = false
 	else:
@@ -241,11 +242,14 @@ func _process(delta: float) -> void:
 			_show_error(_playback.error)
 	_refresh_controls()
 
-func _push_board_frame() -> void:
+func _push_board_frame(silent_jump: bool = false, effective_speed: float = -1.0) -> void:
 	var frame: Dictionary = _playback.board_frame(_observer)
 	if frame.is_empty():
 		return
+	_board_session.playback_speed = effective_speed if effective_speed > 0.0 else float(SPEEDS[_speed_index])
+	_board_session.silent_jump = silent_jump
 	_board_session.set_frame(frame)
+	_board_session.silent_jump = false
 	%ArchiveTitle.text = _archive.get_file()
 	var suffix := " · 终局" if bool(frame.get("game_over", false)) else ""
 	%RoundSummary.text = "第 %d 回合 · %s%s" % [int(frame.get("round", 0)), str(frame.get("phase", "")), suffix]

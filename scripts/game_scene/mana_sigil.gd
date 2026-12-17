@@ -6,7 +6,9 @@ extends Control
 @export var colors: PackedColorArray
 @export var color_values: PackedFloat32Array
 @export var glow_bands: PackedInt32Array
-@export var transition_seconds := 0.35
+@export var transition_seconds := 0.42
+@export var wipe_softness := 0.09
+@export var wipe_sweep_strength := 1.15
 @export var number_font: Font
 @export var number_width_ratio := 0.42
 @export var minimum_number_size := 8
@@ -20,8 +22,14 @@ var _saturation := 0.0
 var _brightness := 1.0
 
 func _ready() -> void:
-	resized.connect(_resize_number)
+	resized.connect(_on_resized)
 	get_node("Number").add_theme_font_override("font", number_font)
+	_on_resized()
+
+func _on_resized() -> void:
+	pivot_offset = size * 0.5
+	var label := get_node("Number") as Label
+	label.pivot_offset = label.size * 0.5
 	_resize_number()
 
 func _resize_number() -> void:
@@ -51,10 +59,11 @@ func _resize_number() -> void:
 	label.text = shown
 	label.add_theme_color_override("font_color", negative_number_color if value < 0 else Color.from_hsv(wrapf(_hue, 0.0, 1.0), _saturation, _brightness).lightened(0.65))
 
-func set_value(amount: int, limit: int) -> void:
-	var unchanged := band >= 0 and value == amount
+func set_value(amount: int, _limit: int) -> void:
+	var old_value := value
+	var old_band := band
+	var unchanged := band >= 0 and old_value == amount
 	value = amount
-	_resize_number()
 	tooltip_text = str(amount)
 	var next_band := -1
 	for i in thresholds.size():
@@ -63,46 +72,95 @@ func set_value(amount: int, limit: int) -> void:
 	if next_band < 0 and not thresholds.is_empty():
 		next_band = 0
 	if next_band < 0 or next_band >= textures.size() or next_band >= colors.size():
+		_resize_number()
 		return
 	if unchanged:
+		_resize_number()
 		return
 	var image := get_node("Image") as TextureRect
 	var previous := get_node("Previous") as TextureRect
+	var label := get_node("Number") as Label
 	if _tween != null:
 		_tween.kill()
-	var shape_changed := next_band != band
-	if shape_changed:
-		previous.texture = image.texture
-		previous.modulate.a = image.modulate.a
-		(previous.material as ShaderMaterial).set_shader_parameter("breathing", glow_bands.has(band))
-		image.texture = textures[next_band]
-		(image.material as ShaderMaterial).set_shader_parameter("breathing", glow_bands.has(next_band))
-	var target := color_for_value(amount)
-	var first := band < 0
+		_tween = null
+	var old_tint := Color.from_hsv(wrapf(_hue, 0.0, 1.0), _saturation, _brightness)
+	var old_texture := image.texture
+	var first := old_band < 0
 	band = next_band
-	if first:
-		_hue = target.h
-		_saturation = target.s
-		_brightness = target.v
-		image.modulate.a = 1.0
-		previous.modulate.a = 0.0
-		_apply_color(0.0)
+	var target := color_for_value(amount)
+	_hue = target.h
+	_saturation = target.s
+	_brightness = target.v
+	_resize_number()
+	if first or not is_inside_tree():
+		image.texture = textures[next_band]
+		_apply_static_state(target, next_band)
 		return
-	if shape_changed:
-		image.modulate.a = 0.0
-	# 色相沿最近的方向经过红、黄、绿、青，而不是 RGB 混出灰色。
-	var start := Vector3(_hue, _saturation, _brightness)
-	var end := Vector3(_hue + wrapf(target.h - _hue, -0.5, 0.5), target.s, target.v)
+	# 魔力变化时触发方向性划像转场：Previous 保留旧图旧色从划像切线退场，Image 携带扫光划入。
+	var delta := amount - old_value
+	var dir := Vector2(0.45, -0.89) if delta > 0 else Vector2(-0.45, 0.89)
+	var sweep_col := (Color(0.86, 0.98, 1.0, 1.0) if amount < 0 else target.lightened(0.65)) if delta > 0 else Color(1.0, 0.36, 0.36, 1.0)
+	previous.texture = old_texture if old_texture != null else textures[clampi(old_band, 0, textures.size() - 1)]
+	previous.modulate.a = 1.0
+	_configure_wipe_material(previous.material as ShaderMaterial, old_tint, glow_bands.has(old_band), 2, 0.0, dir, 0.0, sweep_col)
+	image.texture = textures[next_band]
+	image.modulate.a = 1.0
+	_configure_wipe_material(image.material as ShaderMaterial, target, glow_bands.has(next_band), 1, 0.0, dir, wipe_sweep_strength, sweep_col)
+	pivot_offset = size * 0.5
+	label.pivot_offset = label.size * 0.5
+	scale = Vector2.ONE
+	label.scale = Vector2.ONE
+	var peak_scale := Vector2(1.16, 1.16) if delta > 0 else Vector2(0.90, 0.90)
+	var num_peak := Vector2(1.24, 1.24) if delta > 0 else Vector2(0.86, 0.86)
+	var up_sec := transition_seconds * 0.34
+	var down_sec := transition_seconds * 0.66
 	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_tween.tween_method(func(t: float):
-		var color := start.lerp(end, t)
-		_hue = color.x
-		_saturation = color.y
-		_brightness = color.z
-		_apply_color(t), 0.0, 1.0, transition_seconds)
-	_tween.tween_property(image, "modulate:a", 1.0, transition_seconds)
-	_tween.tween_property(previous, "modulate:a", 0.0, transition_seconds)
+	_tween.tween_method(_step_wipe, 0.0, 1.0, transition_seconds).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_property(self, "scale", peak_scale, up_sec).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_tween.tween_property(self, "scale", Vector2.ONE, down_sec).set_delay(up_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_property(label, "scale", num_peak, up_sec).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_tween.tween_property(label, "scale", Vector2.ONE, down_sec).set_delay(up_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.finished.connect(_finish_wipe)
+
+func is_wiping() -> bool:
+	return _tween != null and _tween.is_valid() and _tween.is_running()
+
+func _apply_static_state(tint: Color, target_band: int) -> void:
+	var image := get_node("Image") as TextureRect
+	var previous := get_node("Previous") as TextureRect
+	var label := get_node("Number") as Label
+	image.modulate.a = 1.0
+	previous.modulate.a = 0.0
+	previous.texture = null
+	scale = Vector2.ONE
+	label.scale = Vector2.ONE
+	_configure_wipe_material(image.material as ShaderMaterial, tint, glow_bands.has(target_band), 0, 1.0, Vector2(0.45, -0.89), 0.0, Color.WHITE)
+	_configure_wipe_material(previous.material as ShaderMaterial, tint, false, 0, 1.0, Vector2(0.45, -0.89), 0.0, Color.WHITE)
+
+func _configure_wipe_material(mat: ShaderMaterial, tint: Color, breathing: bool, mode: int, progress: float, dir: Vector2, strength: float, sweep_col: Color) -> void:
+	if mat == null:
+		return
+	mat.set_shader_parameter("tint", tint)
+	mat.set_shader_parameter("breathing", breathing)
+	mat.set_shader_parameter("wipe_mode", mode)
+	mat.set_shader_parameter("wipe_progress", progress)
+	mat.set_shader_parameter("wipe_dir", dir)
+	mat.set_shader_parameter("wipe_softness", wipe_softness)
+	mat.set_shader_parameter("sweep_strength", strength)
+	mat.set_shader_parameter("sweep_color", sweep_col)
+
+func _step_wipe(progress: float) -> void:
+	var image_mat := (get_node("Image") as TextureRect).material as ShaderMaterial
+	var prev_mat := (get_node("Previous") as TextureRect).material as ShaderMaterial
+	if image_mat != null:
+		image_mat.set_shader_parameter("wipe_progress", progress)
+	if prev_mat != null:
+		prev_mat.set_shader_parameter("wipe_progress", progress)
+
+func _finish_wipe() -> void:
+	_tween = null
+	var tint := Color.from_hsv(wrapf(_hue, 0.0, 1.0), _saturation, _brightness)
+	_apply_static_state(tint, band)
 
 ## 配色锚点独立于素材档位，正魔力在彩色锚点之间连续插值。
 func color_for_value(amount: float) -> Color:
@@ -120,9 +178,3 @@ func color_for_value(amount: float) -> Color:
 			var hue := a.h + wrapf(b.h - a.h, -0.5, 0.5) * t
 			return Color.from_hsv(wrapf(hue, 0.0, 1.0), lerpf(a.s, b.s, t), lerpf(a.v, b.v, t))
 	return colors[-1]
-
-func _apply_color(_progress: float) -> void:
-	var tint := Color.from_hsv(wrapf(_hue, 0.0, 1.0), _saturation, _brightness)
-	for node_name in ["Image", "Previous"]:
-		(get_node(node_name).material as ShaderMaterial).set_shader_parameter("tint", tint)
-	(get_node("Number") as Label).add_theme_color_override("font_color", negative_number_color if value < 0 else tint.lightened(0.65))

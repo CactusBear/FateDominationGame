@@ -28,7 +28,7 @@
 | FateServer Windows | windows | server | FateServer.exe | 同客户端两条 |
 | FateServer Windows | windows | signaling | FateSignaling.exe | 仅 libfate_server_signals.windows.template_release.x86_64.dll |
 
-来源分别精确声明为 `addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll`、`addons/webrtc_native/lib/libwebrtc_native.windows.template_release.x86_64.dll`，与真实 descriptor 映射一致。没有新增/猜测不存在的信令 preset。同一个服务端 preset 被明确用于两种冻结转换角色，**必须传 role**；省略 role 时真实检查已确认拒绝“不存在或不唯一”。
+来源分别精确声明为 `server/native/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll`、`addons/webrtc_native/lib/libwebrtc_native.windows.template_release.x86_64.dll`，与真实 descriptor 映射一致。没有新增/猜测不存在的信令 preset。同一个服务端 preset 被明确用于两种冻结转换角色，**必须传 role**；省略 role 时真实检查已确认拒绝“不存在或不唯一”。
 
 **信令边界：**本声明只描述现有通用 `freeze_prepare.py --role signaling` 的 descriptor-in-project 布局。另一个 `signaling_prepare.py:25–26,39,46–48,67–69` 使用 `native/fate_server_signals.gdextension` 和 `native/<DLL>` 外置布局，不能把这两条路径混用。其完整 external-native release_contract 仍未声明；选择该路径时需 owner 另行补声明，不得用此通用声明冒充。这里没有为冷加载/发行 READY 背书。
 
@@ -39,10 +39,10 @@
 | 项目 | 实现证据（文件:行/字段） | 本次覆盖结论 |
 |---|---|---|
 | 客户端身份目录、私钥、资料 | `scripts/net/ui/lobby_screen.gd:24–25`，`identity_key_path=user://net_identity/private.pem`、`identity_profile_path=user://net_identity/profile.json`；`freeze_prepare.py:13–22 EXCLUDED`、86 路径组件匹配 | **已覆盖** `net_identity`、`private.pem`、`profile.json`；整个身份目录排除，保留合法 `scripts/net/identity/**` |
-| 服务端身份登记库 | `assets/config/server.cfg:16 identity_registry=user://server_players.json` | **已覆盖**精确 `server_players.json`；改名/任意 JSON 内容秘密 **unknown** |
+| 服务端身份登记库 | `server/config/server.cfg:16 identity_registry=user://server_players.json` | **已覆盖**精确 `server_players.json`；改名/任意 JSON 内容秘密 **unknown** |
 | 任意私钥文件 | `freeze_prepare.py:86` 对 `data` 不限扩展名；策略 `package.deny_suffixes=.pem/.key` | **未覆盖执行**：真实夹具 `data/example.pem`、`data/example.key` 仍被选择；新策略已声明但既有消费者未读取 |
 | 客户端存档 | `scripts/net/session/lobby_session.gd:141 archive_root=user://match_saves` | **已覆盖** `match_saves`，另明确排除 `saves/savegames`；任意改名存档内容 **unknown** |
-| 服务端/authority 存档 | `assets/config/server.cfg:13 storage_root=user://server_rooms`；`scripts/net/session/authority_host_client.gd:32 storage_root=user://authority_rooms` | **已覆盖** `server_rooms/authority_rooms` |
+| 服务端/authority 存档 | `server/config/server.cfg:13 storage_root=user://server_rooms`；`scripts/net/session/authority_host_client.gd:32 storage_root=user://authority_rooms` | **已覆盖** `server_rooms/authority_rooms` |
 | 日志目录 | `server_gateway.gd:493–495 _log_transport_diagnostic`；`lobby_session.gd:1781–1784 RECOVERY_SAVE_DIAGNOSTIC` 为真实诊断输出；实际日志文件根 **unknown** | **已覆盖** `logs` 路径组件；stdout 诊断源码不是秘密文件，不能删除源码 |
 | 任意日志/崩溃输出文件 | 策略 `package.deny_suffixes=.log/.dmp`；现有 inventory 没有对应后缀拒绝 | **未覆盖执行**：真实夹具 `data/example.log` 仍被选择；实际 `.dmp` 位置 **unknown** |
 | 诊断/验证输出 | `scripts/net/validation/room_data_validation_worker.gd:14 user://validation-probe-<pid>.json`；`room_validation_task.gd:10 user://room_validation` | **已覆盖** `diagnostics/room_validation` 组件；**未覆盖**独立 `validation-probe-*.json`，真实夹具仍被选择 |

@@ -36,7 +36,7 @@ static func summary_of(slot:Dictionary, ui) -> String:
 	return "%s（+%d 条筛选）" % [shown_t if shown_t != "" else "任意日志", extras.size()]
 
 
-static func open_dialog(ui, slot:Dictionary, on_apply:Callable) -> void:
+static func open_dialog(ui, slot:Dictionary, holder, on_apply:Callable) -> void:
 	var dlg := AcceptDialog.new()
 	dlg.title = "配置日志筛选条件（log_filter）"
 	dlg.ok_button_text = "应用筛选"
@@ -56,13 +56,18 @@ static func open_dialog(ui, slot:Dictionary, on_apply:Callable) -> void:
 		for it in g.items:
 			log_types.append(it)
 	var data_fields:Array = []
-	for g in ui.maker.catalog.log_field_groups():
+	for g in ui.maker.kind_choice_groups("log_field"):
 		for it in g.items:
 			data_fields.append(it)
 	var vars:Array = []
-	for g in ui._var_groups():
-		for it in g.items:
-			vars.append(it)
+	var scope := preload("res://json_maker/ui/result_writer.gd").new().scope_nodes(ui, holder)
+	var seen := {}
+	for node in scope:
+		if is_same(node.params, holder): break
+		var n := int(node.var if node.var >= 0 else node.get("tag_var", -1))
+		if n >= 0 and not seen.has(n):
+			seen[n] = true
+			vars.append({"id": n, "shown": "结果 %d · %s" % [n, ui.slot_menus.say_text(node.func)]})
 
 	var type_row := HBoxContainer.new()
 	type_row.add_child(ui._label("日志类型 (type)", 13))
@@ -71,6 +76,8 @@ static func open_dialog(ui, slot:Dictionary, on_apply:Callable) -> void:
 	type_menu.add_item("不限类型")
 	type_menu.set_item_metadata(0, "")
 	var cur_t = str(model.get("type", ""))
+	if model.has("type_slot"):
+		cur_t = _slot_text(model.type_slot)
 	var matched = cur_t == ""
 	for it in log_types:
 		type_menu.add_item("%s (%s)" % [str(it.shown), str(it.id)])
@@ -82,14 +89,18 @@ static func open_dialog(ui, slot:Dictionary, on_apply:Callable) -> void:
 		type_menu.add_item(cur_t + "（自定义）")
 		type_menu.set_item_metadata(type_menu.item_count - 1, cur_t)
 		type_menu.selected = type_menu.item_count - 1
-	type_menu.item_selected.connect(func(i): model["type"] = str(type_menu.get_item_metadata(i)))
+	type_menu.item_selected.connect(func(i):
+		if model.has("type_slot") and i == type_menu.item_count - 1: return
+		model.erase("type_slot")
+		model["type"] = str(type_menu.get_item_metadata(i)))
 	type_row.add_child(type_menu)
 	root.add_child(type_row)
 
-	root.add_child(ui._hint("附加筛选条件：可按执行者（-1=当前玩家或引用变量）、标签、地点或 data.<字段> 精确过滤。"))
+	root.add_child(ui._hint("执行者 -1 表示当前玩家。可在条件中直接引用前面步骤的结果，查询时按当前值筛选。"))
 	var rows := VBoxContainer.new()
 	root.add_child(rows)
 	var repaint_ref := [Callable()]
+	dlg.tree_exiting.connect(func(): repaint_ref.clear())
 	repaint_ref[0] = func():
 		for c in rows.get_children():
 			rows.remove_child(c)
@@ -166,17 +177,24 @@ static func _paint_cond_row(ui, rows:VBoxContainer, conds:Array, idx:int, data_f
 	kind_menu.add_item("定值")
 	kind_menu.add_item("变量")
 	kind_menu.add_item("多项列表")
+	kind_menu.add_item("效果数字")
+	kind_menu.add_item("选项数量")
 	var kind = str(c.get("kind", "lit"))
-	kind_menu.selected = 1 if kind == "var" else (2 if kind == "list" else 0)
+	var kinds := ["lit", "var", "list", "num", "qty"]
+	if c.has("source") and kind == "structured":
+		kind_menu.add_item("嵌套条件")
+		kinds.append("structured")
+	kind_menu.selected = kinds.find(kind)
 	kind_menu.item_selected.connect(func(i):
+		if kinds[i] == kind: return
+		c["kind"] = kinds[i]
 		if i == 1:
-			c["kind"] = "var"
 			c["val"] = int(vars[0].id) if not vars.is_empty() else 0
 		elif i == 2:
-			c["kind"] = "list"
 			c["val"] = [str(c.get("val", ""))] if not c.get("val") is Array else c["val"]
+		elif i >= 3:
+			c["val"] = 0
 		else:
-			c["kind"] = "lit"
 			c["val"] = -1 if cur_scope == "actor" else ""
 		repaint.call())
 	line.add_child(kind_menu)
@@ -198,6 +216,15 @@ static func _paint_cond_row(ui, rows:VBoxContainer, conds:Array, idx:int, data_f
 			vm.selected = vm.item_count - 1
 		vm.item_selected.connect(func(i): c["val"] = int(vm.get_item_metadata(i)))
 		line.add_child(vm)
+	elif kind in ["num", "qty"]:
+		var index:SpinBox = ui._spin(float(c.val), false)
+		index.min_value = 0
+		index.allow_lesser = false
+		index.prefix = "编号"
+		index.value_changed.connect(func(v): c.val = int(v))
+		line.add_child(index)
+	elif kind == "structured":
+		line.add_child(ui._label(_slot_text(c.source), 13))
 	elif kind == "list":
 		var arr:Array = c.get("val", []) if c.get("val") is Array else []
 		var le := LineEdit.new()
@@ -248,8 +275,14 @@ static func _unpack_dict_to_model(d:Dictionary, model:Dictionary, is_slots:bool)
 		var ks := str(k)
 		var v = d[k]
 		if ks == "type":
-			model["type"] = str(v.get("v", "")) if is_slots and v is Dictionary else str(v)
+			if is_slots and v.s != "lit":
+				model["type_slot"] = v
+			else:
+				model["type"] = str(v.v) if is_slots else str(v)
 		elif ks == "data":
+			if is_slots and v.s not in ["dict", "lit"]:
+				model["conds"].append(_unpack_cond(ks, "", v, true))
+				continue
 			var sub = v.get("entries", {}) if is_slots and v is Dictionary and str(v.get("s", "")) == "dict" else (v.get("v", {}) if is_slots and v is Dictionary else v)
 			if sub is Dictionary:
 				for dk in sub:
@@ -263,11 +296,12 @@ static func _unpack_cond(scope:String, subkey:String, raw, is_slot:bool) -> Dict
 		var s = str(raw.get("s", "lit"))
 		if s == "var":
 			return {"scope": scope, "subkey": subkey, "kind": "var", "val": int(raw.get("n", 0))}
-		if s == "list":
-			var vals:Array = []
-			for it in raw.get("items", []):
-				vals.append(it.get("v", ""))
-			return {"scope": scope, "subkey": subkey, "kind": "list", "val": vals}
+		if s == "block":
+			return {"scope": scope, "subkey": subkey, "kind": "var", "val": int(raw.b.var), "source": raw}
+		if s in ["num", "qty"]:
+			return {"scope": scope, "subkey": subkey, "kind": s, "val": raw.i}
+		if s != "lit":
+			return {"scope": scope, "subkey": subkey, "kind": "structured", "source": raw}
 		var v = raw.get("v")
 		if v is Array:
 			return {"scope": scope, "subkey": subkey, "kind": "list", "val": v.duplicate()}
@@ -282,11 +316,9 @@ static func _unpack_cond(scope:String, subkey:String, raw, is_slot:bool) -> Dict
 static func model_to_slot(model:Dictionary) -> Dictionary:
 	var t = str(model.get("type", "")).strip_edges()
 	var conds:Array = model.get("conds", [])
-	if conds.is_empty():
-		return {"s": "lit", "v": t}
-	var has_var := false
+	var has_var := model.has("type_slot")
 	for c in conds:
-		if str(c.get("kind", "")) == "var":
+		if c.kind not in ["lit", "list"]:
 			has_var = true
 			break
 	if not has_var:
@@ -306,13 +338,17 @@ static func model_to_slot(model:Dictionary) -> Dictionary:
 			d["data"] = data_d
 		return {"s": "lit", "v": d}
 	var entries := {}
-	if t != "":
+	if model.has("type_slot"):
+		entries["type"] = model.type_slot
+	elif t != "":
 		entries["type"] = {"s": "lit", "v": t}
 	var data_entries := {}
 	for c in conds:
 		var sc = str(c.get("scope", ""))
 		var cs := _cond_to_slot(c)
-		if sc == "data":
+		if sc == "data" and c.get("subkey", "") == "":
+			entries["data"] = cs
+		elif sc == "data":
 			var sk = str(c.get("subkey", "")).strip_edges()
 			if sk != "":
 				data_entries[sk] = cs
@@ -325,9 +361,24 @@ static func model_to_slot(model:Dictionary) -> Dictionary:
 
 static func _cond_to_slot(c:Dictionary) -> Dictionary:
 	var kind = str(c.get("kind", "lit"))
+	if kind == "structured": return c.source
+	if kind in ["num", "qty"]: return {"s": kind, "i": int(c.val)}
 	if kind == "var":
+		if c.has("source") and c.source.s == "block" and c.source.b.var == c.val:
+			return c.source
 		return {"s": "var", "n": int(c.get("val", 0))}
 	return {"s": "lit", "v": c.get("val", "")}
+
+
+static func _slot_text(slot:Dictionary) -> String:
+	match slot.s:
+		"var": return "结果 %d" % slot.n
+		"block": return "结果 %d" % slot.b.var
+		"num": return "效果数字 %d" % slot.i
+		"qty": return "选项数量 %d" % slot.i
+		"list": return "[" + ", ".join(slot.items.map(_slot_text)) + "]"
+		"dict": return "字典（%d 项）" % slot.entries.size()
+	return str(slot.get("v", slot.s))
 
 
 static func _parse_val(t:String):

@@ -68,13 +68,11 @@ func exec(move_num:BaseNumber, player_id:int = -1, ignore_limit:bool = false, co
 		EffectManager.push_message("【%s】的常规落点已满" % area._area_name, player_id)
 		return null
 
-	#先确定折扣后的费用并校验余额，拒绝时不能先落位再部分扣费。
+	#先确定折扣后的费用；MoveLocation 自身不扣魔力也不拦截余额（供《急行》等免费移动效果复用），
+	#付费的常规移动由调用方 Move 在落位前调用 compute_route_cost 校验余额。
 	if origin_area == MapData.magic_workshop:
 		var discount = (player_data["move_cost_discount_from_workshop"] as BaseNumber).number
 		total_cost.set_num(BaseNumber.new(max(0, total_cost.number - discount)))
-	if not player_data.get("is_magic_immune", false) and player_data.magic.number < total_cost.number:
-		EffectManager.push_message("魔力不足，无法移动", player_id)
-		return null
 	if not SetLocation.location_origin_is_current(origin, location):
 		return null
 	var placed:bool = SetLocation.new().exec(target_location, player_id, true, ignore_limit, true, context)
@@ -86,6 +84,32 @@ func exec(move_num:BaseNumber, player_id:int = -1, ignore_limit:bool = false, co
 		return null
 
 	return total_cost
+
+
+static func compute_route_cost(player_data:Dictionary, move_num:BaseNumber) -> Variant:
+	if player_data.is_empty() or move_num == null or not is_finite(move_num.number):
+		return null
+	var location:BaseLocation = player_data.get("location") as BaseLocation
+	if location == null or not SetLocation.current_map_location(location):
+		return null
+	var area := location.get_from() as BaseMapArea
+	if area == null:
+		return null
+	var origin_area:BaseMapArea = area
+	var total:int = 0
+	var step_discount:int = step_cost_discount(player_data)
+	if move_num.number > 0:
+		for _n in int(move_num.number):
+			if area._linked_map_area == null:
+				return null
+			total += maxi(0, int(area._move_cost.number) - step_discount)
+			area = area._linked_map_area
+	elif move_num.number == 0:
+		return null
+	if origin_area == MapData.magic_workshop:
+		var discount:int = int((player_data["move_cost_discount_from_workshop"] as BaseNumber).number)
+		total = maxi(0, total - discount)
+	return total
 
 
 #玩家每段移动费用的减免数。界面估算与真实移动共用这一处读法

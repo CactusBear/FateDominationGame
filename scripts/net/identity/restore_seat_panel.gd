@@ -1,8 +1,8 @@
 extends "res://scripts/net/identity/identity_inheritance_panel.gd"
 
 signal restore_selected(source:String, selected:Dictionary)
-const Archive = preload("res://scripts/net/server/lan_archive_restore.gd")
-const Paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+const Archive = preload("res://server/scripts/lan_archive_restore.gd")
+const Paths = preload("res://server/scripts/recovery_path_safety.gd")
 const Decode = preload("res://scripts/net/session/recovery_seat_json.gd")
 var _source:String = ""
 var _saved_bindings:Dictionary = {}

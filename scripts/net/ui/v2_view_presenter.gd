@@ -186,6 +186,7 @@ func refresh() -> void:
 	board._update_end_command_button()
 	board.get_node("Top/LogButton").disabled = view.is_empty()
 	board.get_node("Top/BoardButton").disabled = view.is_empty()
+	board._bind_out_of_game_button(view)
 	board.get_node("Piles").visible = not view.is_empty()
 
 	if view.is_empty():
@@ -272,7 +273,7 @@ func _bind_action_hint(view: Dictionary, actor: Dictionary) -> void:
 	board._set_text(hint, "Sub", "")
 	var pending: Dictionary = session.read_pending()
 	if pending.get("kind") == "location_choice":
-		preload("res://scripts/game_scene/native_choice_renderer.gd").location(board,pending.label,pending.allow_cancel,board.get_node("NetworkChoices/Panel")._cancel)
+		preload("res://scripts/game_scene/native_choice_renderer.gd").location(board,pending,pending.allow_cancel,board.get_node("NetworkChoices/Panel")._cancel)
 
 
 func _selection_changed() -> void:
@@ -491,7 +492,8 @@ func card_input(event: InputEvent, slot: Control) -> void:
 		return
 	var card: Dictionary = slot.get_meta("card")
 	if event.button_index == MOUSE_BUTTON_LEFT:
-		if held_entry(card.id).get("played", false):
+		var entry: Dictionary = held_entry(card.id)
+		if entry.get("played", false) or (entry.is_empty() and not manual_effects_of(card).is_empty()):
 			board._on_held_effect_pressed(slot)
 		elif is_selected(card):
 			selection.remove(card.id)
@@ -514,11 +516,9 @@ func _bind_hand() -> void:
 	var entries_by_zone: Dictionary = {"hand": [], "master": [], "servant": []}
 	var live: Array = []
 	var declared: Array = _mine.get("held_cards", []).duplicate()
-	# 附带牌是展示来源，不以是否有合法动作决定是否保留卡位。
 	for entry in _mine.get("zone_hand_entries", []):
 		if not declared.any(func(held): return held.card.id == entry.card.id):
 			declared.append({"card": entry.card, "group": "servant" if entry.group == "servant" else "master", "label": entry.label})
-	# 仅兼容旧视图夹具；不查本机规则或同名模板补信息。
 	if not _mine.has("held_cards"):
 		for zone in ["hand_cards", "master_skills", "servant_skills"]:
 			for card in _mine.get(zone, []):

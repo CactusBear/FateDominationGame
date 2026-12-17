@@ -103,6 +103,15 @@
 			}
 		  ],
 		  "var_index": -1
+		},
+		{
+		  "func_name": "shuffle_array",
+		  "parameters": [
+			{
+			  "self_var": 5
+			}
+		  ],
+		  "var_index": -1
 		}
 	  ]
 	},
@@ -681,68 +690,34 @@
 						"effect_numbers": [],
 						"funcs": [],
 "max_choices": 1,
-"options": [{"shown_option_name": "花费6点魔力，将此牌加入你的攻击中", "funcs": [
+"options": [{"shown_option_name": "花费6点魔力，将此牌加入你的攻击中",
+"activation_requirements": [{"message": "当前不在战场，无法加入攻击", "funcs": [{"func_name": "get_location_map_area", "parameters": [], "var_index": 0}, {"func_name": "is_null", "parameters": [{"self_var": 0}], "var_index": 1}, {"func_name": "not_func", "parameters": [{"self_var": 1}], "var_index": 2}, {"func_name": "get_map_area_score_need_win", "parameters": [{"self_var": 0}], "var_index": 3, "condition": {"self_var": 2}}, {"func_name": "and_func", "parameters": [{"self_var": 2}, {"self_var": 3}], "var_index": 4}]}],
+"funcs": [
 							{
 								"func_name": "get_eff_source_card",
 								"parameters": [],
 								"var_index": 0
 							},
 							{
-								"func_name": "find_player_array_containing",
-								"parameters": [
-									{
-										"self_var": 0
-									}
-								],
+								"func_name": "create_base_number",
+								"parameters": [0, false],
 								"var_index": 1
 							},
 							{
-								"func_name": "get_player_played_cards",
-								"parameters": [],
-								"var_index": 2
-							},
-							{
-								"func_name": "draw_card_by_card",
+								"func_name": "play_attack",
 								"parameters": [
 									{
 										"self_var": 0
 									},
+									-1,
 									{
 										"self_var": 1
 									},
-									{
-										"self_var": 2
-									}
-								],
-								"var_index": -1
-							},
-							{
-								"func_name": "set_property",
-								"parameters": [
-									{
-										"self_var": 0
-									},
-									"_is_activating",
+									null,
 									true
 								],
 								"var_index": -1
-							},
-							{
-								"func_name": "set_property",
-								"parameters": [
-									{
-										"self_var": 0
-									},
-									"_is_concealed",
-									false
-								],
-								"var_index": -1
-							},
-							{
-								"func_name": "sync_power",
-			  "parameters": [],
-			  "var_index": -1
-			}
+							}
 						]}],
 						"need_activate": false,
 						"is_manual": true,
@@ -822,14 +797,14 @@
 	{
 	  "tag": "kuzuki",
 	  "name_list": [
-        "葛木"
+        "kuzuki_souichirou"
 	  ],
 	  "type": "master_tag"
 	},
 	{
 	  "tag": "perfect_breathing",
 	  "name_list": [
-        "完美呼吸"
+        "kuzuki_souichirou"
 	  ],
 	  "type": "master_tag"
 	}

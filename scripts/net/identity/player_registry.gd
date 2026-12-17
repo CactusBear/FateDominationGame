@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Names = preload("res://scripts/net/identity/player_name_rules.gd")
-const Files = preload("res://scripts/net/server/server_console_channel.gd")
+const Files = preload("res://server/scripts/server_console_channel.gd")
 var users:Dictionary = {}
 var path:String = ""
 var error:String = ""

@@ -20,8 +20,8 @@ static func _start_magic(id: int) -> float: return Rules.start_magic(id)
 static func _has_faceup(id: int) -> bool: return Rules.has_faceup(id)
 static func payment_quote(id:int, source:Variant = null) -> Dictionary: return Rules.payment_quote(id, source)
 static func payment_quote_is_current(id:int, payment:Dictionary) -> bool: return Rules.payment_quote_is_current(id, payment)
-static func faceup_allowed(card: BaseHandCard, id: int, start_magic = null, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool: return Rules.faceup_allowed(card, id, start_magic, allow_magic_overdraft, payment)
-static func _mode_basic(id: int, card, hidden: bool, magic: float, start_magic: float, allow_magic_overdraft:bool = false, payment:Dictionary = {}) -> bool: return Rules.mode_basic(id, card, hidden, magic, start_magic, allow_magic_overdraft, payment)
+static func faceup_allowed(card: BaseHandCard, id: int, start_magic = null, allow_magic_overdraft:bool = false, payment:Dictionary = {}, ignore_skill_magic_limit:bool = false) -> bool: return Rules.faceup_allowed(card, id, start_magic, allow_magic_overdraft, payment, ignore_skill_magic_limit)
+static func _mode_basic(id: int, card, hidden: bool, magic: float, start_magic: float, allow_magic_overdraft:bool = false, payment:Dictionary = {}, ignore_skill_magic_limit:bool = false) -> bool: return Rules.mode_basic(id, card, hidden, magic, start_magic, allow_magic_overdraft, payment, ignore_skill_magic_limit)
 static func _path_exists(id: int, cards: Array, magic: float, count: int, faceup: bool, start_magic: float, payment:Dictionary) -> bool: return Rules.path_exists(id, cards, magic, count, faceup, start_magic, payment)
 static func can_add(id: int, card, hidden: bool, payment:Dictionary = {}) -> bool: return Rules.can_add(id, card, hidden, payment)
 static func modes(id: int, card, payment:Dictionary = {}) -> Array: return Rules.modes(id, card, payment)
@@ -102,6 +102,19 @@ static func submit_group(id:int, cards:Array, hidden_flags:Array, allow_magic_ov
 	var d:Dictionary = GameDataManager.get_player_data(id)
 	if GameLog.query({"type":"regular_play_start", "actor":id}, 0).is_empty():
 		GameLog.record("regular_play_start", id, -1, "", null, [], {"magic":d.magic.number})
+	# 规则（墨水修订1版 P157）：位于战场且因其他影响无法明置打出任何牌时，
+	# 玩家须先展示所有手牌，再以暗置方式进行常规出牌。
+	if battlefield(d) and not _has_faceup(id) and not hidden_flags.has(false):
+		var shown_hand:Array = d.hand_cards.duplicate()
+		for hand_card in shown_hand:
+			if hand_card is BaseCard:
+				hand_card.mark_revealed()
+				TimePointChecker.card_revealed(hand_card, state.context.source)
+				if not _context_is_current(state.context):
+					_discard_group(state)
+					return false
+		GameLog.record("hand_revealed", id, -1, "", null, ["hand_revealed"], {"count":shown_hand.size()})
+		EffectManager.push_message("无法明置出牌，已展示所有手牌并暗置进行常规出牌", id)
 	#整组常规出牌是同时打出：只要本批次有明置的【真名解放】牌，
 	#同批其他牌从费用计算开始就应读取到已解放状态，不受数组先后顺序影响。
 	#这里只提前结算会改变整组条件上下文的词条；其他词条仍在各自进场时结算。
@@ -160,6 +173,7 @@ static func _resume_group(state:Dictionary) -> void:
 					_discard_group(state)
 					return
 				_operation("set_property").exec(card, "_is_concealed", hidden)
+				_operation("set_property").exec(card, "_is_closed", false)
 				#明置打出是规则要求向他人展示这张牌：永久标记曾暴露（暗置打出不算）
 				if not hidden:
 					card.mark_revealed()
@@ -232,7 +246,12 @@ static func can_finalize(id: int) -> bool:
 	var d: Dictionary = GameDataManager.find_player_data(id)
 	if d.is_empty(): return false
 	if completed(id): return true
-	return played_count(id) >= minimum(id) and (not battlefield(d) or _has_faceup(id))
+	var contract: Dictionary = Queries.group_contract(id)
+	var eff_min: int = int(contract.get("min", minimum(id)))
+	var count: int = played_count(id)
+	if eff_min == 0 and count == 0:
+		return true
+	return count >= eff_min and (not bool(contract.get("require_faceup", battlefield(d))) or _has_faceup(id))
 
 static func finalize(id: int, forced: bool = false, source:Variant = null) -> bool:
 	if not SessionGeneration.validate_context(source).ok: return false

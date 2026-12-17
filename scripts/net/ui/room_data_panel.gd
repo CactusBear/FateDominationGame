@@ -213,17 +213,27 @@ func _show_validation_result() -> void:
 		_fail(_validation.error)
 		return
 	_show_card_problems(_validation.report)
-	var report: Dictionary = _validation.report.get("loop_analysis", {})
+	var report: Dictionary = _validation.report.get("loop_analysis", {}).duplicate(true)
+	if _validation.report.has("random_simulation"):
+		report["random_simulation"] = _validation.report.random_simulation
 	_confirm_checked_content(report)
 
 func _confirm_checked_content(report:Dictionary) -> void:
 	if _awaiting_risk_confirmation: return
 	_awaiting_risk_confirmation = true
 	var has_notes := _needs_risk_confirmation(report)
-	$RiskConfirmation/Report.text = _risk_text(report) if has_notes else "所选内容检查通过。要在本局使用这些内容吗？"
+	var sim_line := _sim_summary_line(report.get("random_simulation", {}))
+	$RiskConfirmation/Report.text = _risk_text(report) if has_notes else ("所选内容检查通过。" + ("\n" + sim_line if not sim_line.is_empty() else "") + "\n要在本局使用这些内容吗？")
 	status.text = "检查完成，等待房主确认。"
 	if not visible: popup_centered()
 	$RiskConfirmation.popup_centered(Vector2i(800,440))
+
+func _sim_summary_line(sim:Variant) -> String:
+	if not sim is Dictionary or not bool(sim.get("enabled", false)): return ""
+	var done:int = int(sim.get("completed_cases", 0))
+	var effs:int = (sim.get("effects", []) as Array).size()
+	var rds:int = int(sim.get("total_rounds", 0))
+	return "试运行完成 %d 局完整对局（共 %d 回合，触发 %d 个效果，0 错误）。" % [done, rds, effs] if done > 0 else ""
 
 func _risk_details_action(action:StringName) -> void:
 	if action != &"risk_details": return

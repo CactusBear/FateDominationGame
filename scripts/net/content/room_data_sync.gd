@@ -119,8 +119,14 @@ func poll() -> void:
 			return
 		_fail("主机拒绝或文件校验失败：" + item.path)
 		return
-	var result: bool = assembler.assemble(_destination, _files, _session.blobs.cache)
-	if not result:
+	# 房主的监督心跳也由主循环驱动，组装和发布重试必须分帧让出执行权。
+	if not assembler.running and not assembler.start(_destination, _files, _cache):
+		_fail(assembler.error)
+		return
+	assembler.poll()
+	if assembler.running:
+		return
+	if not assembler.complete:
 		_fail(assembler.error)
 		return
 	complete = true
@@ -128,6 +134,8 @@ func poll() -> void:
 	_release_pins()
 
 func cancel() -> void:
+	if assembler.running:
+		assembler.cancel()
 	if _receiver != null and not _active_hash.is_empty():
 		_receiver.cancel_blob(1, _active_hash)
 	_release_pins()
@@ -145,7 +153,7 @@ func cancel() -> void:
 	_remaining_json.clear()
 
 func _collect_local_candidates() -> void:
-	var paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+	var paths = preload("res://server/scripts/recovery_path_safety.gd")
 	if max_local_files <= 0: return
 	for declared in local_roots:
 		if not declared is String: continue
@@ -176,7 +184,7 @@ func _collect_local_candidates() -> void:
 					_layout_candidates.append(candidate)
 
 func _precheck_local_file(candidate:Dictionary, compact_layout := false) -> void:
-	var paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+	var paths = preload("res://server/scripts/recovery_path_safety.gd")
 	if not paths.checked(candidate.root, candidate.path): return
 	var file := FileAccess.open(candidate.path, FileAccess.READ)
 	if file == null: return

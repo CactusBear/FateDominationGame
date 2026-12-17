@@ -42,6 +42,15 @@ func collect_report() -> Dictionary:
 		for key in ["funcs", "power_query"]:
 			if effect.get(key) is Array:
 				_empty_issues(ui.codec.decode_list(effect[key]), lbl, errors)
+		if effect.get("options") is Array:
+			for option in effect.options:
+				if not option is Dictionary: continue
+				if option.get("funcs") is Array:
+					_empty_issues(ui.codec.decode_list(option.funcs), lbl, errors)
+				if option.get("activation_requirements") is Array:
+					for req in option.activation_requirements:
+						if req is Dictionary and req.get("funcs") is Array:
+							_empty_issues(ui.codec.decode_list(req.funcs), lbl, errors)
 	for i in ui.effects_view.size():
 		var view:Dictionary = ui.effects_view[i]
 		var lbl = "效果「" + str(view.effect.get("shown_effect_name", view.effect.get("effect_name", i + 1))) + "」"
@@ -89,10 +98,12 @@ func _empty_issues(nodes:Array, lbl:String, out:Array, loop_fill:int = -1) -> vo
 				"block", "desc":
 					_empty_issues([slot.b], lbl, out, loop_fill)
 				"script":
-					_empty_issues(slot.body, lbl, out, next_fill if next_fill >= 0 else loop_fill)
+					_empty_issues(slot.body, lbl, out, next_fill)
 				"options":
 					for item in slot.items:
 						_empty_issues(item.body, lbl, out, -1)
+						for req in item.get("reqs", []):
+							_empty_issues(req, lbl, out)
 				"list":
 					for it in slot.items:
 						if it is Dictionary and str(it.get("s", "")) in ["block", "desc"]:
@@ -106,8 +117,8 @@ func _empty_issues(nodes:Array, lbl:String, out:Array, loop_fill:int = -1) -> vo
 					if int(slot.get("i", 0)) < 0:
 						out.append(lbl + "有一处选项数量引用了已删除的选项")
 				"lit":
-					var is_loop_slot:bool = bool(slot.get("loop", false)) or (loop_fill >= 0 and pi == loop_fill)
-					if slot.get("v") == null and not is_loop_slot and pi < op.get("params", []).size() and bool(op.params[pi].required):
+					var is_loop_slot:bool = pi == loop_fill
+					if slot.get("v") == null and not is_loop_slot and pi < op.get("params", []).size() and bool(op.params[pi].required) and not op.params[pi].has("null_label"):
 						out.append(lbl + "：「" + ui.maker.say_of(fn).replace("{", "").replace("}", "") + "」的「" + ui.maker.param_shown(str(op.params[pi].name)) + "」还空着")
 
 
@@ -311,7 +322,7 @@ func zip_card() -> void:
 			return
 	var nm = ui.path.get_base_dir().get_file() if ui.maker.kind_spec(ui.card_kind).get("file", "") == "folder" else ui.path.get_file().get_basename()
 	var zip_dir = str(ui.maker.global_export("zip_dir", "exports"))
-	ui.zip_dialog.current_path = ProjectSettings.globalize_path(ui.maker._res(zip_dir)).path_join(nm + ".zip")
+	ui.zip_dialog.current_path = ProjectSettings.globalize_path(ui.maker.exporter.res_path(zip_dir)).path_join(nm + ".zip")
 	ui.zip_dialog.popup_centered_ratio(0.7)
 
 

@@ -249,6 +249,7 @@ static func _load_initial_owned(r, path: String, maintenance: Callable, crash_re
 				return false
 	EffectManager.capture_restored_cleanup(synced.bindings, r._context)
 	r.last_restore = {"loaded":true, "steps":int(first.applied.get("steps", 0)), "applied":int(applied.get("applied", 0)), "stopped_at":stopped_at, "error":stop_error,
+		"deleted_slots":applied.get("deleted_slots", {}),
 		"bindings":applied.get("bindings", {}), "deleted":applied.get("deleted", []), "dictionaries":applied.get("dictionaries", {}), "records":records, "header":header, "source":path}
 	r._loaded_files = parsed.files
 	r.last_restore["resume_error"] = resume_error

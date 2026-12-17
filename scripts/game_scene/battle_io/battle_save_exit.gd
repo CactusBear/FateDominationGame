@@ -35,18 +35,16 @@ var _request_id:String = ""
 var _leaving:bool = false
 var _last_notice:String = ""
 var _dismissed:String = ""
+const CloseGuard = preload("res://scripts/system/global/window_close_guard.gd")
 var _attempted_vote:String = ""
-var _previous_auto_quit:bool = true
 
 func _enter_tree() -> void:
-	_previous_auto_quit = get_tree().auto_accept_quit
-	get_tree().auto_accept_quit = false
+	CloseGuard.acquire(get_tree(), self)
 
 func _exit_tree() -> void:
 	if is_instance_valid(_overlay_layer):
 		_overlay_layer.queue_free()
-	if get_tree() != null:
-		get_tree().auto_accept_quit = _previous_auto_quit
+	CloseGuard.release(get_tree(), self)
 
 func _notification(what:int) -> void:
 	if what != NOTIFICATION_WM_CLOSE_REQUEST or not is_inside_tree() or _leaving: return

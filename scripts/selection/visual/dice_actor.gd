@@ -6,6 +6,7 @@ extends RigidBody3D
 signal settled(player_id: int, measured_face: int)
 signal precompute_finished(player_id: int, trajectory: Dictionary)
 signal throw_failed(player_id: int)
+signal table_impacted(player_id: int, impact_strength: float, bounce_index: int)
 
 const CEL_SHADER = preload("res://assets/scenes/selection_room/shaders/cel_body.gdshader")
 const OUTLINE_SHADER = preload("res://assets/scenes/selection_room/shaders/cel_outline.gdshader")
@@ -49,6 +50,8 @@ var replay_time := 0.0
 var replay_cursor := 0
 var replay_value := -1
 var _replay_playback_rate := 1.0
+var _replay_impacts: Array[Dictionary] = []
+var _replay_impact_cursor := 0
 
 func setup(id: int, descriptor: Dictionary) -> void:
 	player_id = id
@@ -256,6 +259,8 @@ func play_aligned_trajectory(trajectory: Dictionary, target_value: int) -> bool:
 	replay_cursor = 0
 	replay_value = target_value
 	_replay_playback_rate = float(trajectory.get("playback_rate", 1.0))
+	_replay_impacts = _extract_replay_impacts(samples)
+	_replay_impact_cursor = 0
 	throw_count += 1
 	settled_value = -1
 	rolling = true
@@ -340,10 +345,14 @@ func _apply_recorded_pose(sample: Array) -> void:
 
 func _advance_replay(delta: float) -> void:
 	replay_time += delta * _replay_playback_rate
+	_emit_due_replay_impacts(replay_time)
 	var end_time := float(replay_frames.back()[0])
 	if replay_time >= end_time:
+		_emit_due_replay_impacts(end_time + 1.0)
 		_apply_recorded_pose(replay_frames.back())
 		replay_frames = []
+		_replay_impacts.clear()
+		_replay_impact_cursor = 0
 		rolling = false
 		set_physics_process(false)
 		settled_value = replay_value
@@ -357,6 +366,54 @@ func _advance_replay(delta: float) -> void:
 	var weight := clampf((replay_time - float(a[0])) / span, 0.0, 1.0)
 	global_position = Vector3(a[1], a[2], a[3]).lerp(Vector3(b[1], b[2], b[3]), weight)
 	quaternion = Quaternion(a[4], a[5], a[6], a[7]).normalized().slerp(Quaternion(b[4], b[5], b[6], b[7]).normalized(), weight)
+
+
+func _emit_due_replay_impacts(current_time: float) -> void:
+	while _replay_impact_cursor < _replay_impacts.size():
+		var impact: Dictionary = _replay_impacts[_replay_impact_cursor]
+		if float(impact.t) > current_time:
+			break
+		_replay_impact_cursor += 1
+		table_impacted.emit(player_id, float(impact.strength), int(impact.bounce_index))
+
+
+## 从已录制的可见轨迹中提取真实落桌谷底（隐藏录制期间不发声，仅可见回放同步触发撞桌/弹跳信号）。
+func _extract_replay_impacts(samples: Array) -> Array[Dictionary]:
+	var impacts: Array[Dictionary] = []
+	if samples.size() < 3:
+		return impacts
+	var table_band := resting_height + 0.35
+	var peak_y := float(samples[0][2])
+	var last_t := -1.0
+	var descending := false
+	for i in range(1, samples.size() - 1):
+		var y_prev := float(samples[i - 1][2])
+		var y_curr := float(samples[i][2])
+		var y_next := float(samples[i + 1][2])
+		var t_curr := float(samples[i][0])
+		if y_curr > peak_y:
+			peak_y = y_curr
+		if y_curr < y_prev - 0.002:
+			descending = true
+		var is_trough := descending and y_curr <= table_band and y_curr <= y_prev and y_curr <= y_next + 0.002
+		var drop := peak_y - y_curr
+		if is_trough and drop >= 0.08 and (last_t < 0.0 or t_curr - last_t >= 0.065):
+			var strength := clampf(drop / 2.2, 0.15, 1.0)
+			impacts.append({"t": t_curr, "strength": strength, "bounce_index": impacts.size()})
+			last_t = t_curr
+			peak_y = y_curr
+			descending = false
+			if impacts.size() >= 5:
+				break
+	# 兜底：若轨迹极其平顺没有反弹峰，在首次触桌瞬间仍给一次主落桌撞击。
+	if impacts.is_empty():
+		for i in range(1, samples.size()):
+			var y_curr := float(samples[i][2])
+			if y_curr <= resting_height + 0.28:
+				var drop := maxf(float(samples[0][2]) - y_curr, 0.4)
+				impacts.append({"t": float(samples[i][0]), "strength": clampf(drop / 2.2, 0.35, 1.0), "bounce_index": 0})
+				break
+	return impacts
 
 func _find_digit_mesh(node: Node, value: int) -> MeshInstance3D:
 	if node is MeshInstance3D and "_Number_" in node.name:

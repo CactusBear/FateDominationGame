@@ -127,6 +127,8 @@ func new_player_data() -> Dictionary:
 	"is_magic_immune" : false,
 	"ignore_skill_zone_magic_limit" : false,
 	"ignore_engagement_for_move" : false,
+	"power_modifiers" : [],
+	"round_values" : [],
 	"total_power_bonus" : BaseNumber.new(0),
 	"attack_cost_discount" : BaseNumber.new(0),
 	"move_cost_discount_from_workshop" : BaseNumber.new(0),

@@ -319,6 +319,7 @@
 	"ATTACKS": [
 	  {
 		"attack_name": "yin_qi_bullet",
+		"keywords": ["once_per_game"],
 		"shown_attack_name": "阴炁弹",
 		"attack_card_img": "00002_tohsaka_rin_yin_qi_bullet.png",
 		"attributes": [
@@ -336,7 +337,6 @@
 		},
 		"initial_zone": "out_of_game.attacks",
 		"initial_count": 3,
-		"need_extra_play": true,
 		"effects": [
 		  {
 			"effect_name": "yin_qi_bullet_remove_after_close",
@@ -508,6 +508,13 @@
 				"max_uses": 1,
 				"activation_requirements": [
 				  {
+					"message": "当前无法打出卡牌",
+					"funcs": [
+					  {"func_name": "player_buffs_have_effect", "parameters": ["cannot_play_cards", -1], "var_index": 0},
+					  {"func_name": "not_func", "parameters": [{"self_var": 0}], "var_index": 1}
+					]
+				  },
+				  {
 					"message": "游戏外没有【阴炁弹】，已取消使用",
 					"funcs": [
 					  {
@@ -622,12 +629,17 @@
 					"var_index": 7
 				  },
 				  {
-					"func_name": "remove_from_array", "parameters": [{"self_var": 7}, {"self_var": 5}], "var_index": -1}, {"func_name": "add_attack",
+					"func_name": "play_attack",
 					"parameters": [
 					  {
 						"self_var": 7
-					  }
-					]
+					  },
+					  -1,
+					  null,
+					  null,
+					  true
+					],
+					"var_index": -1
 				  }
 				]
 			  },
@@ -862,6 +874,13 @@
 				"max_uses": 3,
 				"activation_requirements": [
 				  {
+					"message": "当前无法打出卡牌",
+					"funcs": [
+					  {"func_name": "player_buffs_have_effect", "parameters": ["cannot_play_cards", -1], "var_index": 0},
+					  {"func_name": "not_func", "parameters": [{"self_var": 0}], "var_index": 1}
+					]
+				  },
+				  {
 					"message": "游戏外没有【阴炁弹】，已取消使用",
 					"funcs": [
 					  {
@@ -976,12 +995,17 @@
 					"var_index": 7
 				  },
 				  {
-					"func_name": "remove_from_array", "parameters": [{"self_var": 7}, {"self_var": 5}], "var_index": -1}, {"func_name": "add_attack",
+					"func_name": "play_attack",
 					"parameters": [
 					  {
 						"self_var": 7
-					  }
-					]
+					  },
+					  -1,
+					  null,
+					  null,
+					  true
+					],
+					"var_index": -1
 				  }
 				]
 			  },
@@ -1387,14 +1411,14 @@
 	{
 	  "tag": "tohsaka",
 	  "name_list": [
-        "远坂"
+        "tohsaka_rin"
 	  ],
 	  "type": "master_tag"
 	},
 	{
 	  "tag": "jewel_sorcery",
 	  "name_list": [
-        "宝石魔术"
+        "tohsaka_rin"
 	  ],
 	  "type": "master_tag"
 	}

@@ -2,7 +2,7 @@ extends RefCounted
 
 const CloseCoordinator = preload("res://scripts/net/session/authority_close_coordinator.gd")
 ## 只做房主机器上的传输路由与进程监督；规则始终由现有 room worker 执行。
-var gateway = preload("res://scripts/net/server/server_gateway.gd").new()
+var gateway = preload("res://server/scripts/server_gateway.gd").new()
 var room_id:String = ""
 var error:String = ""
 var _session:WeakRef
@@ -20,9 +20,9 @@ var _voted_close_requested:bool = false
 var _close_progress:Dictionary = {"request_id":"", "state":"not_requested", "reason":"尚未请求关闭", "saved":false, "room_state_saved":false, "exited":false, "released":false}
 var _pending_joins:Dictionary = {}
 var lan_identity = preload("res://scripts/net/identity/lan_identity_challenge.gd").new()
-var _identity_bridge = preload("res://scripts/net/server/lan_supervisor_identity_bridge.gd").new()
-var _archive_restore = preload("res://scripts/net/server/lan_archive_restore.gd").new()
-var _restore_refusal = preload("res://scripts/net/server/lan_restore_refusal.gd").new()
+var _identity_bridge = preload("res://server/scripts/lan_supervisor_identity_bridge.gd").new()
+var _archive_restore = preload("res://server/scripts/lan_archive_restore.gd").new()
+var _restore_refusal = preload("res://server/scripts/lan_restore_refusal.gd").new()
 var _restore_error_checked:String = ""
 
 func _init() -> void:
@@ -88,7 +88,7 @@ static func deployment_data_root(explicit_root:String = "") -> String:
 	return explicit_root if not explicit_root.is_empty() else LoadHelper.resolve_path(LoadHelper.DATA_DIR_NAME)
 
 func configure_deployment_data_root(path:String) -> bool:
-	var paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+	var paths = preload("res://server/scripts/recovery_path_safety.gd")
 	var root:String = paths.absolute(path)
 	if root.is_empty() or not paths.checked(root, root): return false
 	gateway.manager.approved_data_root = root
@@ -180,7 +180,7 @@ func recover_worker() -> bool:
 	if old.pid != -1 and old.pid <= 0: return false
 	var directory:String = str(gateway.manager.rooms[room_id].directory)
 	var path:String = directory.path_join("recovery.json")
-	if not preload("res://scripts/net/server/recovery_path_safety.gd").checked(gateway.manager.storage_root,path): return false
+	if not preload("res://server/scripts/recovery_path_safety.gd").checked(gateway.manager.storage_root,path): return false
 	var saved = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not saved is Dictionary or not preload("res://scripts/net/identity/member_identity_bindings.gd").valid_state(saved,true): return false
 	var member:int = session.peer_id()
@@ -203,7 +203,7 @@ func recover_worker() -> bool:
 	_pending_joins.clear()
 	lan_identity = preload("res://scripts/net/identity/lan_identity_challenge.gd").new()
 	gateway.lan_identity = lan_identity
-	_identity_bridge = preload("res://scripts/net/server/lan_supervisor_identity_bridge.gd").new()
+	_identity_bridge = preload("res://server/scripts/lan_supervisor_identity_bridge.gd").new()
 	_joining = false
 	_owner_bound = false
 	_crash_waiting = false
@@ -287,13 +287,13 @@ func restore_member_candidates() -> Array:
 	return preload("res://scripts/net/identity/player_registry.gd").public_member_labels(members, identities, snapshot.profiles)
 
 func recent_archive_directory() -> String:
-	var paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+	var paths = preload("res://server/scripts/recovery_path_safety.gd")
 	var root:String = paths.absolute(gateway.manager.storage_root)
 	if root.is_empty() or not paths.checked(root,root) or not DirAccess.dir_exists_absolute(root): return ""
 	var latest:int = -1
 	var selected := root
 	for id in DirAccess.get_directories_at(root):
-		if not preload("res://scripts/net/server/server_console_channel.gd").valid_id(id): continue
+		if not preload("res://server/scripts/server_console_channel.gd").valid_id(id): continue
 		var directory := root.path_join(id).path_join("matches")
 		if not paths.checked(root,directory) or not DirAccess.dir_exists_absolute(directory): continue
 		for name in DirAccess.get_files_at(directory):

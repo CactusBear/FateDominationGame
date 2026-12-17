@@ -29,7 +29,7 @@ static func close(host) -> void:
 		host._close_request_id = id
 		host._close_error_reported = false
 		host._close_response = directory.path_join(id + ".response.json")
-		var result:Error = preload("res://scripts/net/server/server_console_channel.gd").write_json(directory.path_join(id + ".request.json"),
+		var result:Error = preload("res://server/scripts/server_console_channel.gd").write_json(directory.path_join(id + ".request.json"),
 			{"room":host.room_id, "pid":target.pid, "instance":target.instance_id, "authority_host_mode":target.authority_host_mode, "action":"close"})
 		if result != OK:
 			host.gateway.manager.cancel_process_supervision(binding, id)
@@ -111,7 +111,7 @@ static func drain_close(host) -> void:
 		host._close_progress.state = "unknown"
 		host._close_progress.reason = "关闭回执缺少明确结果"
 		return
-	if not preload("res://scripts/net/server/server_console_channel.gd").saved_close_receipt(response):
+	if not preload("res://server/scripts/server_console_channel.gd").saved_close_receipt(response):
 		host._close_progress.state = "unknown"
 		host._close_progress.reason = "关闭回执缺少保存成功证据"
 		if not host._close_error_reported:

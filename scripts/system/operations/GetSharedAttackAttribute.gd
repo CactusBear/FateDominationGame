@@ -15,7 +15,7 @@ func exec(player_id:int = -1):
 	var counts_power := CardCountsPower.new()
 	var attacks:Array = []
 	for card in player_data["played_cards"]:
-		if !(card is BaseAttack) or !counts_power.exec(card, id):
+		if !(card is BaseHandCard) or !counts_power.exec(card, id):
 			continue
 		attacks.append(card)
 	return from_cards(attacks)
@@ -23,9 +23,14 @@ func exec(player_id:int = -1):
 #Only intersect the supplied attacks; callers decide membership and power eligibility.
 #Both committed and preview queries reuse this pure algorithm.
 static func from_cards(cards:Array):
+	#规则（docs/rules/FAQ.md《协同/对未来的憧憬》）：至少需要 2 张激活攻击卡才可判定属性匹配。
+	if cards.size() < 2:
+		return null
 	var shared:Array = []
 	for card in cards:
-		var attrs:Array = (card as BaseAttack)._attributes
+		if not (card is BaseHandCard):
+			continue
+		var attrs:Array = (card as BaseHandCard)._attributes
 		if shared.is_empty():
 			shared = attrs.duplicate()
 		else:

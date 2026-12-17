@@ -6,8 +6,8 @@ const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 func clone_data(context):
 	var cloned = BaseLocation.new(context.copy(_magic), context.copy(_benefit), _pl_num_limit, _will_move_to, _can_deploy)
 	cloned.from = from
-	cloned._printed_magic = cloned._magic if _printed_magic == _magic else context.copy(_printed_magic)
-	cloned._printed_benefit = cloned._benefit if _printed_benefit == _benefit else context.copy(_printed_benefit)
+	cloned._printed_magic = context.copy(_printed_magic)
+	cloned._printed_benefit = context.copy(_printed_benefit)
 	cloned._printed_pl_num_limit = _printed_pl_num_limit
 	cloned._players = []
 	cloned._placed_cards = context.copy(_placed_cards)
@@ -70,11 +70,11 @@ var _can_deploy:bool
 #放在这个位置上的物件（标记、锚、线索……）。放入/取出用 add_to_array / remove_from_array
 var _placed_cards:Array = []
 
-func _init(magic:BaseNumber = BaseNumber.new(0), benefit:BaseNumber = BaseNumber.new(0), pl_num_limit:int = 1, will_move_to:bool = false, can_deploy:bool = true):
-	_magic = magic
-	_printed_magic = magic
-	_benefit = benefit
-	_printed_benefit = benefit
+func _init(magic:BaseNumber = null, benefit:BaseNumber = null, pl_num_limit:int = 1, will_move_to:bool = false, can_deploy:bool = true):
+	_magic = magic.clone_value(null) if magic != null else BaseNumber.new(0)
+	_printed_magic = _magic.clone_value(null)
+	_benefit = benefit.clone_value(null) if benefit != null else BaseNumber.new(0)
+	_printed_benefit = _benefit.clone_value(null)
 	_pl_num_limit = pl_num_limit
 	_will_move_to = will_move_to
 	_can_deploy = can_deploy

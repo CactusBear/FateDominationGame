@@ -1,6 +1,6 @@
 extends Control
 
-## 本地对局完整选人仪式控制器：配置人数/模式 -> 御主选取 -> 从者召唤 -> 3D 掷骰决序 -> 进入战局。
+## 本地对局完整选人仪式控制器：配置人数/模式 -> 3D 掷骰决序 -> 按顺位选取御主 -> 从者召唤 -> 自动进入战局。
 
 const MODE_INTERFACE = preload("res://scripts/selection/selection_mode.gd")
 const BATTLE_SCENE := "res://assets/scenes/game_scene/battle_board_v2.tscn"
@@ -24,6 +24,7 @@ const LoadingOverlay = preload("res://scripts/selection/visual/battle_loading_ov
 
 var modes: Array = []
 var session
+var _pick_order: Array = []
 var _next_player := 0
 var _bot := DummyBot.new()
 var _roster_signature: Array = []
@@ -147,12 +148,48 @@ func begin_selection() -> bool:
 	if not GameStart.declare_local_random_stream():
 		session = null
 		return false
+	_pick_order = session.player_ids.duplicate()
 	_next_player = 0
-	_enter_ritual_master_select()
+	_enter_ritual_dice()
 	return true
+
+func _enter_ritual_dice() -> void:
+	_stage = "dice"
+	setup_layer.visible = false
+	backdrop.visible = false
+	ritual_stage.visible = true
+	var view = DICE_ORDER_SCENE.instantiate()
+	_mount_view(view)
+	var dice_players: Array = []
+	for pid in session.player_ids:
+		dice_players.append({
+			"player_id": int(pid),
+			"name": _local_player_label(int(pid)),
+			"ai": int(pid) != GameData.player_id,
+		})
+	view.configure(dice_players, {
+		"local_player_id": GameData.player_id,
+		"remote_mode": false,
+		"can_proceed": false,
+		"auto_proceed_seconds": 1.5,
+	})
+	view.turn_order_decided.connect(func(order: Array):
+		if session != null:
+			_pick_order = order.duplicate()
+			session.override_initial_order(_pick_order)
+	)
+	view.proceed_requested.connect(func(order: Array):
+		if session != null:
+			_pick_order = order.duplicate()
+			session.override_initial_order(_pick_order)
+			_next_player = 0
+			_enter_ritual_master_select()
+	)
 
 func _enter_ritual_master_select() -> void:
 	_advance_bots()
+	if session == null:
+		return
 	if session.is_complete():
 		_enter_ritual_summon()
 		return
@@ -162,24 +199,35 @@ func _enter_ritual_master_select() -> void:
 	ritual_stage.visible = true
 	var view = MASTER_SELECT_SCENE.instantiate()
 	_mount_view(view)
-	var current_id: int = session.player_ids[_next_player]
+	var current_id: int = int(_pick_order[_next_player])
 	var entries := _build_master_entries(GameStart.get_masters_can_use())
 	var available_names: Dictionary = {}
 	for m in session.available_masters(current_id):
 		available_names[m._name] = true
 	var taken: Array = []
+	var taken_owners: Dictionary = {}
+	for pid in session.assignments:
+		var chosen_m = session.assignments[pid].get("master", null)
+		if chosen_m != null:
+			taken_owners[str(chosen_m._name)] = _local_player_label(int(pid))
 	for entry in entries:
 		if not available_names.has(entry.id):
 			taken.append(entry.id)
+	var order_names: PackedStringArray = []
+	for pid in _pick_order:
+		var lbl := _local_player_label(int(pid))
+		order_names.append(("▶ " + lbl) if int(pid) == current_id else lbl)
 	view.configure(entries, taken, {
-		"title": "%s · 御主选取" % _local_player_label(current_id),
-		"subtitle": "MASTER  /  SELECTION  (%d/%d)" % [_next_player + 1, session.player_ids.size()],
+		"title": "%s · 御主选取（第 %d / %d 手）" % [_local_player_label(current_id), _next_player + 1, _pick_order.size()],
+		"subtitle": "选主顺位：" + " → ".join(order_names),
+		"hint": "排在你前面的 AI 已完成选取，标有「已选」的御主不可重复选择。" if not taken_owners.is_empty() else "你是第 1 顺位，优先选择你的御主！",
+		"taken_owners": taken_owners,
 		"confirm_text": "确认御主",
 	})
 	view.master_selected.connect(_on_visual_master_selected.bind(current_id))
 
 func _on_visual_master_selected(master_id: String, current_id: int) -> void:
-	if session == null or session.is_complete() or session.player_ids[_next_player] != current_id:
+	if session == null or session.is_complete() or int(_pick_order[_next_player]) != current_id:
 		return
 	var chosen = null
 	for candidate in session.available_masters(current_id):
@@ -192,14 +240,16 @@ func _on_visual_master_selected(master_id: String, current_id: int) -> void:
 		return
 	_next_player += 1
 	_advance_bots()
+	if session == null:
+		return
 	if session.is_complete():
 		_enter_ritual_summon()
 	else:
 		_enter_ritual_master_select()
 
 func _advance_bots() -> void:
-	while not session.is_complete() and _next_player < session.player_ids.size():
-		var bot_id: int = session.player_ids[_next_player]
+	while session != null and not session.is_complete() and _next_player < _pick_order.size():
+		var bot_id: int = int(_pick_order[_next_player])
 		if bot_id == GameData.player_id:
 			break
 		var master = _bot.pick_master(session, bot_id)
@@ -222,43 +272,12 @@ func _enter_ritual_summon() -> void:
 	view.configure({
 		"servant_texture": servant_tex,
 		"servant_title": servant_title,
-		"status_text": "御主契约已缔结 · 点击召唤你的从者",
-		"continue_text": "掷骰决定先后手",
+		"status_text": "全员御主选定完毕 · 点击召唤你的从者",
+		"continue_text": "立即进入战局",
 		"auto_transition_to_waiting": false,
+		"auto_continue_seconds": 1.8,
 	})
-	view.continue_requested.connect(_enter_ritual_dice)
-
-func _enter_ritual_dice() -> void:
-	_stage = "dice"
-	var view = DICE_ORDER_SCENE.instantiate()
-	_mount_view(view)
-	var assignments: Dictionary = session.get_assignments()
-	var dice_players: Array = []
-	for pid in session.player_ids:
-		var master = assignments.get(pid, {}).get("master", null)
-		var master_label := str(master.get_shown_name()) if master != null else ""
-		var base_name := _local_player_label(int(pid))
-		var label := "%s (%s)" % [base_name, master_label] if not master_label.is_empty() else base_name
-		dice_players.append({
-			"player_id": int(pid),
-			"name": label,
-			"ai": int(pid) != GameData.player_id,
-		})
-	view.configure(dice_players, {
-		"local_player_id": GameData.player_id,
-		"remote_mode": false,
-		"can_proceed": true,
-		"proceed_text": "进入战局",
-	})
-	view.turn_order_decided.connect(func(order: Array):
-		if session != null:
-			session.override_initial_order(order)
-	)
-	view.proceed_requested.connect(func(order: Array):
-		if session != null:
-			session.override_initial_order(order)
-		enter_battle()
-	)
+	view.continue_requested.connect(enter_battle)
 
 func enter_battle() -> void:
 	if _entering_battle:

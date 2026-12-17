@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 只处理一次已刷新停点的副本。目标名由本机生成，不接受客户端路径。
-const Paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+const Paths = preload("res://server/scripts/recovery_path_safety.gd")
 const Owned = preload("res://scripts/io/archive_delete.gd")
 
 static func capture(writer:MatchSaveFile) -> Dictionary:

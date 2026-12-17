@@ -28,6 +28,12 @@ func exec(player_id:int = -1, context:SessionContext = null):
 		return DrawCardFromPlDeckToHand.rejection(context, &"unknown_random_stream")
 	var count:int = shuffled.size()
 	# 成功后才发布到原容器；拒绝不搬牌、不清弃牌、不派事实或时点。
+	# 恢复牌库初始基线（与 card_deal_rules 中 deck 默认 concealed=false 一致），避免洗回重抽后残留弃牌暗置/关闭标记。
+	for card in shuffled:
+		if card is BaseCard:
+			card.set_concealed(false)
+		if card is BaseHandCard:
+			card.set_closed(false)
 	deck.append_array(shuffled)
 	discard.clear()
 	SetLocation.ReplayChanges.track_container(deck)

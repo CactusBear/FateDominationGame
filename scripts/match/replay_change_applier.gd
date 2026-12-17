@@ -119,6 +119,13 @@ func deleted_ids() -> Array:
 	ids.sort()
 	return ids
 
+## 旧时点容器可仍持有已注销的来源。仅交接弱引用记号，不重新绑定对象。
+func deleted_slots() -> Dictionary:
+	var slots := {}
+	for id in _deleted:
+		slots[id] = _bindings[id]
+	return slots
+
 func _bind(object_id: int, value) -> bool:
 	if object_id <= 0:
 		error = "绑定编号无效: " + str(object_id)

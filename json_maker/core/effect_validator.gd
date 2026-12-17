@@ -6,13 +6,17 @@ extends RefCounted
 ## 负责 options/funcs 互斥、作用域白名单、参数上下界、全树递归（含 options/script/build_effect/build_card）
 ## 以及 effect_numbers / option_quantity_index 引用与孤儿条目检查。
 
-var _maker
-var _owner
+var _owner_ref:WeakRef
+var _owner:
+	get: return _owner_ref.get_ref()
+var _maker_ref:WeakRef
+var _maker:
+	get: return _maker_ref.get_ref()
 
 
 func _init(maker, owner) -> void:
-	_maker = maker
-	_owner = owner
+	_maker_ref = weakref(maker)
+	_owner_ref = weakref(owner)
 
 
 func check_effect_shape(data:Dictionary, spec:Dictionary, where:String, obj_kind:String, current_kind:String) -> void:
@@ -39,7 +43,7 @@ func check_effect_shape(data:Dictionary, spec:Dictionary, where:String, obj_kind
 			continue
 		var is_pq := key == "power_query"
 		for i in data[key].size():
-			check_block(data[key][i], _pfx(where) + str(block.get("shown", key)) + " 第 " + str(i + 1) + " 步", is_pq)
+			check_block(data[key][i], _pfx(where) + str(block.get("shown", key)) + " 第 " + str(i + 1) + " 步", is_pq, is_pq and current_kind == "event")
 	if obj_kind == "effect":
 		var prob:Dictionary = EffectDescriptorCheck.describe_effects_problem([data])
 		if not bool(prob.get("ok", false)):
@@ -50,7 +54,7 @@ func check_effect_shape(data:Dictionary, spec:Dictionary, where:String, obj_kind
 		_check_option_qty_refs(data, where)
 
 
-func check_block(block, label:String, is_power_query:bool) -> void:
+func check_block(block, label:String, is_power_query:bool, event_root := false) -> void:
 	if not block is Dictionary:
 		_owner.add_error(label + " 应为对象")
 		return
@@ -64,8 +68,10 @@ func check_block(block, label:String, is_power_query:bool) -> void:
 	if func_name == "pay_magic":
 		_owner.add_error(label + " 的 pay_magic 为运行期内部操作，请改用 edit_magic")
 	if is_power_query:
+		if _maker.block_spec(func_name).get("event_root_only", false) and (not event_root or block.has("condition")):
+			_owner.add_error(label + " 的战场地利倍率只能直接放在事件牌威力计算最外层，不支持附加条件")
 		if not BoardPowerQuery.supports_descriptor(func_name):
-			_owner.add_error(label + " 在 power_query 中不支持操作「" + func_name + "」（仅允许 25 项只读白名单）")
+			_owner.add_error(label + " 在 power_query 中不支持操作「" + func_name + "」")
 	else:
 		if _maker.ops.is_power_only_op(func_name):
 			_owner.add_error(label + " 的威力计算块「" + func_name + "」只能写在 power_query 里")
@@ -73,11 +79,10 @@ func check_block(block, label:String, is_power_query:bool) -> void:
 			_owner.add_error(label + " 的操作「" + func_name + "」未登记在 AllOperations.TABLE 中")
 	var op:Dictionary = _maker.ops.operation_of(func_name)
 	var all_params:Array = op.get("params", [])
-	var vis_params:Array = _maker.ops.visible_params(func_name)
 	var required_count := 0
-	for p in vis_params:
-		if bool(p.required):
-			required_count += 1
+	for i in all_params.size():
+		if not _maker.ops.is_internal_param(all_params[i]) and bool(all_params[i].required):
+			required_count = i + 1
 	var params = block.get("parameters", [])
 	if not params is Array:
 		_owner.add_error(label + " 的 parameters 应为列表")
@@ -85,15 +90,23 @@ func check_block(block, label:String, is_power_query:bool) -> void:
 	if not op.is_empty():
 		if params.size() < required_count:
 			_owner.add_error(label + "（" + func_name + "）参数不足：至少需要 " + str(required_count) + " 个")
-		if params.size() > all_params.size():
+		if not op.get("variadic", false) and params.size() > all_params.size():
 			_owner.add_error(label + "（" + func_name + "）参数过多：最多允许 " + str(all_params.size()) + " 个")
 	if block.has("condition") and block.condition is Dictionary:
 		if not (block.condition.size() == 1 and block.condition.has("self_var")):
 			check_block(block.condition, label + " 的条件", is_power_query)
 	var opt_pos:Array = _maker.ops.option_params().get(func_name, [])
 	var script_pos:Array = _maker.ops.container_params().get(func_name, [])
+	var custom_cards:Array = _maker.schema._custom_cards_of_block(block, _maker.ops)
 	for i in params.size():
 		var p = params[i]
+		if i < all_params.size() and _maker.ops.is_internal_param(all_params[i]) and p != null:
+			_owner.add_error(label + " 的第 %d 个参数供运行时使用，请省略或留空" % (i + 1))
+		if custom_cards.any(func(hit): return is_same(hit.card, p)):
+			continue
+		if i < all_params.size() and _maker.param_kind(func_name, all_params[i].name) == "effect_number_only":
+			if not (p is Dictionary and p.size() == 1 and p.has("number_index")):
+				_owner.add_error(label + " 的倍率必须引用效果数字")
 		if opt_pos.has(i) and p is Array:
 			for oi in p.size():
 				if p[oi] is Dictionary:
@@ -111,7 +124,7 @@ func check_block(block, label:String, is_power_query:bool) -> void:
 			_owner.check_object(p, _maker.item_spec("effect"), label + " 内嵌效果", "effect")
 			continue
 		_check_param_deep(p, label + " 第 " + str(i + 1) + " 个参数", is_power_query)
-	for hit in _maker.schema._custom_cards_of_block(block, _maker.ops):
+	for hit in custom_cards:
 		_owner.check_object(hit.card, _maker.kind_spec(str(hit.kind)), label + " 的自定义牌", str(hit.kind))
 
 

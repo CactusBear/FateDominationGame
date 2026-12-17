@@ -41,9 +41,10 @@ static func breakdown(player_id:int = -1, preview_power:int = 0, preview_cards:A
 	#场上明置的事件牌与局势牌声明的威力加成（协同、占领高地、对未来的憧憬等）。
 	#单独一项而不并进 power：并进去的话战报只会显示一个变大的"出牌威力"，
 	#玩家看不出这几点是哪张场上牌给的，也无法核对
-	var board = BoardPowerQuery.total(id, preview_cards, preview_hidden)
-	#地利的两条例外（战区声明不提供地利、只有部署到该位置才算）都在这个查询里处理
-	var benefit = GetEffectiveLocationBenefit.new().exec(id)
+	var resolved := BoardPowerQuery.breakdown(id, preview_cards, preview_hidden, preview_power)
+	var board:int = resolved.total
+	bonus += resolved.bonus
+	var benefit:int = resolved.location_benefit
 	return {
 		"power": base_power,
 		"bonus": bonus,

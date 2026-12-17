@@ -6,16 +6,16 @@ extends RefCounted
 const Shape := preload("res://json_maker/json_style.gd")
 
 var ui
-var canvas
+var canvas:
+	get: return ui.block_canvas
 
 
-func _init(owner_ui, owner_canvas) -> void:
+func _init(owner_ui) -> void:
 	ui = owner_ui
-	canvas = owner_canvas
 
 
 func option_mouths(wrap:VBoxContainer, slot:Dictionary, color:Color) -> void:
-	for oi in slot.items.size():
+	for oi in slot.get("items", []).size():
 		var idx = oi
 		var item:Dictionary = slot.items[oi]
 		var head := PanelContainer.new()
@@ -71,6 +71,9 @@ func option_mouths(wrap:VBoxContainer, slot:Dictionary, color:Color) -> void:
 	add.name = "AddOption"
 	add.text = "＋ 再加一个选项"
 	add.pressed.connect(func():
+		if slot.s != "options":
+			slot.clear()
+			slot.merge({"s": "options", "items": []})
 		slot.items.append({"opt": {"shown_option_name": "选项" + str(slot.items.size() + 1)}, "keys": ["shown_option_name", "funcs"], "body": [], "reqs": []})
 		ui._refresh_scripts())
 	add_row.add_child(add)

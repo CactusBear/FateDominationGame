@@ -11,9 +11,8 @@ extends RefCounted
 static func can_play(card, player_data:Dictionary) -> bool:
 	if card == null or not board_allows(card, player_data):
 		return false
-	#"需加入攻击"的牌只能靠 add_attack / add_skill 进场，常规出牌一律拒绝
-	if card.get("_need_extra_play") == true:
-		return false
+	#"_need_extra_play"（仅限作为常规出牌批次的追加牌打出）由 RegularPlay 批次层校验，
+	#不在单卡入口一刀切拦截，避免误拒效果内通过 PlayAttack / PlaySkill 打出的卡牌。
 	var reqs = card.get("_play_requirements")
 	if !(reqs is Array) or (reqs as Array).is_empty():
 		return true

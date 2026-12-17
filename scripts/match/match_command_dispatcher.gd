@@ -201,8 +201,14 @@ func _dispatch(seat: int, kind: String, args: Dictionary):
 			var origin: BaseLocation = data.get("location")
 			var steps: int = target_index - MapData.areas.find(origin.get_from())
 			var outcome = _invoke("move", [steps, seat])
+			var landed: BaseLocation = data.get("location") as BaseLocation
+			var moved_ok: bool = _accepted(outcome) or (outcome == null and landed != null and landed != origin and landed.get_from() == target)
+			if not moved_ok:
+				if landed != origin:
+					revision_delta += 1
+				return _reject("移动失败")
 			revision_delta += 1
-			return outcome
+			return true
 		"play_group":
 			if args.size() != 2 or not args.get("cards") is Array or not args.get("hidden") is Array or EffectManager.is_waiting_for_choice():
 				return _reject("出牌参数无效或正在等待效果")
@@ -232,7 +238,9 @@ func _dispatch(seat: int, kind: String, args: Dictionary):
 			var area = _ids.object_for(args.area)
 			if not area is BaseMapArea or not DeployRules.deployable_areas().has(area):
 				return _reject("目标战区不可部署")
-			if not _accepted(_invoke("deploy_to_area", [area, seat])):
+			var deploy_outcome = _invoke("deploy_to_area", [area, seat])
+			var deployed_loc: BaseLocation = data.get("location") as BaseLocation
+			if not _accepted(deploy_outcome) and not (deployed_loc != null and deployed_loc.get_from() == area):
 				return _reject("部署失败")
 		_:
 			return _reject("不支持该对局指令")

@@ -11,14 +11,35 @@ static func load_identity_preferences(screen) -> void:
 			screen._saved_identity_profile = profile.duplicate(true)
 	var preference := ConfigFile.new()
 	if preference.load(screen.identity_profile_path.get_basename() + "-input.cfg") == OK:
-		var last = preference.get_value("input", "username", "")
-		if last is String and username_error(last).is_empty():
-			screen.get_node("%Identity/Username").text = last
+		var last_user = preference.get_value("input", "username", "")
+		if last_user is String and username_error(last_user).is_empty():
+			screen.get_node("%Identity/Username").text = last_user
+		var last_nick = preference.get_value("input", "nickname", "")
+		if last_nick is String and not last_nick.strip_edges().is_empty():
+			screen.get_node("%Connection/Name").text = last_nick
+	var current_user:String = screen.get_node("%Identity/Username").text
+	if not current_user.is_empty():
+		username_changed(screen, current_user)
+
+static func bind_identity_inputs(screen) -> void:
+	var username_box = screen.get_node("%Identity/Username")
+	var nickname_box = screen.get_node("%Connection/Name")
+	username_box.focus_exited.connect(func(): remember_identity_inputs(screen))
+	username_box.text_submitted.connect(func(_v:String): remember_identity_inputs(screen))
+	username_box.text_changed.connect(func(v:String):
+		username_changed(screen, v)
+		if username_error(v).is_empty(): remember_identity_inputs(screen)
+	)
+	nickname_box.focus_exited.connect(func(): remember_identity_inputs(screen))
+	nickname_box.text_submitted.connect(func(_v:String): remember_identity_inputs(screen))
+	nickname_box.text_changed.connect(func(v:String):
+		if not v.strip_edges().is_empty(): remember_identity_inputs(screen)
+	)
 
 static func persist_authenticated_identity(screen) -> void:
 	if not screen.session.identity_authenticated: return
 	var profile:Dictionary = {"username":screen.session.identity_profile.username, "nickname":screen.session.identity_profile.nickname}
-	if profile != screen._saved_identity_profile and preload("res://scripts/net/server/server_console_channel.gd").write_json(screen.identity_profile_path, profile) == OK:
+	if profile != screen._saved_identity_profile and preload("res://server/scripts/server_console_channel.gd").write_json(screen.identity_profile_path, profile) == OK:
 		screen._saved_identity_profile = profile
 
 static func read_guard_config(screen) -> Dictionary:
@@ -82,21 +103,35 @@ static func username_error(value:String) -> String:
 
 static func prepare_identity(screen) -> bool:
 	if not validate_username(screen): return false
+	remember_identity_inputs(screen)
 	if not screen.session.configure_identity(screen.identity_key_path, screen.get_node("%Identity/Username").text, screen.get_node("%Connection/Name").text):
 		screen.status.text = screen.session.error
 		return false
 	return true
 
 static func remember_username(screen) -> void:
+	remember_identity_inputs(screen)
+
+static func remember_identity_inputs(screen) -> void:
 	var username_box = screen.get_node_or_null("%Identity/Username")
-	if username_box == null: return
-	var value:String = username_box.text
-	if not username_error(value).is_empty(): return
+	var nickname_box = screen.get_node_or_null("%Connection/Name")
+	var user_val:String = username_box.text if username_box != null else ""
+	var nick_val:String = nickname_box.text.strip_edges() if nickname_box != null else ""
+	var user_ok:bool = username_error(user_val).is_empty()
+	var nick_ok:bool = not nick_val.is_empty()
+	if not user_ok and not nick_ok: return
 	var path:String = screen.identity_profile_path.get_basename() + "-input.cfg"
 	var pref := ConfigFile.new()
-	if pref.load(path) == OK and pref.get_value("input", "username", "") == value: return
+	pref.load(path)
+	var changed := false
+	if user_ok and str(pref.get_value("input", "username", "")) != user_val:
+		pref.set_value("input", "username", user_val)
+		changed = true
+	if nick_ok and str(pref.get_value("input", "nickname", "")) != nick_val:
+		pref.set_value("input", "nickname", nick_val)
+		changed = true
+	if not changed: return
 	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir())) != OK: return
-	pref.set_value("input", "username", value)
 	pref.save(path)
 
 static func username_changed(screen, value:String) -> void:
@@ -111,3 +146,38 @@ static func validate_username(screen) -> bool:
 		username_box.grab_focus()
 		return false
 	return true
+
+static func reset_idle_session_for_host(screen) -> void:
+	var s = screen.session
+	if s.match_authority.started or s._restore_in_progress or s._begin_in_progress or s._request_reset_in_progress:
+		return
+	if s.authority_host != null or s._host or s.transport.is_connected_to_host() or s.transport.is_connecting():
+		screen._service_picker.reset_room()
+		s.close()
+		screen._signal.close()
+		screen._p2p.close()
+
+static func format_rejection(reason:String) -> String:
+	if reason == "该认证身份已在房间在线":
+		return "该认证身份已在房间在线（同一台电脑双开请使用不同测试目录，避免共用同一本地密钥）"
+	return reason
+
+static func format_host_failure(prefix:String, result:Error, detail:String) -> String:
+	var d := detail.strip_edges()
+	return prefix + (d if not d.is_empty() else error_string(result))
+
+static func signal_host_ready_text(screen) -> String:
+	return "房间码已生成，正在启动本机房间，请稍候出现成员后再邀请" if screen.session.view.is_empty() else "房间已创建，可以复制邀请给朋友"
+
+static func refresh_signal_status(screen) -> void:
+	if screen.get_node("%Protocol/NetworkMode").selected != 3 or screen.session.connection_driver != screen._signal:
+		return
+	if screen.session.identity_authenticated and not screen.session.view.get("members",[]).is_empty() and not screen._signal.room_code.is_empty():
+		screen._service_picker.remember(screen._signal.service_url())
+	if not screen._signal.error.is_empty():
+		screen.status.text = "联机连接失败：" + screen._signal.error
+	elif screen._signal.room_code.is_empty():
+		var diagnostic: Dictionary = screen._signal.diagnostics()
+		screen.status.text = "正在等待联机建房回执" if diagnostic.request_sent else "正在连接联机服务，尚未取得房间码"
+	elif screen.session.view.is_empty() and screen.session.authority_host != null:
+		screen.status.text = signal_host_ready_text(screen)

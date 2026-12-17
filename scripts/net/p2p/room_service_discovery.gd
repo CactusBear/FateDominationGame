@@ -23,13 +23,41 @@ func question() -> PackedByteArray:
 	packet.append_array(labels(SERVICE)); packet.append_array(PackedByteArray([0,12,128,1]))
 	return packet
 
-func search() -> bool:
-	if udp.bind(0,"0.0.0.0")!=OK:return false
+func _is_private_ipv4(ip:String) -> bool:
+	var octets:=ip.split(".")
+	if octets.size()!=4:return false
+	for part in octets:
+		if str(int(part))!=part or int(part)<0 or int(part)>255:return false
+	var first:=int(octets[0]);var second:=int(octets[1])
+	return first==10 or (first==192 and second==168) or (first==172 and second>=16 and second<=31)
+
+func send_queries() -> bool:
+	var packet:=question()
+	var sent:=false
 	udp.set_dest_address(GROUP,5353)
-	var sent:=udp.put_packet(question())==OK
+	sent = udp.put_packet(packet)==OK or sent
 	udp.set_broadcast_enabled(true)
 	udp.set_dest_address("255.255.255.255",LAN_PORT)
-	return udp.put_packet(question())==OK or sent
+	sent = udp.put_packet(packet)==OK or sent
+	# 本机与各私网网卡定向探测：避免代理 TUN/虚拟网卡（如 198.18.0.1）截走受限广播。
+	var targets:Array[String]=["127.0.0.1"]
+	for iface in IP.get_local_interfaces():
+		for raw_ip in iface.addresses:
+			var ip:String=str(raw_ip)
+			if not _is_private_ipv4(ip):continue
+			if not targets.has(ip):targets.append(ip)
+			var parts:PackedStringArray=ip.split(".")
+			var subnet_bcast:="%s.%s.%s.255"%[parts[0],parts[1],parts[2]]
+			if not targets.has(subnet_bcast):targets.append(subnet_bcast)
+	for dest in targets:
+		udp.set_dest_address(dest,LAN_PORT)
+		sent = udp.put_packet(packet)==OK or sent
+	return sent
+
+func search() -> bool:
+	udp.close()
+	if udp.bind(0,"0.0.0.0")!=OK:return false
+	return send_queries()
 
 func advertise(address:String, service_port:int) -> void:
 	if address.begins_with("127.") or address=="::1":return

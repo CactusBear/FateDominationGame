@@ -1,5 +1,6 @@
 extends RefCounted
 
+const CardZoneGate = preload("res://scripts/system/effect_manager/card_zone_gate.gd")
 const RuntimeState = preload("res://scripts/system/effect_manager/runtime_state.gd")
 
 var rt: RuntimeState = null
@@ -33,24 +34,7 @@ func ability_is_disabled(effect:BaseEffect) -> bool:
 	return not PlayRules.board_allows_effect(effect)
 
 func _hidden_passive_source(effect:BaseEffect):
-	if effect == null or effect._is_manual or effect._need_activate or not effect._is_pure_passive:
-		return null
-	var owner = effect.from.get_ref() if effect.from is WeakRef else effect.from
-	if not owner is BaseCard:
-		return null
-	var card:BaseCard = owner
-	if card._is_revealed:
-		return null
-	var hidden:bool = card._is_concealed or card is BaseSkill
-	if not hidden:
-		#手牌与牌库里的牌对他人不可见，与明暗无关；按真实区判定，不按名字猜
-		var owner_id:int = CardZones.owner_of(card)
-		if owner_id >= 0:
-			var pl:Dictionary = GameData.player_data_library.get(owner_id, {})
-			hidden = (pl.get("hand_cards", []) as Array).has(card) or (pl.get("deck", []) as Array).has(card)
-	if not hidden:
-		return null
-	return card
+	return CardZoneGate.hidden_passive_source(effect)
 
 func _show_changed_hidden_passive(effect:BaseEffect) -> void:
 	var card = _hidden_passive_source(effect)
@@ -59,7 +43,7 @@ func _show_changed_hidden_passive(effect:BaseEffect) -> void:
 	ShowCards.new().exec([card], [], "展示")
 	card.mark_revealed()
 
-func card_state_allows(effect:BaseEffect) -> bool:
+func card_state_allows(effect:BaseEffect, matched_time_points:Array = [], source = null) -> bool:
 	if ability_is_disabled(effect):
 		return false
 	#声明了每局限一次的效果，本局已经触发过就不再进决断队列
@@ -80,7 +64,7 @@ func card_state_allows(effect:BaseEffect) -> bool:
 	if owner is BaseBuff and !(owner as BaseBuff)._is_active:
 		return false
 	if owner is BaseBuff and owner._values.has("bound_upgrade_skill"):
-		var master = GameDataManager.get_player_data(effect._trigger_player_id).get("master")
+		var master = GameDataManager.find_player_data(effect._trigger_player_id).get("master")
 		var unlocked:bool = false
 		if master is BaseMaster:
 			for skill in master._upgrade_skill:
@@ -94,10 +78,10 @@ func card_state_allows(effect:BaseEffect) -> bool:
 		if effect._is_pure_passive and not effect._is_manual and not effect._need_activate:
 			return true
 		return not owner._is_concealed or effect._allow_while_concealed
+	if owner is BaseHandCard:
+		return CardZoneGate.hand_card_allows(effect, owner as BaseHandCard, matched_time_points if source == owner else [])
 	if !effect._need_activate:
 		return true
-	if owner is BaseHandCard:
-		return (owner as BaseHandCard)._is_activating
 	return true
 
 func get_matched_time_points(effect:BaseEffect) -> Array:

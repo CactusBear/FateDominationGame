@@ -248,7 +248,7 @@ func _attach_identity_warning(parent:Node, obj:Dictionary, key:String, edit:Line
 
 func _number_field(row:HBoxContainer, obj:Dictionary, key:String, field:Dictionary) -> void:
 	if not obj.get(key) is Dictionary:
-		obj[key] = ui.maker._default_of(field)
+		obj[key] = ui.maker.schema.default_of(field)
 	var nd:Dictionary = obj[key]
 	var wrap := VBoxContainer.new()
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -365,6 +365,8 @@ func _image_field(row:HBoxContainer, obj:Dictionary, key:String, field:Dictionar
 	var preview = card_thumbnail(shown, ui.path.get_base_dir())
 	if preview.texture != null:
 		row.add_child(preview)
+	else:
+		preview.free()
 	var lab:Label = ui._label(shown if shown != "" else "还没选图", 13, ui.C_TEXT if shown != "" else ui.HINT)
 	lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lab.clip_text = true

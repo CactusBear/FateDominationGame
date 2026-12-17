@@ -18,6 +18,9 @@ var local_player_id := 0
 var ai_enabled := true
 var remote_mode := false
 var can_proceed := true
+var auto_proceed_seconds := 0.0
+var _auto_proceed_token := 0
+var _order_shown := false
 var authority = Authority.new()
 var cards: Dictionary = {}
 var actors: Dictionary = {}
@@ -70,6 +73,9 @@ func configure(player_entries: Array, options: Dictionary = {}) -> void:
 	remote_mode = bool(options.get("remote_mode", false))
 	ai_enabled = bool(options.get("ai_enabled", not remote_mode))
 	can_proceed = bool(options.get("can_proceed", true))
+	auto_proceed_seconds = maxf(0.0, float(options.get("auto_proceed_seconds", 0.0)))
+	_auto_proceed_token += 1
+	_order_shown = false
 	proceed_button.text = str(options.get("proceed_text", "进入战局"))
 	proceed_button.visible = false
 	_decided_order.clear()
@@ -117,7 +123,7 @@ func set_can_proceed(enabled: bool, label_text: String = "") -> void:
 		if not label_text.is_empty():
 			proceed_button.text = label_text
 		proceed_button.disabled = not can_proceed
-		if not _decided_order.is_empty():
+		if not _decided_order.is_empty() and auto_proceed_seconds <= 0.0:
 			proceed_button.visible = true
 
 ## 联机权威状态同步：dice_state 包含 round_id / started / targets / order / completed。
@@ -278,6 +284,9 @@ func _on_order_ready(order: Array) -> void:
 	turn_order_decided.emit(order)
 
 func _show_order(order: Array) -> void:
+	if _order_shown:
+		return
+	_order_shown = true
 	_decided_order = order.duplicate()
 	var names: PackedStringArray = []
 	for i in order.size():
@@ -286,10 +295,21 @@ func _show_order(order: Array) -> void:
 		if cards.has(pid):
 			cards[pid].get_node("Result").text = "%d 点 · 第 %d 手" % [score, i + 1]
 			names.append(cards[pid].get_node("Name").text)
-	status_label.text = "先后手已决定：" + " → ".join(names)
 	roll_button.visible = false
-	proceed_button.visible = true
-	proceed_button.disabled = not can_proceed
+	if auto_proceed_seconds > 0.0:
+		status_label.text = "顺位已决定：" + " → ".join(names) + " · 即将进入御主选取…"
+		proceed_button.visible = false
+		_auto_proceed_token += 1
+		var token := _auto_proceed_token
+		get_tree().create_timer(auto_proceed_seconds).timeout.connect(func():
+			if token != _auto_proceed_token or not is_inside_tree():
+				return
+			proceed_requested.emit(_decided_order.duplicate())
+		)
+	else:
+		status_label.text = "先后手已决定：" + " → ".join(names)
+		proceed_button.visible = true
+		proceed_button.disabled = not can_proceed
 
 func _refresh_remote_roll_button() -> void:
 	var has_local := actors.has(local_player_id)

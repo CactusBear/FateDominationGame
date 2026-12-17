@@ -188,7 +188,7 @@ static func field_items(rec, object: Object, type_str: String, skip_runtime: boo
 	return items
 
 
-static func value_code(rec, value, record_content: bool, allow_allocate: bool = true) -> Array:
+static func value_code(rec, value, record_content: bool, allow_allocate: bool = true, retired: Dictionary = {}) -> Array:
 	if value is Array or value is Dictionary:
 		var cid: int = ensure_reference(rec, value) if allow_allocate else known_id(rec, value)
 		if cid <= 0:
@@ -220,12 +220,13 @@ static func value_code(rec, value, record_content: bool, allow_allocate: bool = 
 		var target = value.get_ref()
 		if target == null:
 			return ["w", 0]
-		var target_code: Array = value_code(rec, target, false, allow_allocate)
+		var target_code: Array = value_code(rec, target, false, allow_allocate, retired)
 		if not rec.error.is_empty() or target_code.is_empty() or target_code == MISSING:
 			return target_code
 		return ["w", int(target_code[1])]
 	if value is Object:
 		var oid: int = ensure_reference(rec, value) if allow_allocate else known_id(rec, value)
+		if oid <= 0 and not allow_allocate: oid = retired.get(value, 0)
 		if oid <= 0:
 			return MISSING.duplicate() if not allow_allocate else []
 		return ["r", oid]
@@ -248,19 +249,19 @@ static func value_code(rec, value, record_content: bool, allow_allocate: bool = 
 	return []
 
 
-static func content_code(rec, container, allow_allocate: bool = true) -> Array:
+static func content_code(rec, container, allow_allocate: bool = true, retired: Dictionary = {}) -> Array:
 	var items: Array = []
 	if container is Array:
 		for item in container:
-			var code: Array = value_code(rec, item, false, allow_allocate)
+			var code: Array = value_code(rec, item, false, allow_allocate, retired)
 			if not rec.error.is_empty() or code.is_empty() or (not allow_allocate and code == MISSING):
 				return []
 			items.append(code)
 		return ["l", items]
 	var pairs: Array = []
 	for key in container:
-		var key_code: Array = value_code(rec, key, false, allow_allocate)
-		var val_code: Array = value_code(rec, container[key], false, allow_allocate)
+		var key_code: Array = value_code(rec, key, false, allow_allocate, retired)
+		var val_code: Array = value_code(rec, container[key], false, allow_allocate, retired)
 		if not rec.error.is_empty() or key_code.is_empty() or val_code.is_empty() or (not allow_allocate and (key_code == MISSING or val_code == MISSING)):
 			return []
 		pairs.append([key_code, val_code])

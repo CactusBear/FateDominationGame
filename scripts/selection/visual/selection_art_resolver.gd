@@ -11,6 +11,7 @@ static func clear_cache() -> void:
 static func load_texture(path: String) -> Texture2D:
 	if path.is_empty():
 		return null
+	path = LoadHelper.image_path(path)
 	if _texture_cache.has(path):
 		return _texture_cache[path]
 	var tex: Texture2D = null
@@ -117,4 +118,5 @@ static func _find_portrait_near(anchor_path: String) -> String:
 	return ""
 
 static func _exists(path: String) -> bool:
-	return FileAccess.file_exists(path) or ResourceLoader.exists(path)
+	var resolved := LoadHelper.image_path(path)
+	return FileAccess.file_exists(resolved) or ResourceLoader.exists(resolved)

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const InitialStateCapture = preload("res://scripts/match/replay_initial_state.gd")
+const RoundEndCleanup = preload("res://scripts/system/round_end_cleanup.gd")
 const DISPATCHING_GAME_START := "dispatching_game_start"
 const AFTER_GAME_START := "after_game_start"
 
@@ -163,67 +164,56 @@ static func resume_round_start(gp, state:Dictionary, context:SessionContext) -> 
 
 
 static func end_round_body(gp, context:SessionContext, serial:int) -> void:
+	if gp.is_game_over:
+		return
 	gp.current_phase_index = -1
 	gp.current_phase_player_index = 0
 	gp.current_player_id = -1
 	TimePointChecker.set_phase_time_points([TimePoints.DAY], context)
-	if not gp._progress_context_valid(context):
+	var valid:Callable = func() -> bool:
+		return gp._progress_context_valid(context) and serial == gp._session_serial and not gp.is_game_over
+	if not valid.call():
 		return
-	TimePointChecker.global_time_point([TimePoints.DAY_END], null, context)
+	# 步骤2：将每名御主移出版图（先记录 last_turn_location 并清除交战标记）。
+	if not RoundEndCleanup.remove_players_from_board(context, valid):
+		return
 	if not await gp._wait_round_choices(context, serial):
 		return
+	# 步骤3：弃置所有激活的局势牌与事件牌，清除回合级【败北】并还原地利基线。
+	if not RoundEndCleanup.clear_board_cards_and_round_states(context, valid):
+		return
+	if not await gp._wait_round_choices(context, serial):
+		return
+	# 步骤4-5：保持激活残留牌、移出已使用的卡牌级 <每局游戏限一次> 牌、关闭其余非残留牌，
+	# 在 RoundEndCleanup.cleanup_played_cards 内完成回合数值还原后再同步威力与加成基线。
+	var played_ids:Array = RoundEndCleanup.played_cleanup_player_ids()
+	if not await RoundEndCleanup.cleanup_played_cards(gp, played_ids, context, valid, true):
+		return
+	# 步骤6：结算“回合结束时”效果（含到期效果注销与阶段禁令清理）。
+	TimePointChecker.global_time_point([TimePoints.DAY_END], null, context)
+	if not await gp._wait_round_choices(context, serial) or not valid.call():
+		return
+	# 高潮淘汰与淘汰后的残留牌收尾。
 	if gp.climax_keep_counts.has(gp.current_round):
 		TimePointChecker.global_time_point([TimePoints.CLIMAX_START], null, context)
-		if not await gp._wait_round_choices(context, serial):
+		if not await gp._wait_round_choices(context, serial) or not valid.call():
 			return
 		ClimaxResolver.new().exec(gp.climax_keep_counts[gp.current_round], context)
-		if not await gp._wait_round_choices(context, serial):
+		if not await gp._wait_round_choices(context, serial) or not valid.call():
 			return
 		TimePointChecker.global_time_point([TimePoints.CLIMAX_END], null, context)
-		if not await gp._wait_round_choices(context, serial):
+		if not await gp._wait_round_choices(context, serial) or not valid.call():
 			return
+		var newly_out_ids:Array = RoundEndCleanup.eliminated_residual_player_ids()
+		if not newly_out_ids.is_empty():
+			if not await RoundEndCleanup.cleanup_played_cards(gp, newly_out_ids, context, valid, false):
+				return
 	if gp.current_round == gp.total_rounds.number or GameDataManager.get_active_player_ids().size() <= 1:
 		gp._round_end_running = false
 		gp.end_game(VictoryResolver.new().exec(gp.last_battle_result), context)
 		return
-	for id in GameDataManager.get_active_player_ids():
-		if not gp._progress_context_valid(context):
-			return
-		var player_data:Dictionary = GameDataManager.find_player_data(id)
-		if player_data.is_empty(): return
-		var original_location = player_data.get("location")
-		SetPlayerData.new().exec("last_turn_location", original_location, id, context)
-		SetPlayerData.new().exec("is_battle", false, id, context)
-		var removed:Variant = preload("res://scripts/system/operation_router.gd").exec_registered("remove_from_board", [id, context], context)
-		if not gp._progress_context_valid(context) or serial != gp._session_serial or not is_same(player_data, GameDataManager.find_player_data(id)):
-			return
-		if original_location != null and (typeof(removed) != TYPE_BOOL or not removed):
-			return
-		var discarded:Dictionary = await gp.wait_progress_operation(gp.start_progress_operation("discard_played_cards", [id], context), false)
-		if not discarded.get("ok", false) or not gp._progress_context_valid(context):
-			return
-		preload("res://scripts/system/operation_router.gd").exec_registered("sync_power", [id], context)
-		if not gp._progress_context_valid(context):
-			return
-		(player_data["total_power_bonus"] as BaseNumber).set_num(BaseNumber.new(0))
-	if not gp._progress_context_valid(context):
-		return
-	if not DefeatBuff.clear_all(context): return
-	if not gp._progress_context_valid(context):
-		return
-	var cleared_situation:Dictionary = SituationResolver.new().clear_all(context)
-	if not cleared_situation.ok: return
-	if not gp._progress_context_valid(context):
-		return
-	var cleared_events:Dictionary = EventResolver.new().clear_all(context)
-	if not cleared_events.ok: return
-	if not gp._progress_context_valid(context):
-		return
-	preload("res://scripts/system/operation_router.gd").exec_registered("restore_location_benefits", [], context)
-	if not gp._progress_context_valid(context):
-		return
 	preload("res://scripts/system/operation_router.gd").exec_registered("change_pl_order", [null, BaseNumber.new(-1)], context)
-	if not gp._progress_context_valid(context):
+	if not valid.call():
 		return
 	gp._round_end_running = false
 	gp.start_round(context)

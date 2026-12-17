@@ -34,8 +34,8 @@ from tools.diagnostics.legal_extension_control import CAPABILITY_GD, HELPER_CPP
 ENGINE_SHA = 'ab1824f85bfd8e0e4128182c000c4003a3e042245b2967848d089b2a04b22424'
 DLL_SHA = '92a42bd2860af19ca432321400bdaa514a2a9c11f9289a43c76e19a2e2bd68cd'
 REV = 'ed1daf0bf001b61586d9930840f2f1394092c079'
-EXT = 'addons/fate_server_signals/fate_server_signals.gdextension'
-DLL = 'addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll'
+EXT = 'server/native/fate_server_signals/fate_server_signals.gdextension'
+DLL = 'server/native/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll'
 METHODS = {'FateServerSignals':['enable','protect_worker','disable','take_request'],
            'FateProcessOwner':['available','spawn','state','verify','terminate','release'],
            'FateAtomicFileReplace':['replace_validated_file'],
@@ -81,7 +81,7 @@ int wmain(int argc,wchar_t**argv){
 }
 '''
 
-PROTOTYPE_GD = '''extends "res://scripts/net/server/server_bootstrap.gd"
+PROTOTYPE_GD = '''extends "res://server/scripts/server_bootstrap.gd"
 const REQUIRED = __METHODS__
 func _ready() -> void:
     var before: Array = []
@@ -177,7 +177,7 @@ def prepare(root, source):
     (native/'fate_server_signals.gdextension').write_text(text,encoding='utf-8',newline='\n')
     (project/'prototype.gd').write_text(PROTOTYPE_GD.replace('__METHODS__',json.dumps(METHODS)),encoding='utf-8',newline='\n')
     (project/'prototype.tscn').write_text('[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://prototype.gd" id="1"]\n[node name="Prototype" type="Node"]\nscript = ExtResource("1")\n',encoding='utf-8',newline='\n')
-    p=project/'project.godot';p.write_text(p.read_text(encoding='utf-8').replace('res://assets/scenes/main_menu/server_bootstrap.tscn','res://prototype.tscn'),encoding='utf-8',newline='\n')
+    p=project/'project.godot';p.write_text(p.read_text(encoding='utf-8').replace('res://server/scenes/server_bootstrap.tscn','res://prototype.tscn'),encoding='utf-8',newline='\n')
     if any(sha(source/r)!=h for r,h in hashes.items()): raise RuntimeError('source drift while preparing')
     files={p.relative_to(root).as_posix():sha(p) for p in root.rglob('*') if p.is_file()}
     save(root/'input-manifest.json',{'source':str(source),'source_files':hashes,'files':files,'external_descriptor':str(native/'fate_server_signals.gdextension'),'mapping':{'windows.x86_64':Path(DLL).name},'cache_before':False})
@@ -287,7 +287,7 @@ def negative_contract(result, text, *, require_script_backtrace=True):
     return (negative_passed(result['exit'],text,expected_exit=2,reason=reason,allowed_errors=allowed)
             and 'at: parse_string (core/io/json.cpp:629)' in text
             and 'at: push_error (core/variant/variant_utility.cpp:1023)' in text
-            and (not require_script_backtrace or re.search(r'\[0\] _signal_fail \(res://scripts/net/server/server_bootstrap.gd:\d+\)',text) is not None))
+            and (not require_script_backtrace or re.search(r'\[0\] _signal_fail \(res://server/scripts/server_bootstrap.gd:\d+\)',text) is not None))
 
 def capabilities(sample, runner, godot, env, helper, *, descriptor=None, project_override=True, label='native-four-capabilities'):
     script=sample/'capabilities.gd'

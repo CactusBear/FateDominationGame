@@ -498,8 +498,12 @@
               "self_prepare_phase"
 			],
 			"priority": 0,
+			"is_manual": true,
 			"is_pure_passive": false,
 			"is_residue": false,
+			"max_choices": 1,
+			"max_total_uses": 1,
+			"reset_counts_each_round": true,
 			"effect_numbers": [
 			  {
 				"number": 2,
@@ -512,64 +516,34 @@
 				"is_pure_number": true
 			  }
 			],
-			"funcs": [
+			"funcs": [],
+			"options": [
 			  {
-				"func_name": "get_player_buffs",
-				"parameters": [],
-				"var_index": 0
-			  },
-			  {
-				"func_name": "get_objects_by_name_fr_arr",
-				"parameters": [
-				  "corrupted_grail",
+				"shown_option_name": "花费2点魔力，获得2点战果",
+				"activation_requirements": [
 				  {
-					"self_var": 0
+					"message": "已激活【被污染的圣杯】，无法发动【黑泥】",
+					"funcs": [
+					  {"func_name": "get_player_buffs", "parameters": [], "var_index": 0},
+					  {"func_name": "get_objects_by_name_fr_arr", "parameters": ["corrupted_grail", {"self_var": 0}], "var_index": 1},
+					  {"func_name": "get_card_by_index_fr_arr", "parameters": [0, {"self_var": 1}], "var_index": 2},
+					  {"func_name": "get_property", "parameters": [{"self_var": 2}, "_is_active"], "var_index": 3},
+					  {"func_name": "if_func", "parameters": [{"self_var": 3}, false], "var_index": 4}
+					]
 				  }
 				],
-				"var_index": 1
-			  },
-			  {
-				"func_name": "get_card_by_index_fr_arr",
-				"parameters": [
-				  0,
+				"funcs": [
 				  {
-					"self_var": 1
+					"func_name": "edit_score",
+					"parameters": [
+					  null,
+					  {
+						"number_index": 1
+					  }
+					],
+					"var_index": -1
 				  }
-				],
-				"var_index": 2
-			  },
-			  {
-				"func_name": "get_property",
-				"parameters": [
-				  {
-					"self_var": 2
-				  },
-                  "_is_active"
-				],
-				"var_index": 3
-			  },
-			  {
-				"func_name": "if_func",
-				"parameters": [
-				  {
-					"self_var": 3
-				  },
-				  false
-				],
-				"var_index": 4
-			  },
-			  {
-				"func_name": "edit_score",
-				"parameters": [
-				  null,
-				  {
-					"number_index": 1
-				  }
-				],
-				"var_index": -1,
-				"condition": {
-				  "self_var": 4
-				}
+				]
 			  }
 			],
 			"cost": {
@@ -833,14 +807,14 @@
 	{
 	  "tag": "matou",
 	  "name_list": [
-        "间桐"
+        "matou_sakura"
 	  ],
 	  "type": "master_tag"
 	},
 	{
 	  "tag": "corrupted_grail",
 	  "name_list": [
-        "被污染的圣杯"
+        "matou_sakura"
 	  ],
 	  "type": "master_tag"
 	}

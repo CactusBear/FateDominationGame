@@ -156,7 +156,7 @@ var archive_root:String = preload("res://scripts/match/archive_locations.gd").RO
 ## 存档文件名里给人看的房间名（D90.19-52）；读档不依赖它。由组合根设置，空则省略。
 var archive_label:String = ""
 ## 恢复身份在存档里的附属记录类别（D90.19-47）；唯一定义在 lan_archive_restore，读写两侧共用。
-const RESTORE_IDENTITY_KIND = preload("res://scripts/net/server/lan_archive_restore.gd").RESTORE_IDENTITY_KIND
+const RESTORE_IDENTITY_KIND = preload("res://server/scripts/lan_archive_restore.gd").RESTORE_IDENTITY_KIND
 ## 已写过恢复身份的存档路径；每份存档只写第一份（与旧 restore-identity.json「已存在不覆盖」一致）。
 var _archive_identity_path:String = ""
 var recovery_state_path:String = ""
@@ -728,10 +728,10 @@ func close() -> void:
 	local_solo = false
 	exit_close_status.clear()
 	var owns_match: bool = _host and match_authority.started
-	var restores_rules: bool = _room_rules_active
 	var archive_closed:bool = match_authority.close_archive()
 	if owns_match:
 		preload("res://scripts/match/managed_archive_claim.gd").retire_recording(match_authority.archive_claim,voted_save and archive_closed)
+		match_authority.end_closed_match()
 	transport.close()
 	if connection_driver != null:
 		connection_driver.call("close")
@@ -764,8 +764,6 @@ func close() -> void:
 	_data_confirmed.clear()
 	_assets.clear()
 	_restore_room_rules()
-	if owns_match and not restores_rules:
-		GameStart.end_session()
 	require_room_data = false
 	dedicated = false
 	server_room_id = ""
@@ -1195,14 +1193,13 @@ func _receive(sender: int, message: Dictionary) -> void:
 			if room.phase != "playing":
 				_reject_request(connection, sender, message, "请求无效")
 				return
-			# 请求作用域能力只捕获权威对象和可信成员；收件器不反查 Session。
 			var request_authority = match_authority
+			var rev_before: int = request_authority.current_revision()
 			var submit:Callable = func(sequence:int, command:String, params:Dictionary) -> bool:
 				return request_authority.submit(sender,sequence,command,params)
 			var command_result:Dictionary = _host_match_request_inbox.receive(message.kind,args,submit,request_authority.get.bind("error"))
 			ok = command_result.ok
-			# 只有被接受的命令推进状态；被拒也重发会让客户端手里永远是被新一轮取代的序号。
-			if command_result.dispatched and ok: _publish_match()
+			if command_result.dispatched and (ok or request_authority.current_revision() != rev_before): _publish_match()
 			if not ok:
 				_reject_request(connection, sender, message, command_result.reason)
 				return
@@ -1843,7 +1840,7 @@ func decode_approved_data_snapshot(value:Variant) -> Dictionary:
 func _persist_recovery_state() -> bool:
 	if recovery_state_path.is_empty() or not _host: return false
 	var temporary:String = recovery_state_path + ".%d.tmp" % OS.get_process_id()
-	var paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+	var paths = preload("res://server/scripts/recovery_path_safety.gd")
 	var directory:String = recovery_state_path.get_base_dir()
 	if not paths.checked(directory, recovery_state_path, true) or not paths.checked(directory, temporary, true):
 		_report_recovery_save_failure("path")
@@ -1926,7 +1923,7 @@ func _persist_recovery_state() -> bool:
 ## 本机同步失败事件，无 last-error 状态，不提供跨 request/process-instance 身份。
 ## 输入只交纯投影器；不记录路径、payload、自由文本或任何恢复身份。
 func _report_recovery_save_failure(stage:String, result:Variant = null, godot_error:Variant = null) -> void:
-	var diagnostic:Dictionary = preload("res://scripts/net/server/recovery_save_diagnostic.gd").project(stage, result, godot_error)
+	var diagnostic:Dictionary = preload("res://server/scripts/recovery_save_diagnostic.gd").project(stage, result, godot_error)
 	if diagnostic.is_empty(): return
 	diagnostic["pid"] = OS.get_process_id()
 	print("RECOVERY_SAVE_DIAGNOSTIC ", JSON.stringify(diagnostic))

@@ -1,7 +1,31 @@
 extends RefCounted
 
 const BROADCAST_MANAGEMENT_KIND := "broadcast_management"
+const MATCH_ENV_META := &"_match_content_env"
 const TerminalArchive = preload("res://scripts/net/authority/match_terminal_archive.gd")
+
+
+static func _remember_match_env(host, token: Dictionary) -> void:
+	if host != null:
+		host.set_meta(MATCH_ENV_META, token.duplicate())
+
+
+static func _restore_match_env(host) -> void:
+	if host == null or not host.has_meta(MATCH_ENV_META):
+		return
+	var token = host.get_meta(MATCH_ENV_META)
+	host.remove_meta(MATCH_ENV_META)
+	if token is Dictionary and not token.is_empty():
+		ContentEnvironment.restore(token)
+
+
+static func _abort_unstarted_match(host, previous_environment: Dictionary) -> void:
+	if host.recorder != null:
+		host.recorder.close()
+		host.recorder = null
+	host._context = null
+	GameStart.end_session()
+	ContentEnvironment.restore(previous_environment)
 
 
 static func start_match(host, selection, runtime_guard:Dictionary, archive_path:String, maintenance:Callable) -> bool:
@@ -27,10 +51,12 @@ static func start_match(host, selection, runtime_guard:Dictionary, archive_path:
 	for pid in selected:
 		var assignment:Dictionary = selected[pid]
 		names[pid] = {"master":assignment.master._name, "servant":assignment.servant._name}
+	var previous_environment:Dictionary = ContentEnvironment.capture()
 	var candidate = preload("res://scripts/match/match_replay.gd").new()
 	var kinds:Dictionary = {}
 	for pid in selection.controllers: kinds[pid] = host.driver.seats.AI if selection.controllers[pid] == 0 else host.driver.seats.REMOTE
 	if not candidate.begin(archive_path, selection.rules.player_ids, host._restart_seed, names, selection.rules.get_initial_order(), runtime_guard, kinds, maintenance):
+		ContentEnvironment.restore(previous_environment)
 		if previous_random.get("known", false): random_stream.restore(previous_random)
 		else: random_stream.stop_tracking()
 		return host._reject(candidate.error)
@@ -38,12 +64,16 @@ static func start_match(host, selection, runtime_guard:Dictionary, archive_path:
 	host.driver = host.recorder.driver
 	host._context = host.driver.source_context
 	if not SessionGeneration.validate_context(host._context).get("ok", false):
-		host.recorder.close()
+		_abort_unstarted_match(host, previous_environment)
 		return host._reject("录制开局未建立可验证的规则来源")
 	if not host.confirm_audit():
+		_abort_unstarted_match(host, previous_environment)
 		return host._reject("事务审计写入失败，启动未确认")
 	host._configure_controllers(selection.controllers)
-	if not host._apply_broadcast_declaration(): return false
+	if not host._apply_broadcast_declaration():
+		_abort_unstarted_match(host, previous_environment)
+		return false
+	_remember_match_env(host, previous_environment)
 	host._begin_notification_lifecycle()
 	host.started = true
 	TerminalArchive.reset(host)
@@ -81,9 +111,10 @@ static func finish_match_to_lobby(host, peer: int, sequence: int) -> Dictionary:
 	return {"ok": true, "code": "finished", "reason": str(settled.get("reason", ""))}
 
 
-## 记录器已关闭后的本局收尾：结束规则会话、清空席位与视图签发。终局回大厅与作废共用。
+## 记录器已关闭后的本局收尾：结束规则会话、恢复对局前内容环境、清空席位与视图签发。终局回大厅与作废共用。
 static func end_closed_match(host) -> void:
 	GameStart.end_session()
+	_restore_match_env(host)
 	host.driver = preload("res://scripts/match/match_driver.gd").new()
 	host._context = null
 	host.started = false
@@ -253,7 +284,11 @@ static func continue_runtime_guard(host, peer: int, sequence: int, action:String
 	elif action == "guard_restart":
 		accepted = restart_guarded_match(host)
 	elif action == "guard_lobby":
+		if host.recorder != null:
+			host.recorder.close()
+			host.recorder = null
 		GameStart.end_session()
+		_restore_match_env(host)
 		host.driver = preload("res://scripts/match/match_driver.gd").new()
 		host._context = null
 		host.started = false
@@ -299,7 +334,7 @@ static func restore_archive(host, source:String, bindings:Dictionary, target:Str
 		return host._reject("当前不能恢复，或续写目录已存在")
 	if GameStart._started or SessionGeneration.current_token().ok or save_file.is_path_open(target):
 		return host._reject("全局规则或录制器仍活跃，拒绝覆盖原局")
-	var previous_environment:Dictionary = ContentEnvironment.install(LoadHelper.session_data_dir, LoadGame.stored_jsons_path)
+	var previous_environment:Dictionary = ContentEnvironment.capture()
 	var candidate = preload("res://scripts/match/match_replay.gd").new()
 	host._restore_stage("load_resume_begin")
 	var accepted:bool = candidate.load_initial_and_resume(source, target, maintenance, crash_recovery, host._broadcast_confirmation)
@@ -340,6 +375,7 @@ static func restore_archive(host, source:String, bindings:Dictionary, target:Str
 	host._restart_selection = {"player_ids":header.players.duplicate(), "assignments":header.assignments.duplicate(true), "order":header.order.duplicate(), "controllers":bindings.duplicate()}
 	host._restart_guard = header.get("runtime_guard", {}).duplicate(true)
 	host._restart_seed = header.seed
+	_remember_match_env(host, previous_environment)
 	host._begin_notification_lifecycle()
 	host.started = true
 	TerminalArchive.reset(host)

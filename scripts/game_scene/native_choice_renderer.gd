@@ -12,7 +12,6 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 	var btn_cancel := board._effect_modal.get_node_or_null("Box/ButtonsRow/BtnCancel") as Button
 	if desc_lbl == null:
 		return
-	var eff_name: String = str(prompt.get("label", "未知效果"))
 	for button in [btn_confirm, btn_cancel]:
 		if button == null: continue
 		for key in ["choice_disabled", "active_choice_disabled"]:
@@ -20,9 +19,10 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 		button.disabled = false
 	if btn_cancel:
 		btn_cancel.visible = bool(prompt.get("allow_cancel", false))
-	if not prompt.get("options", []).is_empty():
+	var has_options: bool = not prompt.get("options", []).is_empty()
+	if has_options:
 		var is_multi: bool = bool(prompt.get("multi", false))
-		desc_lbl.text = _cost_line("发动【%s】\n%s" % [eff_name, ("请选择要发动的效果，可多选" if is_multi else "请选择要发动的效果")], prompt)
+		desc_lbl.text = _cost_line(ChoiceFormatter.active_choice_desc(prompt), prompt)
 		if options_row:
 			board._clear(options_row)
 			options_row.visible = true
@@ -81,7 +81,7 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 			btn_confirm.visible = true
 			btn_confirm.disabled = false
 			btn_confirm.text = "确认发动"
-		desc_lbl.text = _cost_line("发动【%s】" % eff_name, prompt)
+		desc_lbl.text = _cost_line(ChoiceFormatter.active_choice_desc(prompt), prompt)
 	board._open_confirmation_panel(board._effect_modal)
 
 ## 只将已声明可用的勾选项转为命令参数；count=一次勾选，不把quantity当次数。
@@ -111,7 +111,9 @@ static func _cost_line(base: String, prompt: Dictionary) -> String:
 
 static func players(board: Control, prompt: Dictionary, names: Dictionary, submit: Callable, cancel: Callable) -> void:
 	var panel: Control = board._player_select_panel
-	panel.get_node("Box/Title").text = prompt.label
+	var title_lbl := panel.get_node("Box/Title") as Label
+	title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title_lbl.text = ChoiceFormatter.titled_prompt(str(prompt.get("source_name", "")), str(prompt.get("label", "")))
 	var row: Control = panel.get_node("Box/NameRow")
 	board._clear(row)
 	var confirm: Button = panel.get_node("Box/ButtonsRow/Confirm")
@@ -144,8 +146,9 @@ static func players(board: Control, prompt: Dictionary, names: Dictionary, submi
 		row.add_child(button)
 	confirm.pressed.connect(func() -> void: submit.call(selected.duplicate()))
 	panel.show()
+	board._fit_confirmation_panel(panel)
 	var vp: Vector2 = board.get_viewport_rect().size
-	panel.position = Vector2(maxf(0.0,(vp.x-520.0)*0.5),vp.y*0.2)
+	panel.position = Vector2(maxf(0.0,(vp.x-panel.size.x)*0.5),vp.y*0.2)
 	board._raise_modal(panel)
 
 static func choice_card(board: Control, slot: TextureRect, card) -> void:
@@ -158,11 +161,11 @@ static func choice_card(board: Control, slot: TextureRect, card) -> void:
 	else:
 		board._render_card_face(slot,card,true)
 
-static func location(board: Control, label: String, allow_cancel: bool, cancel: Callable) -> void:
+static func location(board: Control, prompt_or_label, allow_cancel: bool, cancel: Callable) -> void:
 	var hint: Control = board.get_node("Hint")
 	hint.show()
 	var sub: Label = hint.get_node("Sub")
-	sub.text = label + " · 请选择目标地点"
+	sub.text = location_text(prompt_or_label)
 	sub.clip_text = true
 	sub.offset_right = 380.0 if allow_cancel else 476.0
 	var button: Button = hint.get_node("LocationCancel")
@@ -170,6 +173,31 @@ static func location(board: Control, label: String, allow_cancel: bool, cancel: 
 	if not button.pressed.is_connected(cancel):
 		for connection in button.pressed.get_connections(): button.pressed.disconnect(connection.callable)
 		button.pressed.connect(cancel)
+
+static func location_text(prompt_or_label) -> String:
+	if prompt_or_label is Dictionary:
+		return ChoiceFormatter.location_hint(prompt_or_label)
+	var text := str(prompt_or_label).strip_edges()
+	return (text + " · 请选择目标地点") if not text.is_empty() else "请选择目标地点"
+
+static func effect_prompt_text(effects: Array, id: int) -> String:
+	for effect in effects:
+		if effect is Dictionary and int(effect.get("id", 0)) == id:
+			return ChoiceFormatter.effect_prompt(effect)
+	return ""
+
+static func card_select_title(pending: Dictionary) -> String:
+	var eff = pending.get("effect")
+	var is_secret := bool(pending.get("secret", false))
+	if not is_secret and eff != null:
+		var opt_idx := int(pending.get("option_index", 0))
+		if opt_idx >= 0 and opt_idx < eff._options.size():
+			is_secret = (eff._options[opt_idx] as Dictionary).get("tags", []).has("secret_choice")
+	var payload := pending
+	if str(pending.get("source_name", "")).strip_edges().is_empty() and eff is BaseEffect:
+		payload = pending.duplicate()
+		payload["source_name"] = EffectManager.effect_source_name(eff)
+	return ChoiceFormatter.card_select_title(payload, is_secret)
 
 static func _quantity_pick(callback: Callable, index: int, spin_ref: WeakRef) -> void:
 	callback.call(index,spin_ref.get_ref())

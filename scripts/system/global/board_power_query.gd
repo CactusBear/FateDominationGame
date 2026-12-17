@@ -1,6 +1,8 @@
 class_name BoardPowerQuery
 extends RefCounted
 
+const ParameterResolver = preload("res://scripts/system/parameter_resolver.gd")
+
 #Pure evaluation scope for explicitly declared board power expressions.
 #Never activates effects, changes global context, writes cards, or records logs.
 #Only the audited read-only operations below are accepted; unknown descriptors fail closed.
@@ -25,23 +27,21 @@ const READERS := {
 	"is_true_name_released": preload("res://scripts/system/operations/IsTrueNameReleased.gd"),
 }
 var variables:Dictionary = {}
-const SPECIAL_DESCRIPTORS := ["foreach_func", "store_value", "get_eff_source_card", "log_exists", "power_contribution", "attack_power_contribution", "card_power_contribution"]
+const SPECIAL_DESCRIPTORS := ["area_benefit_factor", "foreach_func", "store_value", "get_eff_source_card", "log_exists", "power_contribution", "attack_power_contribution", "card_power_contribution"]
 
 static func supports_descriptor(name: String) -> bool:
 	return READERS.has(name) or SPECIAL_DESCRIPTORS.has(name)
 
 var effect:BaseEffect
 var player_id:int
-var contribution:int = 0
-var contribution_entries:Array = []
-var card_values:Dictionary = {}
+var modifiers:Array = []
 var played_cards_view:Array = []
 var concealed_overrides:Dictionary = {}
 
 static func total(id:int, preview_cards:Array = [], preview_hidden:Array = []) -> int:
 	return int(breakdown(id, preview_cards, preview_hidden).get("total", 0))
 
-static func breakdown(id:int, preview_cards:Array = [], preview_hidden:Array = []) -> Dictionary:
+static func breakdown(id:int, preview_cards:Array = [], preview_hidden:Array = [], preview_power:int = 0) -> Dictionary:
 	if not GameData.player_data_library.has(id):
 		return {"total": 0, "entries": []}
 	#Keep object identity but never append to the real zone or change card concealment.
@@ -57,32 +57,28 @@ static func breakdown(id:int, preview_cards:Array = [], preview_hidden:Array = [
 	var cards:Array = []
 	if MapData.active_situation != null: cards.append(MapData.active_situation)
 	for area in MapData.areas: cards.append_array(area._events)
-	var result:int = 0
-	var values:Dictionary = {}
-	var entries:Array = []
+	var query = BoardPowerQuery.new()
+	query.player_id = id
+	query.played_cards_view = played
+	query.concealed_overrides = hidden
 	for source in cards:
 		if source._is_concealed: continue
 		for eff in source._effects:
 			if eff._power_query.is_empty(): continue
-			var query = BoardPowerQuery.new()
 			query.effect = eff
-			query.player_id = id
-			query.card_values = values
-			query.played_cards_view = played
-			query.concealed_overrides = hidden
+			query.variables.clear()
 			query.evaluate(eff._power_query)
-			result += query.contribution
-			for contribution_entry in query.contribution_entries:
-				entries.append({
-					"source": source,
-					"effect": eff,
-					"value": int(contribution_entry),
-				})
-	return {"total": result, "entries": entries}
+	var data:Dictionary = GameData.player_data_library[id]
+	var subtotal:int = data.power.number + data.total_power_bonus.number + preview_power
+	var benefit:int = GetEffectiveLocationBenefit.new().exec(id)
+	var result := preload("res://scripts/system/power_modifiers.gd").resolve(id, played.filter(query.counts_power), query.modifiers, benefit, subtotal)
+	result["location_benefit"] = benefit
+	return result
 
-func _add_contribution(value:int) -> void:
-	contribution += value
-	contribution_entries.append(value)
+func _declare(spec:Dictionary) -> void:
+	var source = effect.get_from()
+	spec.merge({"source":source, "effect":effect, "kind":"event" if source is BaseEvent else "situation", "by":-1})
+	modifiers.append(spec)
 
 func counts_power(card) -> bool:
 	if not card is BaseHandCard or not played_cards_view.has(card): return false
@@ -91,7 +87,7 @@ func counts_power(card) -> bool:
 func shared_attack_attribute():
 	var attacks:Array = []
 	for card in played_cards_view:
-		if card is BaseAttack and counts_power(card): attacks.append(card)
+		if card is BaseHandCard and counts_power(card): attacks.append(card)
 	return GetSharedAttackAttribute.from_cards(attacks)
 
 func evaluate(descriptors:Array):
@@ -105,6 +101,10 @@ func resolve(value) -> Array:
 		if value.has("number_index"):
 			var index:int = int(value.number_index)
 			return [index >= 0 and index < effect.numbers.size(), effect.numbers[index] if index >= 0 and index < effect.numbers.size() else null]
+		if value.has("option_quantity_index"):
+			var index:int = int(value.option_quantity_index)
+			if index < 0 or index >= effect._options.size() or not effect.has_option_quantity(index): return [false, null]
+			return [true, effect.get_option_quantity(index)]
 	return [true, value]
 
 func evaluate_one(desc:Dictionary):
@@ -113,7 +113,7 @@ func evaluate_one(desc:Dictionary):
 	var name:String = str(desc.get("func_name", ""))
 	var params:Array = []
 	for raw in desc.get("parameters", []):
-		var resolved = resolve(raw)
+		var resolved := ParameterResolver.resolve(raw, name, params.size(), resolve)
 		if not resolved[0]: return
 		params.append(resolved[1])
 	var result = null
@@ -140,36 +140,21 @@ func evaluate_one(desc:Dictionary):
 		result = not GameLog.query(filter, params[2] if params.size() > 2 else 0, 1).is_empty()
 	elif name == "power_contribution":
 		if params.size() > 2 and params[2] != null and int(params[2]) == player_id:
-			_add_contribution(int(number(params[1])))
+			var final_value = number(params[3]) if params.size() > 3 else null
+			_declare({"step":6 if final_value != null else 5, "set":final_value, "add":number(params[1])})
 	elif name == "attack_power_contribution":
 		if params.size() < 3 or params[2] == null or int(params[2]) != player_id: return
-		for card in played_cards_view:
-			if not card is BaseHandCard or not counts_power(card): continue
-			if params.size() > 3 and params[3] != null and params[3] != card: continue
-			if params.size() > 4 and params[4] == card: continue
-			var required_category: String = str(params[5]) if params.size() > 5 else ""
-			var min_power: int = int(params[6]) if params.size() > 6 else -1
-			if required_category != "" and str(card.get("_category")) != required_category: continue
-			if min_power >= 0 and (card._power as BaseNumber).number < min_power: continue
-			var attrs: Array = params[0] if params[0] is Array else []
-			if not attrs.is_empty():
-				var matched: bool = false
-				for attr in attrs:
-					if card._attributes.has(attr):
-						matched = true
-						break
-				if not matched: continue
-			_add_contribution(int(number(params[1])))
+		_declare({"step":2, "attrs":params[0] if params[0] is Array else [], "add":number(params[1]),
+			"target":params[3] if params.size() > 3 else null, "exclude":params[4] if params.size() > 4 else null,
+			"category":str(params[5]) if params.size() > 5 else "", "minimum":int(params[6]) if params.size() > 6 else -1})
 	elif name == "card_power_contribution":
 		if params.size() < 4 or params[3] == null or int(params[3]) != player_id: return
-		var card = params[0]
-		if not card is BaseAttack or not counts_power(card): return
-		if not card._power.can_change: return
-		var old:int = int(card_values.get(card, card._power.number))
-		var current:int = int(number(params[2])) if params[2] != null else old
-		current += int(number(params[1]))
-		card_values[card] = current
-		_add_contribution(current - old)
+		if counts_power(params[0]):
+			_declare({"step":1, "target":params[0], "set":number(params[2]), "add":number(params[1]),
+				"allowed":params[4] if params.size() > 4 and params[4] is Array else []})
+	elif name == "get_attack_printed_power":
+		if params.is_empty() or not params[0] is BaseHandCard: return
+		result = params[0]._power
 	elif READERS.has(name):
 		#Malformed legacy foreach slots stay malformed rather than silently changing targets.
 		#Do not call player readers with null/-1: those can create fallback player state.

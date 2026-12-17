@@ -279,4 +279,23 @@ func copy_specials(specials:Dictionary, owner) -> Dictionary:
 		for item in items:
 			if item is Object and item.has_method("set_from"):
 				item.set_from(owner)
+	rebind_related_buffs(result, specials.get("BUFFS", []), result.get("BUFFS", []))
 	return result
+
+
+static func rebind_related_buffs(target, orig_buffs:Array, cloned_buffs:Array) -> void:
+	if orig_buffs.is_empty() or cloned_buffs.is_empty() or target == null:
+		return
+	if target is Array:
+		for item in target:
+			rebind_related_buffs(item, orig_buffs, cloned_buffs)
+	elif target is Dictionary:
+		for v in target.values():
+			rebind_related_buffs(v, orig_buffs, cloned_buffs)
+	elif target is BaseCard:
+		if target._relate_buff != null:
+			var idx:int = orig_buffs.find(target._relate_buff)
+			if idx >= 0 and idx < cloned_buffs.size():
+				target._relate_buff = cloned_buffs[idx]
+		if not target._attached_cards.is_empty():
+			rebind_related_buffs(target._attached_cards, orig_buffs, cloned_buffs)

@@ -113,7 +113,7 @@ func _render() -> void:
 			cancel.pressed.connect(_cancel_active.bind(declaration,_player_choice_generation))
 		"card_choice":
 			# Card dictionaries are already filtered by the authority. No local templates.
-			_board._show_card_select_panel({"cards":_prompt.get("card_views",[]),"required_cards":_required_cards(),"shown_name":_prompt.label,"min":_prompt.min,"max":_prompt.max,"allow_cancel":_prompt.allow_cancel,"verb":_prompt.get("verb","选择"),"secret":_prompt.get("secret",false),"confirm_text":_prompt.get("confirm_text","确认选择")})
+			_board._show_card_select_panel({"cards":_prompt.get("card_views",[]),"required_cards":_required_cards(),"shown_name":_prompt.label,"source_name":_prompt.get("source_name",""),"min":_prompt.min,"max":_prompt.max,"allow_cancel":_prompt.allow_cancel,"verb":_prompt.get("verb","选择"),"secret":_prompt.get("secret",false),"confirm_text":_prompt.get("confirm_text","确认选择")})
 			var declaration: Dictionary = _prompt.duplicate(true)
 			var confirm: Button = _board._card_select_panel.get_node("Box/ButtonsRow/BtnConfirmSelect")
 			var cancel: Button = _board._card_select_panel.get_node("Box/ButtonsRow/BtnCancelSelect")
@@ -129,7 +129,7 @@ func _render() -> void:
 		"location_choice":
 			var cancel: Button = _board.get_node("Hint/LocationCancel")
 			for connection in cancel.pressed.get_connections(): cancel.pressed.disconnect(connection.callable)
-			preload("res://scripts/game_scene/native_choice_renderer.gd").location(_board,_prompt.label,_prompt.allow_cancel,_cancel_player.bind(_prompt.duplicate(true),_player_choice_generation))
+			preload("res://scripts/game_scene/native_choice_renderer.gd").location(_board,_prompt,_prompt.allow_cancel,_cancel_player.bind(_prompt.duplicate(true),_player_choice_generation))
 
 func _required_cards() -> Array:
 	return _prompt.get("card_views",[]).filter(func(card): return _prompt.get("required",[]).has(int(card.get("id", -1))))

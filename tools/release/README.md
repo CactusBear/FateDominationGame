@@ -18,7 +18,7 @@
       "executable": "FateSignaling.exe",
       "runtime_files": [
         {
-          "source": "addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll",
+          "source": "server/native/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll",
           "target": "libfate_server_signals.windows.template_release.x86_64.dll"
         },
         {

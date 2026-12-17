@@ -26,7 +26,7 @@ from tools.diagnostics.native_cold_import_debug import DEBUGGER_CPP, digest, par
 sys.path.insert(0, str(REPO / "tools/release"))
 import freeze_prepare
 
-EXT = Path("addons/fate_server_signals/fate_server_signals.gdextension")
+EXT = Path("server/native/fate_server_signals/fate_server_signals.gdextension")
 DLL = EXT.parent / "bin/libfate_server_signals.windows.template_release.x86_64.dll"
 ENV_KEYS = ("APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR")
 CASES = ("C-formal-cold-freeze", "A-empty", "B-original-extension", "D-extension-import-only")

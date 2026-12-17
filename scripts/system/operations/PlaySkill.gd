@@ -15,7 +15,7 @@ func exec(skill:BaseSkill, player_id:int = -1, ignore_limit:bool = false, cost:B
 		return false
 	var id = EffectManager.resolve_player_id(player_id)
 	var player_data:Dictionary = GameDataManager.find_player_data(id)
-	if not GameData.player_data_library.has(id):
+	if not CardZones.can_enter(skill, id):
 		return false
 	# 保留本次对象身份；同 ID 的新字典不能承接旧出牌链。
 	var context:Dictionary = {"source":source, "skill":skill, "players":GameData.player_data_library,
@@ -58,19 +58,7 @@ func exec(skill:BaseSkill, player_id:int = -1, ignore_limit:bool = false, cost:B
 	if not _context_is_current(id, context):
 		return false
 
-	skill.set_if_activating(true)
-
-	var playered_cards_arr = player_data["played_cards"] as Array
-	playered_cards_arr.append(skill)
-	SetLocation.ReplayChanges.track_container(playered_cards_arr)
-	#追加打出也是明置打出：规则要求向他人展示，永久标记曾暴露
-	if not skill._is_concealed:
-		skill.mark_revealed()
-
-	#是否计入合计威力交给CardCountsPower判定，必须在入场后再判定
-	if CardCountsPower.new().exec(skill, id):
-		var pl_power = player_data["power"] as BaseNumber
-		pl_power.add(power)
+	if not CardZones.enter_play(skill, id, power): return false
 
 	GameLog.record("play", id, -1, "", skill, ["play"],
 		{"card_name": skill._name, "card_type": "skill", "extra": true, "concealed": skill._is_concealed})

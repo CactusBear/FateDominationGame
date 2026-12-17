@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+const Paths = preload("res://server/scripts/recovery_path_safety.gd")
 const Guard = preload("res://scripts/io/archive_read_guard.gd")
 const Owned = preload("res://scripts/io/archive_delete.gd")
 const Fold = preload("res://scripts/match/replay_change_fold.gd")

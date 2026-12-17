@@ -105,7 +105,7 @@ static func open_resumed(r, target: String, numbers, dictionaries: Dictionary, m
 		var value = r.last_restore.bindings[id]
 		if value is Array or value is Dictionary:
 			containers.append(value)
-	if not r._changes.seed_container_baselines(containers):
+	if not r._changes.seed_container_baselines(containers, [], r.last_restore.get("deleted_slots", {})):
 		r.error = r._changes.error
 		r._close_unchecked()
 		return false

@@ -298,8 +298,8 @@ func record_change(object: Object, field_name: String, before, after, value_type
 func record_container_change(container) -> bool:
 	return Steps.record_container_change(self, container)
 
-func seed_container_baselines(containers: Array, exclude: Array = []) -> bool:
-	return UndoOps.seed_container_baselines(self, containers, exclude)
+func seed_container_baselines(containers: Array, exclude: Array = [], deleted_slots: Dictionary = {}) -> bool:
+	return UndoOps.seed_container_baselines(self, containers, exclude, deleted_slots)
 
 func _commit_write(tail_entries: Array) -> bool:
 	return Steps.commit_write(self, tail_entries)

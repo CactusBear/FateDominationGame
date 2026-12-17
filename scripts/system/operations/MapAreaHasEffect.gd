@@ -9,6 +9,8 @@ func exec(map_area:BaseMapArea, effect_name:String) -> bool:
 	if map_area == null or effect_name == "":
 		return false
 	for event in map_area._events:
+		if event == null or event._is_concealed:
+			continue
 		for eff in event._effects:
 			if eff is BaseEffect and eff._name == effect_name:
 				return true

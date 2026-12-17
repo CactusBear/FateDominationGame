@@ -32,8 +32,11 @@ func _sum(id:int, b:Dictionary, labels:Array) -> int:
 			if tags.has(str(label)):
 				total += int(entry.get("data", {}).get("delta", 0))
 				break
-	if labels.has("board") or labels.has("situation") or labels.has("event"):
-		total += int(b.get("board", 0))
+	for item in BoardPowerQuery.breakdown(id).entries:
+		for label in labels:
+			if item.tags.has(str(label)):
+				total += int(item.value)
+				break
 	if labels.has("location_benefit"):
 		total += int(b.get("location_benefit", 0))
 	return total

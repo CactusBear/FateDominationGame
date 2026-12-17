@@ -20,6 +20,8 @@ var source_context: SessionContext = null
 var _seat_query: MatchSeatQuery
 # AI 每次出牌搜索的节点预算；默认与正式 AI 相同，调用方可调小（测试墙钟）。
 var ai_search_budget: int = preload("res://scripts/system/ai/group_search.gd").NODE_BUDGET
+var ai_search_timeout_usec: int = preload("res://scripts/system/ai/group_search.gd").TIMEOUT_USEC
+var ai_fast_mode: bool = false
 
 func _init(seat_table = null, captured_context: SessionContext = null) -> void:
 	if seat_table != null:
@@ -88,6 +90,8 @@ func prepare_step(delta: float) -> String:
 	if _cooldown > 0.0:
 		return ""
 	_cooldown = step_interval
+	if seats.is_ai(id) and ai_fast_mode:
+		return "ai_turn"
 	if _has_no_available_action(id):
 		return "end_current_player_action"
 	return "ai_turn" if seats.is_ai(id) else ""
@@ -222,6 +226,8 @@ func confirm_broadcast_for_bots() -> bool:
 func _bot():
 	var bot = DummyBot.new(source_context)
 	bot.search_budget = ai_search_budget
+	bot.search_timeout_usec = ai_search_timeout_usec
+	bot.fast_mode = ai_fast_mode
 	return bot
 
 # DummyBot 宿主契约：复用已有查询和操作，表现通过信号交给界面。

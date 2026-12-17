@@ -2455,6 +2455,18 @@ theme_override_font_sizes/font_size = 11
 text = "无状态"
 horizontal_alignment = 1
 
+[node name="OutOfGameButton" type="Button" parent="Ops/BuffBox"]
+visible = false
+layout_mode = 0
+offset_left = 8.0
+offset_top = 134.0
+offset_right = 164.0
+offset_bottom = 160.0
+focus_mode = 0
+theme_type_variation = &"GhostButton"
+theme_override_font_sizes/font_size = 12
+text = "游戏外 ×0"
+
 [node name="Deck" type="Control" parent="Ops" unique_id=1609781738]
 anchors_preset = 0
 offset_left = 314.0

@@ -61,7 +61,7 @@ def audit(package, frozen):
         parts=name.lower().removeprefix('res://').split('/')
         if any(p in {'data','operations','rules','tests','test','tools','reports','docs','native'} for p in parts) or name.endswith(('.gdextension','.dll')) or name.startswith(('res://scripts/match/','res://scripts/system/','res://scripts/game_scene/','res://assets/scenes/game_scene/')):forbidden.append(name)
     if forbidden:raise ValueError('signaling PCK contains forbidden resources: '+str(forbidden))
-    required=['scripts/net/server/server_bootstrap.gd','scripts/net/server/server_process_signals.gd','scripts/net/p2p/p2p_signal_server.gd','scripts/net/p2p/room_service_discovery.gd','scripts/net/p2p/p2p_invite.gd','scripts/net/transport/webrtc_link.gd']
+    required=['server/scripts/server_bootstrap.gd','server/scripts/server_process_signals.gd','scripts/net/p2p/p2p_signal_server.gd','scripts/net/p2p/room_service_discovery.gd','scripts/net/p2p/p2p_invite.gd','scripts/net/transport/webrtc_link.gd']
     for name in required:
         if not any(k=='res://'+name or k=='res://'+name+'.remap' for k in index['files']):raise ValueError('missing packed native wrapper or signaling script: '+name)
     dependencies={DECLARATION:probe.sha(frozen/'native/fate_server_signals.gdextension'),'native/'+Path(probe.DLL).name:probe.sha(frozen/'native'/Path(probe.DLL).name)}
@@ -94,7 +94,7 @@ def template_capability_control(root, frozen, candidate, templates, runner, help
     gd=gd.replace('await process_frame','await get_tree().process_frame').replace('    quit(0 if failures.is_empty() else 1)','    get_tree().quit(0 if failures.is_empty() else 1)')
     (project/'capability_control.gd').write_text(gd,encoding='utf-8',newline='\n')
     (project/'capability_control.tscn').write_text('[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://capability_control.gd" id="1"]\n[node name="Capabilities" type="Node"]\nscript = ExtResource("1")\n',encoding='utf-8',newline='\n')
-    settings=project/'project.godot';settings.write_text(settings.read_text().replace('res://assets/scenes/main_menu/server_bootstrap.tscn','res://capability_control.tscn'),encoding='utf-8',newline='\n')
+    settings=project/'project.godot';settings.write_text(settings.read_text().replace('res://server/scenes/server_bootstrap.tscn','res://capability_control.tscn'),encoding='utf-8',newline='\n')
     probe.save(sample/'input-manifest.json',{'files':{p.relative_to(sample).as_posix():probe.sha(p) for p in project.rglob('*') if p.is_file()},'changed_role_variable':'diagnostic capability main scene','shipped_pck_modified':False})
     env=probe.child_env(sample);dest=Path(env['APPDATA'])/'Godot/export_templates/4.7.2.stable';dest.mkdir(parents=True)
     for p in templates.glob('windows_*x86_64*.exe'):shutil.copyfile(p,dest/p.name)

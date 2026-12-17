@@ -152,7 +152,7 @@ class ProtocolRunner(Runner):
     def archive(self):
         self.verify('final')
         self.state['final_diagnostic_sources']={name:sha(REPO/'tools/diagnostics'/name) for name in ['round54_authenticated_client.gd','round54_authenticated_client.tscn','round54_packaged_server_protocol.py']}
-        frozen=Path(self.parent['roles']['server']['project'])/'scripts/net/server/server_shutdown.gd'
+        frozen=Path(self.parent['roles']['server']['project'])/'server/scripts/server_shutdown.gd'
         self.state['frozen_stop_consumer']={'path':frozen.as_posix(),'sha256':sha(frozen),'reason':'start() only recognizes shutdown-local _closed; prior console close manager binding is not adopted before checking a released native handle'}
         after=source_files()
         self.state['source_after_differences']={'added':sorted(after.keys()-self.source_before.keys()),'removed':sorted(self.source_before.keys()-after.keys()),'changed':[k for k in self.source_before if k in after and self.source_before[k]!=after[k]]}

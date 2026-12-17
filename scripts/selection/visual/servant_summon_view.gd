@@ -23,6 +23,10 @@ var portrait_texture: Texture2D = null
 var _initial_status_text: String = "点击「召唤」回应契约"
 var continue_label: String = "继续"
 var auto_enter_waiting := false
+var reveal_hold_seconds := 1.6
+var auto_continue_seconds := 0.0
+var _post_reveal_token := 0
+var _continue_emitted := false
 var local_wait_id: Variant = null
 var waiting_screen: Control
 var waiting_players: Array = []
@@ -54,7 +58,11 @@ func _ready() -> void:
 	servant_title.modulate.a = 0.0
 	continue_button.visible = false
 	summon_button.pressed.connect(start_summon)
-	continue_button.pressed.connect(func(): continue_requested.emit())
+	continue_button.pressed.connect(func():
+		if not _continue_emitted:
+			_continue_emitted = true
+			continue_requested.emit()
+	)
 	if portrait_texture != null or not portrait_path.is_empty():
 		_apply_portrait()
 	if not servant_name.is_empty():
@@ -65,8 +73,12 @@ func configure(options: Dictionary) -> void:
 	portrait_texture = options.get("servant_texture", null) as Texture2D
 	var title_text := str(options.get("servant_title", ""))
 	var img_path := str(options.get("portrait_path", ""))
-	var next_label := str(options.get("continue_text", "掷骰决定先后手"))
+	var next_label := str(options.get("continue_text", "进入战局"))
 	var enter_waiting := bool(options.get("auto_transition_to_waiting", false))
+	reveal_hold_seconds = maxf(0.0, float(options.get("reveal_hold_seconds", 1.6)))
+	auto_continue_seconds = maxf(0.0, float(options.get("auto_continue_seconds", 0.0)))
+	_post_reveal_token += 1
+	_continue_emitted = false
 	_initial_status_text = str(options.get("status_text", "点击「召唤」回应契约"))
 	if options.has("waiting_players"):
 		waiting_players = (options.waiting_players as Array).duplicate(true)
@@ -186,11 +198,35 @@ func _finish_summon() -> void:
 	summoned = true
 	summon_button.disabled = true
 	summon_button.visible = false
-	status_label.text = "契约已成 · %s" % servant_name if not servant_name.is_empty() else "召唤完成"
-	summoning_finished.emit()
+	var base_text := "契约已成 · %s" % servant_name if not servant_name.is_empty() else "召唤完成"
+	_post_reveal_token += 1
+	var token := _post_reveal_token
 	if auto_enter_waiting:
-		enter_waiting_mode()
+		status_label.text = base_text
+		if reveal_hold_seconds > 0.0 and is_inside_tree():
+			get_tree().create_timer(reveal_hold_seconds).timeout.connect(func():
+				if token != _post_reveal_token or not is_inside_tree():
+					return
+				summoning_finished.emit()
+				enter_waiting_mode()
+			)
+		else:
+			summoning_finished.emit()
+			enter_waiting_mode()
+	elif auto_continue_seconds > 0.0 and is_inside_tree():
+		status_label.text = base_text + " · 即将进入战局…"
+		continue_button.text = continue_label
+		continue_button.visible = true
+		summoning_finished.emit()
+		get_tree().create_timer(auto_continue_seconds).timeout.connect(func():
+			if token != _post_reveal_token or _continue_emitted or not is_inside_tree():
+				return
+			_continue_emitted = true
+			continue_requested.emit()
+		)
 	else:
+		status_label.text = base_text
+		summoning_finished.emit()
 		continue_button.text = continue_label
 		continue_button.visible = true
 

@@ -11,7 +11,7 @@ var aux:JsonMakerBlockCanvasAux
 
 func _init(owner_ui) -> void:
 	ui = owner_ui
-	aux = JsonMakerBlockCanvasAux.new(owner_ui, self)
+	aux = JsonMakerBlockCanvasAux.new(owner_ui)
 
 
 func stack_view(list:Array, context:String) -> Control:
@@ -101,15 +101,12 @@ func render_op(node:Dictionary, where:Dictionary) -> Control:
 	var extra:Array = []
 	var hidden:Array = spec.get("hide", [])
 	var op_params:Array = op.get("params", [])
-	for i in params.size():
+	for i in maxi(params.size(), op_params.size()):
 		if used.has(i) or containers.has(i) or opt_positions.has(i): continue
-		if i < op_params.size() and hidden.has(str(op_params[i].name)): continue
+		if i < op_params.size() and (ui.maker.ops.is_internal_param(op_params[i]) or hidden.has(str(op_params[i].name))): continue
 		extra.append(i)
-	for i in range(params.size(), op_params.size()):
-		if not containers.has(i) and not opt_positions.has(i) and not hidden.has(str(op_params[i].name)):
-			extra.append(i)
 	if not extra.is_empty() and not where.get("palette", false):
-		var more_on:bool = node.get("_more", false)
+		var more_on:bool = node.get("_more", false) or params.size() > op_params.size()
 		for i in extra:
 			if i < params.size() and params[i] is Dictionary and not (str(params[i].get("s", "")) == "omit" or (str(params[i].get("s", "")) == "lit" and params[i].get("v") == null and not params[i].get("loop", false))):
 				more_on = true
@@ -129,6 +126,22 @@ func render_op(node:Dictionary, where:Dictionary) -> Control:
 				var req:bool = i < op_params.size() and bool(op_params[i].required)
 				row.add_child(ui._block_label(ui.maker.param_shown(pname)))
 				row.add_child(ui._slot_widget(params, i, ui.maker.param_shown(pname), ptype, op_name + ":" + pname, req, where))
+				if op.get("variadic", false) and i >= op_params.size():
+					var remove := Button.new()
+					remove.text = "移除参数"
+					remove.pressed.connect(func():
+						params.remove_at(i)
+						ui._refresh_scripts())
+					row.add_child(remove)
+	if op.get("variadic", false) and not where.get("palette", false):
+		var add := Button.new()
+		add.text = "＋ 参数"
+		add.pressed.connect(func():
+			while params.size() < op_params.size():
+				params.append(ui._omit_for(op, params.size()))
+			params.append(ui._empty_slot())
+			ui._refresh_scripts())
+		row.add_child(add)
 
 	if node.get("cond") is Dictionary and not where.get("palette", false):
 		row.add_child(ui._block_label("仅当"))
@@ -179,13 +192,10 @@ func render_op(node:Dictionary, where:Dictionary) -> Control:
 	if not where.get("palette", false):
 		for oi in opt_positions:
 			while params.size() <= oi:
-				params.append({"s": "options", "items": []})
-			if params[oi] is Dictionary and str(params[oi].get("s", "")) in ["lit", "omit"]:
-				var pv = params[oi].get("v")
-				if pv == null or (pv is Array and (pv as Array).is_empty()):
-					params[oi] = {"s": "options", "items": []}
-			if params[oi] is Dictionary and str(params[oi].get("s", "")) == "options":
-				aux.option_mouths(wrap, params[oi], color)
+				params.append(ui._omit_for(op, params.size()))
+			var slot:Dictionary = params[oi]
+			if slot.s == "options" or slot.s == "omit" or (slot.s == "lit" and slot.get("v") == null):
+				aux.option_mouths(wrap, slot, color)
 		if not opt_positions.is_empty():
 			var foot := PanelContainer.new()
 			foot.custom_minimum_size = Vector2(120, 18)

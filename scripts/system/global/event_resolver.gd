@@ -34,7 +34,8 @@ static func _resume_place(state:Dictionary) -> void:
 		if not _source(state): return
 		var p = state.plan[state.index]
 		var area = GetMapAreaByName.new().exec(p["area_name"])
-		if area == null:
+		# 该战区已被本回合局势彻底封锁（既禁止进入、也无任何可部署席位，如高潮封锁新都）时，停止向其发常规事件牌。
+		if area == null or (not area._can_move_to and DeployRules.open_locations(area).is_empty()):
 			state.index += 1
 			continue
 		var operation:Dictionary = GameProgress.start_progress_operation("add_event_from_deck", [area, 1, p.get("concealed", false)], state.context)

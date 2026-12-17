@@ -71,6 +71,8 @@ static func block_reason(player_id: int, target_area_idx: int, context:Variant =
 		var lock_reason: String = move_lock_reason(trigger_id, target_area, source)
 		if lock_reason != "":
 			return lock_reason
+		if not bool(spec.get("ignore_cannot_move_to", false)) and target_area._can_move_to == false:
+			return "无法移动至【%s】" % target_area._area_name
 		if first_effect_location_target(target_area, spec, source) == null:
 			return "【%s】没有可用的席位" % target_area._area_name
 		return ""
@@ -203,9 +205,11 @@ static func first_effect_location_target(area:BaseMapArea, spec:Dictionary = {},
 ## 不论 target_slot；全满即无法移动。效果移动不是部署，不结算席位魔力（魔力只在部署收益里发）。
 ## 战场：target_slot="unlimited" 只收无限格；未声明时按容量。
 static func effect_slot_accepts(location:BaseLocation, spec:Dictionary = {}) -> bool:
+	var area := location.get_from() as BaseMapArea
+	if area != null and not bool(spec.get("ignore_cannot_move_to", false)) and area._can_move_to == false:
+		return false
 	if str(spec.get("target_slot", "")) == "move_target":
 		return is_move_target_location(location)
-	var area := location.get_from() as BaseMapArea
 	if area != null and not area._score_need_win:
 		return location._pl_num_limit != -1 and location._players.size() < location._pl_num_limit
 	if str(spec.get("target_slot", "")) == "unlimited":

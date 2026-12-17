@@ -13,7 +13,7 @@ var roster_catalog = preload("res://scripts/selection/roster_catalog.gd").new()
 #大厅报告与单机选人界面读同一份；blocking=false 表示只影响这张卡/这个角色，不影响开局。
 var card_problems:Array = []
 
-const ProcessBootstrap = preload("res://scripts/net/server/server_bootstrap.gd")
+const ProcessBootstrap = preload("res://server/scripts/server_bootstrap.gd")
 const EntityLoader = preload("res://scripts/system/global/load_game_entities.gd")
 var _load_on_ready:bool = true
 

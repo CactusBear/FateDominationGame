@@ -31,7 +31,7 @@ const ENTRIES: Array = [
 	{"en": "CARD EDITOR", "cn": "编辑器",
 	 "scene": "res://json_maker/json_maker.tscn"},
 	{"en": "DATABASE", "cn": "数据库", "planned": true},
-	{"en": "SETTINGS", "cn": "设置", "planned": true},
+	{"en": "SETTINGS", "cn": "设置", "open_settings": true},
 	{"en": "QUIT", "cn": "退出游戏", "quit": true},
 ]
 
@@ -98,12 +98,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		match event.keycode:
 			KEY_DOWN:
+				_play_menu_sfx(SfxIds.UI_CLICK)
 				_select(_selected + 1)
 			KEY_UP:
+				_play_menu_sfx(SfxIds.UI_CLICK)
 				_select(_selected - 1)
 			KEY_ENTER, KEY_KP_ENTER:
 				_activate(_selected)
 			KEY_ESCAPE:
+				_play_menu_sfx(SfxIds.UI_BACK_SFX)
 				_show_entries(ENTRIES)
 
 
@@ -184,6 +187,7 @@ func _make_nav_item(entry: Dictionary, index: int) -> Control:
 	button.name = "Button"
 	button.flat = true
 	button.focus_mode = Control.FOCUS_NONE
+	button.set_meta(&"sfx_id", "none")
 	button.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button.mouse_entered.connect(_select.bind(index, true))
 	button.pressed.connect(_activate.bind(index))
@@ -261,29 +265,40 @@ func _activate(index: int) -> void:
 	_select(index)
 	var entry: Dictionary = _entries[_selected]
 	if entry.has("children"):
+		_play_menu_sfx(SfxIds.UI_CONFIRM_SFX)
 		_show_entries(entry.children)
 		return
 	if entry.get("back", false):
+		_play_menu_sfx(SfxIds.UI_BACK_SFX)
 		_show_entries(ENTRIES)
 		return
 	if entry.get("quit", false):
+		_play_menu_sfx(SfxIds.UI_BACK_SFX)
 		get_tree().quit()
 		return
+	if entry.get("open_settings", false):
+		_play_menu_sfx(SfxIds.UI_CANCEL)
+		_open_audio_settings()
+		return
 	if entry.get("resume_archive", false):
+		_play_menu_sfx(SfxIds.UI_CONFIRM_SFX)
 		var resume_menu = preload("res://scripts/main_menu/menu_archive_resume.gd").new()
 		add_child(resume_menu)
 		resume_menu.open_for(self)
 		return
 	var scene_path := str(entry.get("scene", ""))
 	if scene_path == "" or entry.get("planned", false):
+		_play_menu_sfx(SfxIds.UI_ERROR_WARN)
 		_show_toast(str(entry["cn"]) + " 尚未接入")
 		return
 	if _switching:
 		return
+	_play_menu_sfx(SfxIds.UI_CONFIRM_SFX)
 	_switching = true
 	var error := get_tree().change_scene_to_file(scene_path)
 	if error != OK:
 		_switching = false
+		_play_menu_sfx(SfxIds.UI_ERROR_WARN)
 		_show_toast("无法打开场景：" + scene_path)
 
 
@@ -360,3 +375,21 @@ func _rise(controls: Array, delay_step: float) -> void:
 		tween.tween_property(control, "modulate:a", 1.0, RISE_SECONDS).set_delay(i * delay_step)
 		tween.tween_property(control, "position:y", base_y, RISE_SECONDS).set_delay(i * delay_step)
 		_rise_tweens.append(tween)
+
+
+func _open_audio_settings() -> void:
+	_switching = true
+	var dialog := AudioSettingsDialog.open(self)
+	if dialog == null:
+		_switching = false
+		return
+	dialog.closed.connect(func() -> void:
+		if is_instance_valid(self):
+			_switching = false
+	)
+
+
+func _play_menu_sfx(sfx_id: String) -> void:
+	var sfx := get_node_or_null("/root/SfxManager")
+	if sfx != null and sfx.has_method("play"):
+		sfx.call("play", sfx_id)

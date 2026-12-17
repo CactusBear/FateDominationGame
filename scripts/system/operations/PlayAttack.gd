@@ -42,23 +42,7 @@ func exec(attack:BaseAttack, player_id:int = -1, cost:BaseNumber = null, power:B
 	# 支付原语复核当时余额；保留本入口不派 MAGIC_DECREASE 的原有语义。
 	if not PayMagic.new().exec(BaseNumber.new(final_cost), id, "effect_attack", attack, false, allow_magic_overdraft, source, player_data, magic):
 		return false
-	attack.set_if_activating(true)
-
-	var playered_cards_arr = player_data["played_cards"] as Array
-	playered_cards_arr.append(attack)
-	SetLocation.ReplayChanges.track_container(playered_cards_arr)
-	#追加打出也是明置打出：规则要求向他人展示，永久标记曾暴露
-	if not attack._is_concealed:
-		attack.mark_revealed()
-	#出牌即离手：从手牌移进打出区，手牌区不再显示
-	(player_data["hand_cards"] as Array).erase(attack)
-	SetLocation.ReplayChanges.track_container(player_data["hand_cards"])
-
-	#是否计入合计威力交给CardCountsPower判定(默认暗置牌不计，例外由卡上的效果声明)。
-	#必须在入场后再判定，因为判定包含"是否在场上"这一条
-	if CardCountsPower.new().exec(attack, id):
-		var pl_power = player_data["power"] as BaseNumber
-		pl_power.add(power)
+	if not CardZones.enter_play(attack, id, power): return false
 
 	#日志：谁打出了哪张牌（供"本回合我打出了什么"这类历史查询）
 	GameLog.record("play", id, -1, "", attack, ["play"],

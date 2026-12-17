@@ -4,6 +4,8 @@ extends Control
 ## 跃迁的全部节奏（停顿、冲刺、文字吸入、闪白、黑场）写在场景的 AnimationPlayer 里，
 ## 动画由场景显式配置；跃迁完成只发出 warped，不切换场景。
 
+## 按任意键触发按键确认反馈时发出（供表现/音效层解耦监听）。
+signal feedback_started
 ## 按任意键（或外部调用 start_warp）开始跃迁时发出。
 signal warp_started
 ## 跃迁动画播完（画面已为纯黑）时发出。
@@ -92,6 +94,7 @@ func _input(event: InputEvent) -> void:
 func _play_feedback() -> bool:
 	if feedback_player == null or not feedback_player.has_animation(feedback_animation):
 		return false
+	feedback_started.emit()
 	feedback_player.stop()
 	feedback_player.play(feedback_animation)
 	feedback_player.advance(0.0)

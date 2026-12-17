@@ -1524,6 +1524,9 @@
     "token"
   ],
   "param_names": {
+    "factor": "倍率",
+    "allowed": "限定原始威力",
+    "set_value": "设为",
     "actor": "行动者（-1 不限）",
     "type": "日志类型",
     "player_id": "玩家",
@@ -2468,8 +2471,9 @@
       "result": "none"
     },
     "edit_location_benefit": {
-      "say": "{location} 的地利设为 {set_num} 再加 {vary_num}",
-      "help": "回合结束会恢复。",
+      "say": "调整地利 {location} 设为 {set_num} 增减 {vary_num} 玩家倍率 {factor}",
+      "null_labels": {"location": "玩家地利"},
+      "help": "选玩家地利时可填倍率，默认作用于发动者，展开后可指定玩家。选择具体席位时只设置或增减该席位的地利，倍率不生效。",
       "result": "BaseNumber"
     },
     "edit_map_area_score": {
@@ -2698,6 +2702,7 @@
       "result": "none"
     },
     "schedule_effect_on_time_point": {
+      "independent_results": true,
       "say": "等到 {time_points} 时再做",
       "help": "嘴里的事不会马上做，而是登记起来，等到时机到了做一次。到期时机一到就作废。",
       "script": [
@@ -2712,6 +2717,7 @@
       "result": "none"
     },
     "queue_optional_effect_for_players": {
+      "independent_results": true,
       "say": "让 {players} 各自选择要不要：{shown_name}",
       "help": "每人单独问一次。",
       "result": "Array[BaseEffect]",
@@ -2861,6 +2867,13 @@
       },
       "result": "none"
     },
+    "area_benefit_factor": {
+      "event_root_only": true,
+      "kinds": {"factor": "effect_number_only"},
+      "say": "本战场的地利乘以 {factor}",
+      "help": "放在事件牌威力计算的最外层。倍率作用于本战场的玩家。",
+      "result": "none"
+    },
     "power_contribution": {
       "say": "给 {player_id} 的合计威力加 {amount}",
       "help": "只在「威力计算」里用：随时按当前场面算，不改任何东西。",
@@ -2875,8 +2888,8 @@
       "result": "none"
     },
     "card_power_contribution": {
-      "say": "把 {card} 的威力加 {vary}",
-      "help": "只在「威力计算」里用。",
+      "say": "把 {player_id} 的 {card} 基本威力加 {vary}",
+      "help": "展开可设定基本威力和适用的原始威力列表。列表留空表示不限，例如填入 1 和 2 只匹配这两种威力。",
       "result": "none"
     },
     "ask_player_option": {

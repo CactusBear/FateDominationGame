@@ -93,7 +93,7 @@ func _dir_button(target:LineEdit) -> Button:
 func pick_dir(target:LineEdit) -> void:
 	ui.dir_target = target
 	var cur := target.text if target.text != "" else target.placeholder_text
-	ui.dir_dialog.current_dir = ProjectSettings.globalize_path(ui.maker._res(cur))
+	ui.dir_dialog.current_dir = ProjectSettings.globalize_path(ui.maker.exporter.res_path(cur))
 	ui.dir_dialog.popup_centered_ratio(0.6)
 
 

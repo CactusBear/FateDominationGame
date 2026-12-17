@@ -514,6 +514,7 @@
               "self_action_phase"
 			],
 			"priority": 0,
+			"is_manual": true,
 			"is_pure_passive": false,
 			"is_residue": false,
 			"effect_numbers": [
@@ -639,6 +640,28 @@
 									"parameters": [
 										{
 											"self_var": 4
+										}
+									],
+									"var_index": 5
+								},
+								{
+									"func_name": "get_property",
+									"parameters": [
+										{
+											"self_var": 2
+										},
+										"_can_move_to"
+									],
+									"var_index": 6
+								},
+								{
+									"func_name": "and_func",
+									"parameters": [
+										{
+											"self_var": 5
+										},
+										{
+											"self_var": 6
 										}
 									]
 								}
@@ -896,12 +919,22 @@
 				"candidates": [
 						{
 							"func_name": "get_players_in_same_area",
-							"parameters": [],
+							"parameters": [-1, false, false],
 							"var_index": -1
 						}
 				]
 			  },
 			  "activation_requirements": [
+				{
+						"message": "当前不在战场，无法发动",
+						"funcs": [
+							{"func_name": "get_location_map_area", "parameters": [], "var_index": 0},
+							{"func_name": "is_null", "parameters": [{"self_var": 0}], "var_index": 1},
+							{"func_name": "not_func", "parameters": [{"self_var": 1}], "var_index": 2},
+							{"func_name": "get_map_area_score_need_win", "parameters": [{"self_var": 0}], "var_index": 3, "condition": {"self_var": 2}},
+							{"func_name": "and_func", "parameters": [{"self_var": 2}, {"self_var": 3}], "var_index": 4}
+						]
+				},
 				{
 						"message": "仅监督者可发动",
 						"funcs": [
@@ -1140,14 +1173,14 @@
 	{
 	  "tag": "kotomine",
 	  "name_list": [
-        "言峰"
+        "kotomine_kirei"
 	  ],
 	  "type": "master_tag"
 	},
 	{
 	  "tag": "two_faces",
 	  "name_list": [
-        "两幅面孔"
+        "kotomine_kirei"
 	  ],
 	  "type": "master_tag"
 	}

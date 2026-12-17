@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 私有凭据只证明本机创建过这个路径和文件号；从不从存档或标记中读取删除路径。
-const Paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+const Paths = preload("res://server/scripts/recovery_path_safety.gd")
 const Owned = preload("res://scripts/io/archive_delete.gd")
 const Guard = preload("res://scripts/io/archive_read_guard.gd")
 const DIRECTORY := "user://managed_archive_claims"

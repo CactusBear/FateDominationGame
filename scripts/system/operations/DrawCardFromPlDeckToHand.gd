@@ -28,6 +28,10 @@ func exec(from_index = 0, player_id:int = -1, context:SessionContext = null):
 	if not target_is_current(player_id, player_data, deck, hand):
 		return rejection(context, &"unbound_origin")
 	deck.pop_at(index)
+	if card is BaseCard:
+		card.set_concealed(false)
+	if card is BaseHandCard:
+		card.set_closed(false)
 	hand.append(card)
 	SetLocation.ReplayChanges.track_container(deck)
 	SetLocation.ReplayChanges.track_container(hand)

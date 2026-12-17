@@ -3,7 +3,7 @@ extends RefCounted
 ## 调用方必须关闭写句柄、串行化目录写入，并在调用前确认内容/哈希。
 ## 不创建目标、不删除目标、不清理临时文件、不承诺崩溃或断电持久性。
 
-const Paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+const Paths = preload("res://server/scripts/recovery_path_safety.gd")
 
 static func replace_validated_file(temporary: String, target: String, validated_size: int) -> Dictionary:
 	if validated_size < 0:

@@ -123,7 +123,7 @@ func new_op(func_name:String) -> Dictionary:
 	for i in op_params.size():
 		if containers.has(i):
 			params.append({"s": "script", "body": []})
-		elif opt_pos.has(i):
+		elif opt_pos.has(i) and bool(op_params[i].required):
 			params.append({"s": "options", "items": []})
 		elif bool(op_params[i].required):
 			params.append(ui._empty_slot())
@@ -138,7 +138,9 @@ func omit_for(op:Dictionary, index:int) -> Dictionary:
 		return {"s": "omit", "d": null}
 	var p:Dictionary = params[index]
 	var slot := {"s": "omit", "d": p.get("default")}
-	if str(p.get("type", "")) == "BaseNumber" and (p.get("default") is int or p.get("default") is float):
+	if slot.d is Dictionary and slot.d.get("_base_number", false):
+		slot["number_default"] = slot.d.number
+	elif str(p.get("type", "")) == "BaseNumber" and (p.get("default") is int or p.get("default") is float):
 		slot["number_default"] = p.get("default")
 	return slot
 
@@ -233,8 +235,13 @@ func accepts(drop:Dictionary, node:Dictionary, payload:Dictionary) -> bool:
 		var fn := str(node.get("func", ""))
 		if ctx == "power_query" and not ui.maker.is_power_query_op(fn):
 			return false
-		if ctx in ["funcs", "option", "requirement", "script"] and fn in ["power_contribution", "attack_power_contribution", "card_power_contribution"]:
+		if ctx != "power_query" and ui.maker.is_power_only_op(fn):
 			return false
+		if ui.maker.block_spec(fn).get("event_root_only", false):
+			if ui.subpage.effective_card_kind() != "event" or not drop.has("list"):
+				return false
+			if not ui.effects_view.any(func(v): return is_same(v.lists.get("power_query"), drop.list)):
+				return false
 	if drop.kind == "stack":
 		return node.t != "slot_only" and not (payload.has("node") and _contains_list(payload.node, drop.list))
 	if node.t == "op":

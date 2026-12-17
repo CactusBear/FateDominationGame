@@ -80,6 +80,8 @@ func edit_power(add_power:BaseNumber = BaseNumber.new(0), set_power:BaseNumber =
 func set_if_activating(T_or_F:bool):
 	var before := _is_activating
 	_is_activating = T_or_F
+	if before and not T_or_F:
+		preload("res://scripts/system/power_modifiers.gd").expire(self)
 	ReplayChanges.track(self, "BaseHandCard._is_activating", before, _is_activating, "bool")
 
 func set_closed(T_or_F:bool):

@@ -38,7 +38,7 @@ static func declared_power(funcs:Array, effect:BaseEffect, quantities:Dictionary
 		elif value is int or value is float: total += int(value) * weight
 	return total
 
-static func prepare(effect:BaseEffect, bot_id:int, force:bool = false) -> Dictionary:
+static func prepare(effect:BaseEffect, bot_id:int, force:bool = false, node_budget:int = Search.NODE_BUDGET) -> Dictionary:
 	var baseline:int = int(GetPlayerTotalPower.breakdown(bot_id).total)
 	var empty := {"activate":false, "selection":{}, "quantities":{}, "estimate":baseline, "tier":"B"}
 	if not EffectManager.can_pay_effect_cost(effect): return {"plan":empty}
@@ -49,7 +49,7 @@ static func prepare(effect:BaseEffect, bot_id:int, force:bool = false) -> Dictio
 	var mode_query:Callable = func(cards:Array, flags:Array, index:int) -> Array:
 		var used:int = 0
 		for flag in flags: used += int(flag.count)
-		var cap:int = Search.NODE_BUDGET
+		var cap:int = node_budget
 		for limit in [effect._max_choices, effect._max_total_uses - EffectManager.get_total_use_count(effect) if effect._max_total_uses != -1 else -1, EffectManager.get_source_resource_level(effect)]:
 			if limit != -1: cap = mini(cap, maxi(0, int(limit) - used))
 		var opt:Dictionary = effect._options[index]
@@ -59,9 +59,9 @@ static func prepare(effect:BaseEffect, bot_id:int, force:bool = false) -> Dictio
 		# shortcut: 不限次数/数量空间只展开节点预算内前缀；有精确效果模拟时再升级。
 		for count in range(1, maxi(0,cap) + 1):
 			if not EffectManager.is_option_available(effect,index,count): break
-			for quantity in range(int(bounds[0]), mini(int(bounds[1]) + 1, int(bounds[0]) + Search.NODE_BUDGET)):
+			for quantity in range(int(bounds[0]), mini(int(bounds[1]) + 1, int(bounds[0]) + node_budget)):
 				result.append({"count":count, "quantity":quantity})
-				if result.size() >= Search.NODE_BUDGET: return result
+				if result.size() >= node_budget: return result
 		return result
 	var legal_query:Callable = func(cards:Array, flags:Array) -> bool:
 		var selection:Dictionary = {}
@@ -72,7 +72,7 @@ static func prepare(effect:BaseEffect, bot_id:int, force:bool = false) -> Dictio
 		for i in cards.size():
 			value += declared_power(effect._options[cards[i]].get("funcs",[]), effect, {cards[i]:flags[i].quantity}, RESOURCE_VALUES) * int(flags[i].count) if flags[i] is Dictionary else 0
 		return value
-	var search = Search.new(items,mode_query,legal_query,score_query)
+	var search = Search.new(items,mode_query,legal_query,score_query,Callable(),Callable(),Callable(),node_budget)
 	return {"search":search,"baseline":baseline,"force":force,"effect":effect,"empty":empty}
 
 static func complete(state:Dictionary) -> Dictionary:
@@ -92,8 +92,8 @@ static func complete(state:Dictionary) -> Dictionary:
 	return {"activate":true, "selection":selection, "quantities":quantities, "estimate":search.best_score, "tier":"B", "nodes":search.nodes, "timed_out":search.timed_out}
 
 
-static func plan(effect:BaseEffect, bot_id:int, force:bool = false) -> Dictionary:
-	var state:Dictionary = prepare(effect,bot_id,force)
+static func plan(effect:BaseEffect, bot_id:int, force:bool = false, node_budget:int = Search.NODE_BUDGET) -> Dictionary:
+	var state:Dictionary = prepare(effect,bot_id,force,node_budget)
 	if state.has("search"):
 		while not state.search.done: state.search.advance()
 	return complete(state)

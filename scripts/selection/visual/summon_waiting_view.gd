@@ -2,6 +2,8 @@ extends Control
 
 ## 沙漏与圆形头像等待界面：独立表现组件，不耦合选人或房间状态。
 
+signal player_arrived_visual(player_id: Variant)
+
 const Art = preload("res://scripts/selection/visual/selection_art_resolver.gd")
 
 var players: Array = []
@@ -53,12 +55,15 @@ func set_status(text: String) -> void:
 		status_label.text = text
 
 func set_player_arrived(player_id: Variant, value := true) -> void:
+	var was_arrived := arrived.has(player_id)
 	if value:
 		arrived[player_id] = true
 	else:
 		arrived.erase(player_id)
 	if avatars.has(player_id):
 		_update_avatar(player_id)
+	if value and not was_arrived and is_node_ready():
+		player_arrived_visual.emit(player_id)
 
 func _update_avatar(player_id: Variant) -> void:
 	avatars[player_id].material.set_shader_parameter("arrival", 1.0 if arrived.has(player_id) else 0.0)

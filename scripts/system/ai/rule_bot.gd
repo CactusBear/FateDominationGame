@@ -4,6 +4,7 @@ extends RefCounted
 const Selection = preload("res://scripts/system/ai/rule_bot_selection.gd")
 const Search = preload("res://scripts/system/ai/group_search.gd")
 const Planner = preload("res://scripts/system/ai/effect_planner.gd")
+const Evaluator = preload("res://scripts/system/ai/bot_tactical_evaluator.gd")
 const SeatsQuery = preload("res://scripts/match/match_seat_query.gd")
 const Builder = preload("res://scripts/match/view_builder.gd")
 
@@ -18,6 +19,8 @@ var last_search:Dictionary = {}
 var search_budget:int = Search.NODE_BUDGET
 # 墙钟熔断阈值同样由调用方决定，默认沿用现有配置；只防卡死，不参与决策。
 var search_timeout_usec:int = Search.TIMEOUT_USEC
+# 仅校验用随机模拟开启：跳过深度估值搜索与日志刷屏，按合法规则快速推进整局；正式对局保持 false。
+var fast_mode:bool = false
 
 func _init(source:SessionContext = null) -> void:
 	source_context = source if source != null else GameStart.startup_context()
@@ -92,8 +95,11 @@ func _next_phase_ability(bot_id:int) -> BaseEffect:
 		_phase_attempt_scope = scope
 		_phase_attempted_effect_ids.clear()
 	for effect:BaseEffect in EffectManager.manual_activations(bot_id):
-		if not _phase_attempted_effect_ids.has(effect.get_instance_id()):
-			_phase_attempted_effect_ids[effect.get_instance_id()] = true
+		var iid := effect.get_instance_id()
+		if not _phase_attempted_effect_ids.has(iid):
+			_phase_attempted_effect_ids[iid] = true
+			if not Evaluator.should_attempt_phase_ability(bot_id, effect):
+				continue
 			return effect
 	return null
 
@@ -153,11 +159,12 @@ func fulfill_action_requirements(bot_id: int) -> void:
 
 #用掉一枚此刻可发动的令咒（选项由 resolve_active_effect 选）。没有可发动的返回 false
 func _use_one_command_spell(bot_id:int,force:bool = false) -> bool:
+	var budget:int = mini(search_budget, 16) if fast_mode else Search.NODE_BUDGET
 	for card in GetPlCommandSpellOutGame.new().exec(bot_id):
 		var effects: Array = card.get("_effects") if card != null else []
 		for eff in effects:
 			if EffectManager.request_manual_activation(eff, bot_id):
-				var plan:Dictionary = Planner.plan(eff,bot_id,force)
+				var plan:Dictionary = Planner.plan(eff,bot_id,force,budget)
 				apply_effect_plan(eff,plan)
 				if plan.activate: return true
 	return false
@@ -192,7 +199,7 @@ func _deploy(host, bot_id: int) -> void:
 #行动阶段：魔力不足或正处于交战时用一枚令咒（选项由 resolve_active_effect 自动选）。
 #公开入口：这一条策略可以单独驱动（测试与将来更聪明的 AI 都用得上）
 func use_command_spell_if_needed_async(bot_id:int,pl_data:Dictionary,tree:SceneTree) -> void:
-	if _command_spell_needed(pl_data): await _use_one_command_spell_async(bot_id,tree)
+	if _command_spell_needed(pl_data, bot_id): await _use_one_command_spell_async(bot_id,tree)
 
 func fulfill_action_requirements_async(bot_id:int,tree:SceneTree) -> void:
 	for requirement in ActionRules.requirements(bot_id):
@@ -200,20 +207,19 @@ func fulfill_action_requirements_async(bot_id:int,tree:SceneTree) -> void:
 			await _use_one_command_spell_async(bot_id,tree,true)
 
 func use_command_spell_if_needed(bot_id: int, pl_data: Dictionary) -> void:
-	if _command_spell_needed(pl_data): _use_one_command_spell(bot_id)
+	if _command_spell_needed(pl_data, bot_id): _use_one_command_spell(bot_id)
 
-func _command_spell_needed(pl_data:Dictionary) -> bool:
-	var cs_num: int = int((pl_data.get("command_spell_count", BaseNumber.new(0)) as BaseNumber).number)
-	if cs_num <= 0:
-		return false
-	var magic_num: int = int((pl_data.get("magic", BaseNumber.new(0)) as BaseNumber).number)
-	var should_use: bool = magic_num <= CS_CHARGE_MAGIC_AT_OR_BELOW or bool(pl_data.get("is_battle", false))
-	return should_use
+func _command_spell_needed(pl_data:Dictionary, bot_id:int = -1) -> bool:
+	var resolved_id: int = bot_id if bot_id >= 0 else int(pl_data.get("player_id", GameProgress.current_player_id))
+	return Evaluator.should_use_command_spell(resolved_id, pl_data)
 
 
 # 行动阶段先无副作用挑出完整一组，再一次提交；不能逐张结算后按变化的上限继续选。
 func _play_regular_cards(host, bot_id: int) -> void:
 	if RegularPlay.completed(bot_id):
+		return
+	if fast_mode:
+		_play_fast_random_cards(host, bot_id)
 		return
 	var search = make_search(bot_id)
 	var started:int = Time.get_ticks_usec()
@@ -221,9 +227,31 @@ func _play_regular_cards(host, bot_id: int) -> void:
 	last_search["elapsed_usec"] = Time.get_ticks_usec() - started
 	_submit_search(host,bot_id,last_search)
 
+func _play_fast_random_cards(host, bot_id: int) -> void:
+	var query = SeatsQuery.new(Builder.new(), source_context)
+	var payment:Dictionary = query.payment_quote(bot_id)
+	var candidates:Array = RegularPlay.candidates(bot_id).duplicate()
+	RuleRandom.shuffle(candidates)
+	var chosen_cards:Array = []
+	var chosen_flags:Array = []
+	var best_cards:Array = []
+	var best_flags:Array = []
+	for card in candidates:
+		var modes:Array = RegularPlay.pending_modes(bot_id, chosen_cards, chosen_flags, card, payment)
+		if modes.is_empty(): continue
+		var flag = RuleRandom.pick(modes)
+		chosen_cards.append(card)
+		chosen_flags.append(flag)
+		if RegularPlay.can_submit_group(bot_id, chosen_cards, chosen_flags, false, payment):
+			best_cards = chosen_cards.duplicate()
+			best_flags = chosen_flags.duplicate()
+	last_search = {"cancelled": false, "group": {"cards": best_cards, "hidden": best_flags} if not best_cards.is_empty() else {}, "nodes": candidates.size(), "timed_out": false, "exhausted": true, "elapsed_usec": 0}
+	_submit_search(host, bot_id, last_search)
+
 # 每次出牌搜索都把熔断标记、节点数与耗时写进日志：慢机器上看得出是否被熔断、算了多少步。
 func _submit_search(host, bot_id:int, result:Dictionary) -> void:
-	print("AI_SEARCH_DONE nodes=", int(result.get("nodes",0)), " timed_out=", bool(result.get("timed_out",false)), " exhausted=", bool(result.get("exhausted",false)), " elapsed_usec=", int(result.get("elapsed_usec",0)), " budget=", search_budget)
+	if not fast_mode:
+		print("AI_SEARCH_DONE nodes=", int(result.get("nodes",0)), " timed_out=", bool(result.get("timed_out",false)), " exhausted=", bool(result.get("exhausted",false)), " elapsed_usec=", int(result.get("elapsed_usec",0)), " budget=", search_budget)
 	if result.cancelled or not SessionGeneration.validate_context(source_context).ok: return
 	var group:Dictionary = result.group
 	if not group.is_empty():
@@ -244,12 +272,14 @@ func resolve_active_effect_async(effect:BaseEffect,bot_id:int,tree:SceneTree) ->
 func resolve_active_effect(effect: BaseEffect, bot_id: int) -> void:
 	if effect == null:
 		return
-	var plan:Dictionary = Planner.plan(effect,bot_id,not EffectManager.choice_allows_cancel(effect))
+	var budget:int = mini(search_budget, 16) if fast_mode else Search.NODE_BUDGET
+	var plan:Dictionary = Planner.plan(effect,bot_id,not EffectManager.choice_allows_cancel(effect),budget)
 	apply_effect_plan(effect,plan)
 
 func apply_effect_plan(effect:BaseEffect,plan:Dictionary) -> void:
 	if plan.get("cancelled",false): return
-	print("AI_EFFECT_ESTIMATE tier=B estimate=",plan.estimate," activate=",plan.activate," nodes=",int(plan.get("nodes",0))," timed_out=",bool(plan.get("timed_out",false)))
+	if not fast_mode:
+		print("AI_EFFECT_ESTIMATE tier=B estimate=",plan.estimate," activate=",plan.activate," nodes=",int(plan.get("nodes",0))," timed_out=",bool(plan.get("timed_out",false)))
 	if plan.activate and effect.has_options():
 		for index in plan.quantities: effect.set_option_quantity(index,plan.quantities[index])
 		EffectManager.submit_option_choice(effect,plan.selection)
@@ -285,14 +315,16 @@ func make_search(bot_id:int):
 	var phase:int = GameProgress.current_phase_index
 	var data:Dictionary = GameDataManager.find_player_data(bot_id)
 	var baseline:int = int(query.preview(bot_id,[],[],payment).get("power_breakdown",{}).get("total",0))
-	var dynamic:bool = false
+	var eval_ctx:Dictionary = Evaluator.build_context(bot_id, data, round_id, baseline)
+	var dynamic:bool = not data.get("power_modifiers", []).is_empty()
 	var board:Array = [MapData.active_situation] if MapData.active_situation != null else []
 	for area in MapData.areas: board.append_array(area._events)
 	for card in board:
 		for effect in card._effects:
 			if not effect._power_query.is_empty(): dynamic = true
 	var score_query:Callable = func(cards:Array,flags:Array) -> float:
-		return float(query.preview(bot_id,cards,flags,payment).get("power_breakdown",{}).get("total",-INF))
+		var raw_total:float = float(query.preview(bot_id,cards,flags,payment).get("power_breakdown",{}).get("total",-INF))
+		return Evaluator.evaluate_group(eval_ctx, raw_total, cards, flags)
 	var modes_query:Callable = func(cards:Array,flags:Array,card) -> Array:
 		return RegularPlay.pending_modes(bot_id,cards,flags,card,payment)
 	var legal_query:Callable = func(cards:Array,flags:Array) -> bool:
@@ -303,7 +335,7 @@ func make_search(bot_id:int):
 		for i in cards.size():
 			if CardCountsPower.new().counts_when_played(cards[i],flags[i],bot_id): value += int(cards[i]._power.number)
 		for i in range(start,candidates.size()): value += maxi(0,int(candidates[i]._power.number))
-		return value
+		return Evaluator.evaluate_upper_bound(eval_ctx, value, cards, flags)
 	var equivalent_query:Callable = func(card) -> Variant:
 		if dynamic or not card._effects.is_empty() or not card._play_requirements.is_empty() or card._need_extra_play or not card._keywords.is_empty() or not card._faces.is_empty() or not card._attached_cards.is_empty(): return null
 		return str([card.get_script().resource_path,card._name,card._cost.number,card._cost_discount.number,card._power.number,card._attributes,card.get("_category"),card._is_concealed,card.get("_is_awakened"),card.get("_ignore_limit"),RegularPlay.in_play_zone(data,card)])

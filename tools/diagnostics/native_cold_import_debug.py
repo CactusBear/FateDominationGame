@@ -268,11 +268,11 @@ def main(argv=None) -> int:
         print(f"build blocked exit={compiled.returncode}: {root / 'build.log'}")
         return 2
     source = args.source.resolve()
-    dll = (args.dll or source / "addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll").resolve()
+    dll = (args.dll or source / "server/native/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll").resolve()
     project = root / "project"
     project.mkdir()
     (project / "project.godot").write_text('config_version=5\n[application]\nconfig/name="Round39 Native Cold Import"\nconfig/features=PackedStringArray("4.7")\n[rendering]\nrenderer/rendering_method="mobile"\n', encoding="utf-8")
-    relative = Path("addons/fate_server_signals")
+    relative = Path("server/native/fate_server_signals")
     (project / relative / "bin").mkdir(parents=True)
     descriptor = source / relative / "fate_server_signals.gdextension"
     shutil.copy2(descriptor, project / relative / descriptor.name)

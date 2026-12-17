@@ -44,7 +44,8 @@
 					"type": "play",
 					"data": {
 					  "card_type": "attack",
-					  "extra": false
+					  "extra": false,
+					  "concealed": false
 					},
 					"actor": -1
 				  },
@@ -127,6 +128,8 @@
 			"is_manual": true,
 			"need_activate": true,
 			"max_choices": 1,
+			"max_total_uses": 1,
+			"reset_counts_each_round": true,
 			"effect_numbers": [],
 			"funcs": [],
 			"options": [
@@ -912,101 +915,140 @@
 			],
 			"priority": 0,
 			"is_pure_passive": false,
+			"is_manual": true,
+			"need_activate": true,
+			"max_choices": 1,
+			"max_total_uses": 1,
+			"reset_counts_each_round": true,
 			"is_residue": false,
 			"effect_numbers": [],
-			"funcs": [
+			"funcs": [],
+			"options": [
 			  {
-				"func_name": "schedule_effect_on_time_point",
-				"parameters": [
-				  [
-                    "self_battle_phase_start"
-				  ],
-				  [
-					{
-					  "func_name": "get_players_in_same_area",
-					  "parameters": [
-						-1,
-						false
+				"shown_option_name": "在战斗阶段开始前，未打出/加入魔术属性攻击的交战对手【败北】",
+				"activation_requirements": [
+				  {
+					"message": "当前不在战场，无法发动",
+					"funcs": [
+					  {"func_name": "get_location_map_area", "parameters": [], "var_index": 0},
+					  {"func_name": "is_null", "parameters": [{"self_var": 0}], "var_index": 1},
+					  {"func_name": "not_func", "parameters": [{"self_var": 1}], "var_index": 2},
+					  {"func_name": "get_map_area_score_need_win", "parameters": [{"self_var": 0}], "var_index": 3, "condition": {"self_var": 2}},
+					  {"func_name": "and_func", "parameters": [{"self_var": 2}, {"self_var": 3}], "var_index": 4}
+					]
+				  }
+				],
+				"funcs": [
+				  {
+					"func_name": "schedule_effect_on_time_point",
+					"parameters": [
+					  [
+                        "self_battle_phase_start"
 					  ],
-					  "var_index": 0
-					},
-					{
-					  "func_name": "foreach_func",
-					  "parameters": [
-						[
-						  {
-							"func_name": "get_player_played_cards",
-							"parameters": [
-							  null
-							],
-							"var_index": 1
-						  },
-						  {
-							"func_name": "get_cards_by_attributes_fr_arr",
-							"parameters": [
-							  [
-                                "magic"
-							  ],
-							  {
-								"self_var": 1
-							  }
-							],
-							"var_index": 2
-						  },
-						  {
-							"func_name": "array_length",
-							"parameters": [
-							  {
-								"self_var": 2
-							  }
-							],
-							"var_index": 3
-						  },
-						  {
-							"func_name": "compare_number",
-							"parameters": [
-							  {
-								"self_var": 3
-							  },
-							  0
-							],
-							"var_index": 4
-						  },
-						  {
-							"func_name": "if_func",
-							"parameters": [
-							  {
-								"self_var": 4
-							  },
-							  0
-							],
-							"var_index": 5
-						  },
-						  {
-							"func_name": "defeat",
-							"parameters": [
-							  null
-							],
-							"var_index": -1,
-							"condition": {
-							  "self_var": 5
-							}
-						  }
-						],
+					  [
+						{"func_name": "get_location_map_area", "parameters": [], "var_index": 10},
+						{"func_name": "is_null", "parameters": [{"self_var": 10}], "var_index": 11},
+						{"func_name": "not_func", "parameters": [{"self_var": 11}], "var_index": 12},
+						{"func_name": "get_map_area_score_need_win", "parameters": [{"self_var": 10}], "var_index": 13, "condition": {"self_var": 12}},
+						{"func_name": "and_func", "parameters": [{"self_var": 12}, {"self_var": 13}], "var_index": 14},
 						{
-						  "self_var": 0
+						  "func_name": "get_players_in_same_area",
+						  "parameters": [
+							-1,
+							false
+						  ],
+						  "var_index": 0,
+						  "condition": {"self_var": 14}
+						},
+						{
+						  "func_name": "foreach_func",
+						  "parameters": [
+							[
+							  {
+								"func_name": "get_player_played_cards",
+								"parameters": [
+								  null
+								],
+								"var_index": 1
+							  },
+							  {
+								"func_name": "filter_by_property",
+								"parameters": [
+								  {"self_var": 1},
+								  "_is_concealed",
+								  false
+								],
+								"var_index": 6
+							  },
+							  {
+								"func_name": "get_cards_by_attributes_fr_arr",
+								"parameters": [
+								  [
+                                    "magic"
+								  ],
+								  {
+									"self_var": 6
+								  }
+								],
+								"var_index": 2
+							  },
+							  {
+								"func_name": "array_length",
+								"parameters": [
+								  {
+									"self_var": 2
+								  }
+								],
+								"var_index": 3
+							  },
+							  {
+								"func_name": "compare_number",
+								"parameters": [
+								  {
+									"self_var": 3
+								  },
+								  0
+								],
+								"var_index": 4
+							  },
+							  {
+								"func_name": "if_func",
+								"parameters": [
+								  {
+									"self_var": 4
+								  },
+								  0
+								],
+								"var_index": 5
+							  },
+							  {
+								"func_name": "defeat",
+								"parameters": [
+								  null
+								],
+								"var_index": -1,
+								"condition": {
+								  "self_var": 5
+								}
+							  }
+							],
+							{
+							  "self_var": 0
+							}
+						  ],
+						  "var_index": -1,
+						  "condition": {"self_var": 14}
 						}
 					  ],
-					  "var_index": -1
-					}
-				  ],
-				  0,
-				  false,
-				  [
-                    "day_end"
-				  ]
-				],
-				"var_index": -1
+					  0,
+					  false,
+					  [
+                        "day_end"
+					  ]
+					],
+					"var_index": -1
+				  }
+				]
 			  }
 			]
 		  }

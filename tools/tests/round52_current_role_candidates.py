@@ -12,7 +12,7 @@ from path_safety import checked
 
 ENGINE = Path('D:/Godot4/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64.exe')
 TEMPLATES = Path('C:/Users/Administrator/AppData/Roaming/Godot/export_templates/4.7.2.stable')
-DLL = 'addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll'
+DLL = 'server/native/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll'
 PRESETS = {'client':'FateDomination_demo_v1', 'server':'FateServer Windows', 'signaling':'FateSignaling Windows'}
 EXES = {'client':'FateDomination.exe','server':'FateServer.exe','signaling':'FateSignaling.exe'}
 

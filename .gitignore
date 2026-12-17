@@ -26,11 +26,17 @@ data_*/
 [Oo]bj/
 [Bb]in/
 
-# GDExtension 热重载时生成的临时副本。
+# GDExtension 热重载时生成的临时副本与本地 C++/SCons 编译中间产物。
 # 编辑器崩溃后残留的这类文件会占住写入位置，导致插件加载失败
 ~*.dll
 *.TMP
 *~RF*.TMP
+.sconsign.dblite
+*.sconsign.dblite
+*.o
+*.os
+*.obj
+*.obj.import
 
 # 运行时生成的游戏数据缓存，由 load_game.gd 自动重建
 game_data/stored_jsons.dat
@@ -75,3 +81,7 @@ FSN角色制作任务清单.txt
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Python 字节码缓存
+__pycache__/
+*.py[cod]

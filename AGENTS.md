@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Fate 同人桌游 FateDomination 的电子游戏化项目。Godot 4.7（Mobile 渲染），主场景 `assets/scenes/main_menu/opening_background.tscn`，专用服务器入口 `assets/scenes/main_menu/server_bootstrap.tscn`。支持本地对局、局域网/联机、存档恢复、回放。
+Fate 同人桌游 FateDomination 的电子游戏化项目。Godot 4.7（Mobile 渲染），主场景 `assets/scenes/main_menu/opening_background.tscn`，专用服务器入口 `server/scenes/server_bootstrap.tscn`。支持本地对局、局域网/联机、存档恢复、回放。
 
 ## 工作规矩（所有 agent 必须遵守）
 - 回复和思考都用中文；修改代码前先给出所有代码的详细中文解释。
@@ -22,6 +22,7 @@ Fate 同人桌游 FateDomination 的电子游戏化项目。Godot 4.7（Mobile �
 - `.claude/`、`.agent/` 是本地 agent 脚手架，已在 .gitignore 中，与游戏无关。
 
 ## 项目特有的坑
+- 导出包体（人测包 / 发行包）一律输出到仓库外的 `E:\Projects\Godot\export`（如 `E:\Projects\Godot\export\windows\client\`、`server\`），禁止导出到项目仓库内占仓库体积；且不得用同盘 `Move-Item` 从仓库内搬移目录到 `E:\Projects\Godot\export`（会把工作区的 `Mandatory Label\Low Mandatory Level` 带过去，导致双击 exe 被 Windows 降权无法写 `AppData`），应新建干净目录或复制文件并核查 `icacls` 无 `Low Mandatory Level`；Windows 服务端在 `release_prepare.py` 导出裸包后，还必须执行 `server/manager/assemble.py` 组装一体版（生成 WinForms 管理窗口 `FateServer.exe`、命令行入口 `FateServer.console.exe`，并将 Godot 内核改名为 `FateServer.bin`），不能漏掉服务端 GUI。
 - Windows 环境，现写的临时测试场景用 `--headless --path .` 跑（仓库里没有常驻测试，跑完就删）；脚本里 Windows 原生 Python 不认 `/e/...` 路径，用 `E:/...`。
 - 仓库启用了 Git LFS（post-checkout/commit/merge、pre-push 钩子），不要改 `core.hooksPath`，否则 LFS 钩子失效。
 - `tools/hooks/check_file_size.py` 是 pre-commit 钩子（阈值与跳过规则在 `tools/hooks/file_size_config.json`）：新增或变大的超标文件会被拒，历史超标但没变大的放行；`python tools/hooks/check_file_size.py --list-all` 列出现有超标文件。

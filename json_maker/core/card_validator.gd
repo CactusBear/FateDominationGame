@@ -7,7 +7,9 @@ const RuleLoopAnalysis = preload("res://scripts/net/validation/rule_loop_analysi
 ## 负责字段/列表/身份重名/图片存在性与一键「联机大厅预检」（RoomDataValidator + RuleLoopAnalysis + requires），
 ## 效果与积木脚本部分委托给 JsonMakerEffectValidator。
 
-var _maker
+var _maker_ref:WeakRef
+var _maker:
+	get: return _maker_ref.get_ref()
 var _effect_validator:JsonMakerEffectValidator
 var _errors:Array = []
 var _warnings:Array = []
@@ -17,7 +19,7 @@ var _current_source_path := ""
 
 
 func _init(maker) -> void:
-	_maker = maker
+	_maker_ref = weakref(maker)
 	_effect_validator = JsonMakerEffectValidator.new(maker, self)
 
 
@@ -125,6 +127,9 @@ func identity_issues(data, source_path:String = "") -> Array:
 
 
 func check_object(data:Dictionary, spec:Dictionary, where:String, obj_kind:String = "") -> void:
+	var parent_kind := _current_kind
+	if _maker.types.kinds.has(obj_kind):
+		_current_kind = obj_kind
 	var known:Dictionary = _maker.schema.known_keys_of(spec)
 	for k in data:
 		if not known.has(str(k)):
@@ -172,6 +177,7 @@ func check_object(data:Dictionary, spec:Dictionary, where:String, obj_kind:Strin
 				_check_list(data[key][skey], sub, label + " / " + str(sub.get("shown", skey)))
 	if spec.has("blocks"):
 		_effect_validator.check_effect_shape(data, spec, where, obj_kind, _current_kind)
+	_current_kind = parent_kind
 
 
 func _collect_identity_issues(value, source_path:String, at:Array, seen:Dictionary, out:Array) -> void:

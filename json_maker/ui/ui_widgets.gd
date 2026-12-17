@@ -189,7 +189,8 @@ func titled_row(title:String) -> HBoxContainer:
 func clear(node:Node) -> void:
 	for child in node.get_children():
 		node.remove_child(child)
-		child.free()
+		# 重绘可能由旧控件自己的信号触发，等信号返回后再释放。
+		child.queue_free()
 
 
 func confirm(title:String, text:String, ok_text:String, apply:Callable, dialog_name:String = "") -> void:
@@ -383,7 +384,9 @@ func open_context(node:Dictionary, where:Dictionary, at:Vector2) -> void:
 		if int(node.get("var", -1)) >= 0:
 			ui.context_menu.add_item("不再保存结果", 4)
 		else:
-			ui.context_menu.add_item("保存这一步的结果……", 5)
+			ui.context_menu.add_item("自动分配结果编号", 5)
+		if ui.maker.has_result(node.func):
+			ui.context_menu.add_item("写入指定结果…", 8)
 		if node.get("cond") == null:
 			ui.context_menu.add_item("加一个「仅当」条件", 6)
 		else:
@@ -392,7 +395,7 @@ func open_context(node:Dictionary, where:Dictionary, at:Vector2) -> void:
 	ui.context_menu.popup()
 
 
-func open_slot_menu(holder, key, effect, at:Vector2) -> void:
+func open_slot_menu(holder, key, effect, at:Vector2, kind_key := "") -> void:
 	ui.context_menu.clear()
 	ui.context_target = {"slot_holder": holder, "slot_key": key, "effect": effect}
 	ui.context_menu.add_item("清空这一格", 11)
@@ -401,6 +404,12 @@ func open_slot_menu(holder, key, effect, at:Vector2) -> void:
 	ui.context_menu.add_item("改成「↻ 当前这一项」（循环里用）", 14)
 	ui.context_menu.add_item("改成列表 [ ]", 15)
 	ui.context_menu.add_item("改成空字典 { }", 16)
+	var parts := kind_key.split(":")
+	if parts.size() == 2 and key is int:
+		var op:Dictionary = ui.maker.operation_of(parts[0])
+		if key < op.get("params", []).size() and not op.params[key].required:
+			ui.context_target["default_slot"] = ui._omit_for(op, key)
+			ui.context_menu.add_item("恢复默认（省略可选参数）", 17)
 	ui.context_menu.position = Vector2i(at)
 	ui.context_menu.popup()
 
@@ -416,8 +425,9 @@ func context_pressed(id:int) -> void:
 			12: holder[key] = ui._new_number_slot(0, ui.context_target.get("effect"))
 			13: holder[key] = {"s": "var", "n": 0}
 			14: holder[key] = {"s": "lit", "v": null, "loop": true}
-			15: holder[key] = {"s": "list", "items": []}
+			15: holder[key] = ui.slot_menus.as_list(holder[key])
 			16: holder[key] = {"s": "lit", "v": {}}
+			17: holder[key] = ui.context_target.default_slot
 		ui._refresh_scripts()
 		return
 	if id == 2:
@@ -439,12 +449,17 @@ func context_pressed(id:int) -> void:
 			set_status("已复制积木。右键「把积木拖到这里」可粘贴。")
 			return
 		3: ui._detach(node, where, {})
-		4: node.var = -1
+		4:
+			node.var = -1
+			node.erase("tag_var")
 		5:
 			node.var = int(node.tag_var) if int(node.get("tag_var", -1)) >= 0 else ui.codec.max_var(ui._all_nodes_of_current()) + 1
 			set_status("已保存为结果 " + str(node.var) + "。从左边「结果」拖出对应积木，放到要用的地方。")
 		6: node.cond = ui._empty_slot()
 		7: node.cond = null
+		8:
+			preload("res://json_maker/ui/result_writer.gd").new().show_dialog(ui, node)
+			return
 	ui._refresh_scripts()
 
 
@@ -501,4 +516,3 @@ func all_effects(node, owner:String, out:Array) -> void:
 		for item in node:
 			if item is Dictionary:
 				all_effects(item, owner_name(item, owner), out)
-

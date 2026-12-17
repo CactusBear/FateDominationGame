@@ -32,10 +32,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import freeze_prepare as freeze
 from path_safety import checked, new_output
 
-DLL = 'addons/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll'
+DLL = 'server/native/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll'
 WEBRTC = 'addons/webrtc_native/lib/libwebrtc_native.windows.template_release.x86_64.dll'
-EXT = 'addons/fate_server_signals/fate_server_signals.gdextension'
-NATIVE_ROOT = 'addons/fate_server_signals/'
+EXT = 'server/native/fate_server_signals/fate_server_signals.gdextension'
+NATIVE_ROOT = 'server/native/fate_server_signals/'
 TOOLS = ('tools/release/round56_three_role_freeze.py', 'tools/release/freeze_prepare.py',
          'tools/release/path_safety.py', 'tools/release/release_contract.py', 'tools/release/package_audit.py',
          'tools/release/signaling_prepare.py', 'tools/copy_data_after_export.py',
@@ -48,13 +48,13 @@ TOOLS = ('tools/release/round56_three_role_freeze.py', 'tools/release/freeze_pre
          'tools/diagnostics/round54_authenticated_client.tscn')
 DEPENDENCIES = ('runtime_observation', 'shutdown_handoff', 'gui', 'current_headless', 'native_compile')
 SCOPES = {
-    'runtime_observation': ('scripts/net/server/server_console_channel.gd', 'scripts/io/native_capability_view.gd',
-        'scripts/net/server/server_bootstrap.gd', 'scripts/net/server/server_room_manager.gd',
-        'scripts/net/server/server_cli.gd', 'project.godot', 'assets/config/server.cfg', DLL),
-    'shutdown_handoff': ('scripts/net/server/server_shutdown.gd', 'scripts/net/server/server_room_manager.gd',
-        'scripts/net/server/server_console_channel.gd'),
+    'runtime_observation': ('server/scripts/server_console_channel.gd', 'scripts/io/native_capability_view.gd',
+        'server/scripts/server_bootstrap.gd', 'server/scripts/server_room_manager.gd',
+        'server/scripts/server_cli.gd', 'project.godot', 'server/config/server.cfg', DLL),
+    'shutdown_handoff': ('server/scripts/server_shutdown.gd', 'server/scripts/server_room_manager.gd',
+        'server/scripts/server_console_channel.gd'),
     'gui': ('scripts/game_scene/battle_board_v2.gd', 'scripts/net/ui/v2_view_presenter.gd',
-        'scripts/net/ui/room_data_panel.gd', 'scripts/net/server/server_data_approval.gd'),
+        'scripts/net/ui/room_data_panel.gd', 'server/scripts/server_data_approval.gd'),
 }
 RUNTIME_PENDING = {
     'status': 'NOTIMPLEMENTED',
@@ -91,7 +91,7 @@ def current_inventory(source):
     if optional.is_file(): native.append(optional.relative_to(source).as_posix())
     rels = sorted(set(native).union(TOOLS, *roles.values()))
     hashes = {r: sha(checked(source / r)) for r in rels}
-    cfg = (source / 'assets/config/server.cfg').read_text(encoding='utf-8-sig')
+    cfg = (source / 'server/config/server.cfg').read_text(encoding='utf-8-sig')
     project = (source / 'project.godot').read_text(encoding='utf-8-sig')
     budget = re.findall(r'(?m)^random_sim_budget_sec\s*=\s*([0-9.]+)\s*$', cfg)
     enabled = re.findall(r'(?m)^random_sim_enabled\s*=\s*(true|false)\s*$', cfg)
@@ -459,8 +459,8 @@ def _build_packages(approved, godot, templates, *, diagnostic_snapshot_path=None
             for rel in (EXT, 'addons/webrtc_native/webrtc_native.gdextension'):
                 if 'res://' + rel not in packed: raise ValueError('MANDATORY_PACKED_NATIVE_DESCRIPTOR: ' + role + ':' + rel)
             if role == 'server':
-                for rel in ('scripts/io/native_capability_view.gd', 'scripts/net/server/server_console_channel.gd',
-                            'scripts/net/server/server_shutdown.gd', 'scripts/net/server/server_room_manager.gd'):
+                for rel in ('scripts/io/native_capability_view.gd', 'server/scripts/server_console_channel.gd',
+                            'server/scripts/server_shutdown.gd', 'server/scripts/server_room_manager.gd'):
                     if not any('res://' + rel + suffix in packed for suffix in ('', '.remap')):
                         raise ValueError('CURRENT_STATUS_HANDOFF_NOT_PACKED: ' + rel)
         unchanged()
@@ -574,7 +574,7 @@ def validate_artifact(role, row):
     index = audit.pck_index(package / pck)
     if not index['files']: raise ValueError('EMPTY_PCK')
     entrypoint = ('assets/scenes/main_menu/opening_background.tscn' if role == 'client'
-                  else 'assets/scenes/main_menu/server_bootstrap.tscn')
+                  else 'server/scenes/server_bootstrap.tscn')
     if not any('res://' + entrypoint + suffix in index['files'] for suffix in ('', '.remap')):
         raise ValueError('PACKED_ROLE_ENTRYPOINT_REQUIRED: ' + role)
     natives = digest_map(row.get('native_files'))

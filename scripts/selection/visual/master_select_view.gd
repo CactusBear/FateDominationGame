@@ -18,10 +18,12 @@ var masters: Array = []
 var avatars: Array[TextureButton] = []
 var slot_master_indices: Array = []
 var taken_master_ids: Dictionary = {}
+var taken_owners: Dictionary = {}
 var selected_index := -1
 var hover_index := -1
 var page_index := 0
 var _locked := false
+var _locked_button_text := ""
 var _last_click_index := -1
 var _last_click_msec := 0
 var _portrait_tween: Tween
@@ -57,6 +59,10 @@ func _ready() -> void:
 		_refresh_confirm_state()
 
 func configure(entries: Array, taken: Array = [], options: Dictionary = {}) -> void:
+	if options.has("taken_owners") and options.taken_owners is Dictionary:
+		taken_owners = (options.taken_owners as Dictionary).duplicate()
+	else:
+		taken_owners.clear()
 	set_taken_master_ids(taken)
 	set_roster(entries, str(options.get("preferred_id", "")))
 	if is_node_ready():
@@ -68,6 +74,8 @@ func configure(entries: Array, taken: Array = [], options: Dictionary = {}) -> v
 			hint_label.text = str(options.hint)
 		if options.has("confirm_text"):
 			confirm_button.text = str(options.confirm_text)
+		if options.has("locked"):
+			set_locked(bool(options.locked), str(options.get("hint", "")), str(options.get("locked_button_text", "")))
 
 func set_status_hint(text: String) -> void:
 	if is_node_ready():
@@ -83,13 +91,18 @@ func set_header(title_text: String, subtitle_text: String = "", hint_text: Strin
 	if not hint_text.is_empty():
 		hint_label.text = hint_text
 
-func set_locked(locked: bool, message: String = "") -> void:
+func set_locked(locked: bool, message: String = "", button_text: String = "") -> void:
 	_locked = locked
+	_locked_button_text = button_text
 	if is_node_ready():
 		if not message.is_empty():
 			hint_label.text = message
 		_refresh_avatar_availability()
 		_refresh_confirm_state()
+
+func set_taken_owners(owners: Dictionary) -> void:
+	taken_owners = owners.duplicate()
+	set_taken_master_ids(taken_owners.keys())
 
 func set_roster(entries: Array, preferred_id: String = "") -> void:
 	if not is_node_ready():
@@ -209,13 +222,11 @@ func previous_page() -> void:
 	_show_page(page_index - 1)
 
 func _on_avatar_pressed(index: int) -> void:
-	if _locked:
-		return
 	if is_master_taken(index):
 		master_selection_rejected.emit(str(masters[index].id))
 		return
 	var now := Time.get_ticks_msec()
-	var is_double := (index == _last_click_index and now - _last_click_msec <= 380)
+	var is_double := (not _locked and index == _last_click_index and now - _last_click_msec <= 380)
 	_last_click_index = index
 	_last_click_msec = now
 	preview_master(index, true)
@@ -266,16 +277,58 @@ func _refresh_avatar_availability() -> void:
 		if master_index < 0:
 			avatars[i].disabled = true
 			continue
+		var mid := str(masters[master_index].id)
 		var taken := is_master_taken(master_index)
-		avatars[i].disabled = _locked or taken
-		avatars[i].modulate = Color(0.42, 0.45, 0.46, 0.48) if taken else Color.WHITE
-		avatars[i].tooltip_text = "已被其他玩家选择" if taken else str(masters[master_index].name)
+		avatars[i].disabled = taken
+		avatars[i].modulate = Color(0.86, 0.86, 0.88, 0.92) if _locked and not taken else Color.WHITE
+		var owner_name := str(taken_owners.get(mid, ""))
+		avatars[i].tooltip_text = ("已被 %s 选取" % owner_name if not owner_name.is_empty() else "已被其他玩家选取") if taken else str(masters[master_index].name)
 		avatars[i].material.set_shader_parameter("selected", 0.0 if taken else (1.0 if master_index == selected_index else 0.0))
+		avatars[i].material.set_shader_parameter("taken", 1.0 if taken else 0.0)
+		var plate: Panel = avatars[i].get_node_or_null("TakenPlate")
+		var badge: Label = avatars[i].get_node_or_null("TakenBadge")
+		if taken:
+			if plate == null:
+				plate = Panel.new()
+				plate.name = "TakenPlate"
+				plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				var style := StyleBoxFlat.new()
+				style.bg_color = Color(0.10, 0.035, 0.035, 0.94)
+				style.border_color = Color(0.96, 0.76, 0.42, 1.0)
+				style.set_border_width_all(2)
+				style.set_corner_radius_all(5)
+				plate.add_theme_stylebox_override("panel", style)
+				avatars[i].add_child(plate)
+			plate.position = Vector2(12.0, 25.0)
+			plate.size = Vector2(60.0, 34.0)
+			plate.visible = true
+			if badge == null:
+				badge = Label.new()
+				badge.name = "TakenBadge"
+				badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				badge.add_theme_font_size_override("font_size", 22)
+				badge.add_theme_color_override("font_color", Color(1.0, 0.92, 0.72, 1.0))
+				badge.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.02, 1.0))
+				badge.add_theme_constant_override("outline_size", 5)
+				avatars[i].add_child(badge)
+				badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			badge.text = "已选"
+			badge.visible = true
+			avatars[i].move_child(badge, -1)
+		else:
+			if plate != null:
+				plate.visible = false
+			if badge != null:
+				badge.visible = false
 
 func _refresh_confirm_state() -> void:
 	var valid := not _locked and selected_index >= 0 and selected_index < masters.size() and not is_master_taken(selected_index)
 	confirm_button.disabled = not valid
-	if valid:
+	if _locked:
+		confirm_button.text = _locked_button_text if not _locked_button_text.is_empty() else "等待其他玩家选取…"
+	elif valid:
 		confirm_button.text = "确认选择 · %s" % str(masters[selected_index].name)
 	else:
 		confirm_button.text = "请选择御主"

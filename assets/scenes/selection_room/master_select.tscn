@@ -16,6 +16,7 @@ resource_local_to_scene = true
 shader = ExtResource("4")
 shader_parameter/hover = 0.0
 shader_parameter/selected = 0.0
+shader_parameter/taken = 0.0
 shader_parameter/empty_slot = 0.0
 shader_parameter/ink = Color(0.055, 0.085, 0.105, 1)
 

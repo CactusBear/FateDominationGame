@@ -11,7 +11,7 @@ extends RefCounted
 #任何区域时会取到 null 并崩溃）
 #返回是否真正落位。调用方（如 Deploy）据此决定要不要记"部署成功"这类后续事实，
 #不能无条件记——位置满/不可移入时实际没动，却记一条部署会把失败当成功
-func exec(setted_location:BaseLocation, player_id:int = -1, is_move:bool = true, ignore_limit:bool = false, check_area_lock:bool = true, context:Variant = null) -> bool:
+func exec(setted_location:BaseLocation, player_id:int = -1, is_move:bool = true, ignore_limit:bool = false, check_area_lock:bool = true, context:Variant = null, ignore_cannot_move_to:bool = false) -> bool:
 	context = RegisterObjectEffects.captured_context(context)
 	if not RegisterObjectEffects.source_is_current(context):
 		return false
@@ -31,7 +31,9 @@ func exec(setted_location:BaseLocation, player_id:int = -1, is_move:bool = true,
 		#show("目标位置已满")
 		return false
 	var area := setted_location.get_from() as BaseMapArea
-	if is_move and area != null and area._can_move_to == false:
+	var old_loc_for_lock = player_data.get("location") as BaseLocation
+	var old_area_for_lock := old_loc_for_lock.get_from() as BaseMapArea if old_loc_for_lock != null else null
+	if area != null and area._can_move_to == false and (is_move or (check_area_lock and not ignore_cannot_move_to and old_area_for_lock != area)):
 		#show("无法移动至此区域")
 		return false
 	#area_locked 约束普通、令咒和效果移动；部署调用方显式 check_area_lock=false。

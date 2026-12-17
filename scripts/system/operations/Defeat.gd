@@ -2,8 +2,7 @@ class_name Defeat
 extends RefCounted
 
 
-#给目标玩家附加【败北】buff，并派发 BATTLE_LOSE 时点。
-#具体的战斗胜负标记（is_battle_win / is_battle_lose）由 BattleResolver 在结算时自行管理。
+#给目标玩家附加【败北】buff（单一职责：仅施加状态；战斗胜负与 BATTLE_LOSE 统一由 BattleResolver 在确定胜者后派发）。
 func exec(player_id:int = -1, context:Variant = null) -> bool:
 	# 缺省仅继承真实已验函数帧；显式原来源原样透传，不领取当前票。
 	context = RegisterObjectEffects.captured_context(context)
@@ -21,7 +20,4 @@ func exec(player_id:int = -1, context:Variant = null) -> bool:
 	if not RegisterObjectEffects.source_is_current(context) or not is_same(player_data, GameDataManager.find_player_data(player_id)):
 		return false
 	var installed:DefeatBuff = DefeatBuff.apply(player_id, context)
-	if installed == null:
-		return false
-	TimePointChecker.dynamic_time_point([TimePoints.BATTLE_LOSE], player_id, null, context)
-	return true
+	return installed != null

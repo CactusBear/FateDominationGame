@@ -81,7 +81,7 @@ func start(data_directory: String, files: Array, timeout_seconds: float, simulat
 			error = "无法完整写入模拟配置"
 			return false
 		role_arguments.append(ProjectSettings.globalize_path(options_path))
-	var arguments:PackedStringArray = preload("res://scripts/net/server/server_bootstrap.gd").role_scene_arguments("--room-data-validation-worker", engine_arguments, role_arguments)
+	var arguments:PackedStringArray = preload("res://server/scripts/server_bootstrap.gd").role_scene_arguments("--room-data-validation-worker", engine_arguments, role_arguments)
 	if arguments.is_empty():
 		error = "无法构造独立数据校验进程参数"
 		return false
@@ -94,7 +94,7 @@ func start(data_directory: String, files: Array, timeout_seconds: float, simulat
 
 ## 在任何清单/日志写入前逐层检查祖先；配置不是链接检查豁免。
 func _create_directory() -> bool:
-	var paths = preload("res://scripts/net/server/recovery_path_safety.gd")
+	var paths = preload("res://server/scripts/recovery_path_safety.gd")
 	var root:String = paths.absolute(workspace_root)
 	if root.is_empty():
 		error = "校验工作目录无效"

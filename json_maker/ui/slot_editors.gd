@@ -11,7 +11,7 @@ var structured:JsonMakerSlotStructuredEditors
 
 func _init(owner_ui) -> void:
 	ui = owner_ui
-	structured = JsonMakerSlotStructuredEditors.new(owner_ui, self)
+	structured = JsonMakerSlotStructuredEditors.new(owner_ui)
 
 
 func slot_widget(holder, key, label:String, type_name:String, kind_key:String, required:bool, where:Dictionary = {}) -> Control:
@@ -81,18 +81,21 @@ func slot_widget(holder, key, label:String, type_name:String, kind_key:String, r
 		_:
 			var empty:bool = slot.get("v") == null and not slot.get("loop", false)
 			var shape = Shape.new("boolean" if is_bool and empty else "slot", ui.SLOT_FILL if not slot.get("loop", false) else ui.LOOP_ITEM_COLOR)
-			shape.highlight = empty and required
+			shape.highlight = empty and required and ui.slot_menus.null_label(kind_key) == ""
 			box.add_theme_stylebox_override("panel", shape)
 			content = _literal_editor(holder, key, slot, type_name, kind, kind_key, label, false)
 	box.add_child(content)
 	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.tooltip_text = label + (("（" + ui._type_shown(type_name) + "）") if type_name != "" else "") + "\n可以直接填，也可以把积木拖进来。"
+	if kind == "effect_number_only":
+		box.tooltip_text = "填写倍率或选择已有的效果数字，计算地利时无法读取步骤结果。"
+		return box
 	box.set_meta("drop", {"kind": "slot", "holder": holder, "key": key, "type": type_name, "context": where.get("context", "funcs")})
 	box.set_drag_forwarding(Callable(), ui._can_drop_on.bind(box), ui._drop_on.bind(box))
 	var eff = ui._render_effect
 	box.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT and s in ["var", "num", "lit", "qty", "list", "dict", "omit", "log_filter"]:
-			ui._open_slot_menu(holder, key, eff, box.get_global_mouse_position()))
+			ui.widgets.open_slot_menu(holder, key, eff, box.get_global_mouse_position(), kind_key))
 	return box
 
 
@@ -100,6 +103,9 @@ func _literal_editor(holder, key, slot:Dictionary, type_name:String, kind:String
 	if slot.get("loop", false):
 		return _with_picker(ui._block_label("↻ 当前这一项"), holder, key, type_name, kind, kind_key)
 	var value = slot.get("d") if omitted else slot.get("v")
+	if value == null and not omitted:
+		var null_label:String = ui.slot_menus.null_label(kind_key)
+		if null_label != "": return slot_picker(holder, key, type_name, kind, kind_key, null_label + " ▾")
 	if kind_key == "edit_card_attributes:set_attributes":
 		return structured.set_attributes_editor(holder, key, value, omitted, type_name, kind, kind_key)
 	if kind == "time_points" or kind == "attributes":
@@ -108,6 +114,14 @@ func _literal_editor(holder, key, slot:Dictionary, type_name:String, kind:String
 	var declared:Array = ui.slot_menus.kind_groups(kind, kind_key)
 	if not declared.is_empty() and type_name == "Array" and (value == null or value is Array):
 		return _with_picker(ui.slot_menus.multi_menu(kind, value, omitted, holder, key, kind_key), holder, key, type_name, kind, kind_key)
+	if value is Array or (type_name == "Array" and value == null):
+		var row := HBoxContainer.new()
+		var edit := Button.new()
+		edit.text = "编辑列表" if value is Array else "新建列表"
+		edit.pressed.connect(func(): ui.slot_menus.apply_pick(holder, key, {"_pick": "list"}, type_name, eff))
+		row.add_child(edit)
+		row.add_child(slot_picker(holder, key, type_name, kind, kind_key, short_text(ui.slot_menus.picked_text(value, declared, omitted, label), 28) + " ▾"))
+		return row
 	if declared.is_empty() and (type_name == "Dictionary" or value is Dictionary):
 		return structured.dict_slot_editor(holder, key, type_name, kind, kind_key)
 	if declared.is_empty() and (type_name == "bool" or value is bool):
@@ -177,6 +191,7 @@ func _list_editor(slot:Dictionary, holder, key, type_name:String, kind:String, k
 			ui._refresh_scripts())
 		row.add_child(del)
 	var add := Button.new()
+	add.name = "AddListItem"
 	add.text = "＋"
 	add.flat = true
 	add.pressed.connect(func(): slot.items.append({"s": "lit", "v": null}); ui._refresh_scripts())
@@ -259,6 +274,12 @@ func slot_picker(holder, key, type_name:String, kind:String, kind_key:String, te
 	button.name = "SlotPicker"
 	button.text = text
 	button.tooltip_text = "点开可以按分类选，也可以搜索；找不到就直接打字回车。"
+	if kind == "effect_number_only":
+		button.tooltip_text = "新建或复用效果数字"
+		button.pressed.connect(func():
+			ui._open_search_popup(button, ui.slot_menus.slot_groups(type_name, kind, kind_key, eff),
+				func(v): ui.slot_menus.apply_pick(holder, key, v, type_name, eff), false))
+		return button
 	button.set_drag_forwarding(Callable(), ui._can_drop_on.bind(button), ui._drop_on.bind(button))
 	button.pressed.connect(func():
 		ui._open_search_popup(button, ui.slot_menus.slot_groups(type_name, kind, kind_key, eff),

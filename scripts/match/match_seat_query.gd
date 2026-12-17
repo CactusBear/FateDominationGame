@@ -37,16 +37,19 @@ func _card_choice_confirm_text(pending: Dictionary) -> String:
 	if effect != null and index >= 0 and index < effect._options.size(): option_label = str(effect._options[index].get("shown_option_name",""))
 	return ChoiceText.card_confirm(str(pending.get("verb","")),option_label)
 
+func _effect_source_name(effect: BaseEffect) -> String:
+	return EffectManager.effect_source_name(effect) if effect != null else ""
+
 func pending(seat: int) -> Dictionary:
 	if seat < 0:
 		return {}
 	var location_pending: Dictionary = EffectManager.get_pending_location_selection()
 	if not location_pending.is_empty() and location_pending.effect._trigger_player_id == seat:
-		return {"kind": "location_choice", "effect": builder.ids.id_for(location_pending.effect), "label": location_pending.effect.get_shown_name(), "areas": location_candidates(location_pending).keys(), "allow_cancel": location_pending.allow_cancel}
+		return {"kind": "location_choice", "effect": builder.ids.id_for(location_pending.effect), "label": location_pending.effect.get_shown_name(), "source_name": _effect_source_name(location_pending.effect), "areas": location_candidates(location_pending).keys(), "allow_cancel": location_pending.allow_cancel}
 	var player_pending: Dictionary = EffectManager.get_pending_player_selection()
 	if not player_pending.is_empty() and player_pending.effect._trigger_player_id == seat:
 		var low: int = int(player_pending.spec.get("min", 1))
-		return {"kind": "player_choice", "effect": builder.ids.id_for(player_pending.effect), "label": player_pending.effect.get_shown_name(), "players": player_pending.candidates.duplicate(), "min": low, "max": int(player_pending.spec.get("max", low)), "allow_cancel": player_pending.allow_cancel}
+		return {"kind": "player_choice", "effect": builder.ids.id_for(player_pending.effect), "label": player_pending.effect.get_shown_name(), "source_name": _effect_source_name(player_pending.effect), "players": player_pending.candidates.duplicate(), "min": low, "max": int(player_pending.spec.get("max", low)), "allow_cancel": player_pending.allow_cancel}
 	var card_pending: Dictionary = EffectManager.get_pending_card_selection()
 	if not card_pending.is_empty() and card_pending.effect._trigger_player_id == seat:
 		var cards: Array = []
@@ -55,7 +58,7 @@ func pending(seat: int) -> Dictionary:
 			cards.append(builder.ids.id_for(card))
 		for card in card_pending.required_cards:
 			required.append(builder.ids.id_for(card))
-		return {"kind": "card_choice", "effect": builder.ids.id_for(card_pending.effect), "label": str(card_pending.shown_name), "cards": cards, "required": required, "min": card_pending.min, "max": card_pending.max, "allow_cancel": card_pending.allow_cancel, "card_views": builder.choice_cards(card_pending.cards, seat), "verb": str(card_pending.get("verb", "选择")), "secret": _card_choice_secret(card_pending), "confirm_text": _card_choice_confirm_text(card_pending)}
+		return {"kind": "card_choice", "effect": builder.ids.id_for(card_pending.effect), "label": str(card_pending.shown_name), "source_name": _effect_source_name(card_pending.effect), "cards": cards, "required": required, "min": card_pending.min, "max": card_pending.max, "allow_cancel": card_pending.allow_cancel, "card_views": builder.choice_cards(card_pending.cards, seat), "verb": str(card_pending.get("verb", "选择")), "secret": _card_choice_secret(card_pending), "confirm_text": _card_choice_confirm_text(card_pending)}
 	var effect: BaseEffect = EffectManager.get_pending_active_effect()
 	if effect == null or effect._trigger_player_id != seat:
 		return {}
@@ -66,7 +69,7 @@ func pending(seat: int) -> Dictionary:
 		if option.has("quantity_range"):
 			item["quantity_range"] = option.quantity_range.duplicate()
 		options.append(item)
-	return {"kind": "active_choice", "effect": builder.ids.id_for(effect), "label": effect.get_shown_name(), "allow_cancel": EffectManager.choice_allows_cancel(effect), "options": options, "multi": effect.allows_multi_choice(), "cost_text": CostText.attach_line("", CostText.effect_cost_items(effect)).strip_edges()}
+	return {"kind": "active_choice", "effect": builder.ids.id_for(effect), "label": effect.get_shown_name(), "source_name": _effect_source_name(effect), "allow_cancel": EffectManager.choice_allows_cancel(effect), "options": options, "multi": effect.allows_multi_choice(), "cost_text": CostText.attach_line("", CostText.effect_cost_items(effect)).strip_edges()}
 
 ## 本地直接传规则对象；网络适配器负责解析 ID 和附加视图序号。
 func preview(seat: int, cards: Array, flags: Array, payment: Dictionary = {}) -> Dictionary:
@@ -121,7 +124,7 @@ func actions(seat: int) -> Dictionary:
 	# required：该效果被「尚未满足的行动完成要求」指名（如必须使用令咒）。只有当前轮到本座位时才有意义
 	var required: Array = ActionRules.required_effects(seat) if GameProgress.current_player_id == seat else []
 	for effect in EffectManager.manual_activations(seat):
-		result.effects.append({"id": builder.ids.id_for(effect), "label": effect.get_shown_name(), "required": required.has(effect)})
+		result.effects.append({"id": builder.ids.id_for(effect), "label": effect.get_shown_name(), "source_name": _effect_source_name(effect), "required": required.has(effect)})
 	for card in RegularPlay.candidates(seat):
 		var modes: Array = flip_modes(seat, card)
 		if not modes.is_empty():

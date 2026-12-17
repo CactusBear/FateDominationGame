@@ -10,6 +10,14 @@ func exec(set_num:BaseNumber = null, vary_num:BaseNumber = BaseNumber.new(0), pl
 	if player_data.is_empty():
 		return
 	var power = player_data["power"] as BaseNumber
+	var eff = EffectManager.activating_eff
+	var source = eff.get_from() if eff != null else null
+	# 规则流程显式传入 context（包括关闭扣回），仍即时更新基础出牌分量。
+	if set_num != null or (context == null and source is BaseHandCard and source._is_activating):
+		preload("res://scripts/system/power_modifiers.gd").register(id, {
+			"step":6 if set_num != null else 5, "set":set_num.number if set_num != null else null,
+			"add":vary_num.number if vary_num != null else 0})
+		return
 	var before = power.number
 	#就地改写玩家自己的数字，避免把效果自带的数字对象挂到玩家身上
 	if set_num != null:

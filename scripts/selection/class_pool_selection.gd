@@ -118,8 +118,8 @@ func choose_master(player_id: int, master) -> bool:
 		if pool == null:
 			error = "unknown_random_stream"
 			return false
-		var order: Array = player_ids.duplicate()
-		if _randomize_order and _shuffle.exec(order) == null:
+		var order: Array = initial_order.duplicate() if initial_order.size() == player_ids.size() else player_ids.duplicate()
+		if initial_order.size() != player_ids.size() and _randomize_order and _shuffle.exec(order) == null:
 			error = "unknown_random_stream"
 			return false
 		# 全部随机工作完成才发布；失败不覆盖已有选主或顺位。

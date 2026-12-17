@@ -31,7 +31,7 @@ func check(attack:BaseAttack, player_id:int = -1, ignore_limit:bool = false) -> 
 			return _reject(&"wrong_phase", id)
 		if GameProgress.current_player_id != id:
 			return _reject(&"not_current_player", id)
-	if attack._is_activating:
+	if attack._is_activating or not CardZones.can_enter(attack, id):
 		return _reject(&"card_activating", id)
 	# 卡面条件与场面禁令统一交给既有 PlayRules，不在这里复制条件解释器。
 	if !PlayRules.can_play(attack, player_data):

@@ -21,8 +21,8 @@ func _initialize() -> void:
 		if not exists: ok = false
 		classes[name] = {"registered":exists,"methods":methods}
 	var cfg:ConfigFile = ConfigFile.new()
-	var cfg_error:Error = cfg.load("res://assets/config/server.cfg")
-	var cfg_readback:Dictionary = {"load_error":cfg_error,"sha256":FileAccess.get_sha256("res://assets/config/server.cfg")}
+	var cfg_error:Error = cfg.load("res://server/config/server.cfg")
+	var cfg_readback:Dictionary = {"load_error":cfg_error,"sha256":FileAccess.get_sha256("res://server/config/server.cfg")}
 	if cfg_error == OK:
 		cfg_readback.enabled = cfg.get_value("data","random_sim_enabled",null)
 		cfg_readback.budget_sec = cfg.get_value("data","random_sim_budget_sec",null)

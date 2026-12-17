@@ -3,7 +3,7 @@ extends Node
 ## 主菜单的单机恢复组合根。只组装现有宿主/会话/同步器，不执行规则。
 const Session = preload("res://scripts/net/session/lobby_session.gd")
 const Host = preload("res://scripts/net/session/authority_host_client.gd")
-const Archive = preload("res://scripts/net/server/lan_archive_restore.gd")
+const Archive = preload("res://server/scripts/lan_archive_restore.gd")
 const LocalSeats = preload("res://scripts/net/session/local_archive_seats.gd")
 const ReadGuard = preload("res://scripts/io/archive_read_guard.gd")
 const Content = preload("res://scripts/match/save_content.gd")

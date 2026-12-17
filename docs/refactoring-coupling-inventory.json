@@ -281,7 +281,7 @@
       "lines": 26,
       "functions": 2,
       "dependencies": [
-        "scripts/net/server/recovery_path_safety.gd"
+        "server/scripts/recovery_path_safety.gd"
       ],
       "globals": {},
       "incoming": 3,
@@ -4772,7 +4772,7 @@
       "functions": 20,
       "dependencies": [
         "scripts/io/atomic_file_replace.gd",
-        "scripts/net/server/recovery_path_safety.gd"
+        "server/scripts/recovery_path_safety.gd"
       ],
       "globals": {},
       "incoming": 7,
@@ -4834,7 +4834,7 @@
       "functions": 7,
       "dependencies": [
         "scripts/net/content/room_data_assembler.gd",
-        "scripts/net/server/recovery_path_safety.gd"
+        "server/scripts/recovery_path_safety.gd"
       ],
       "globals": {},
       "incoming": 1,
@@ -4891,7 +4891,7 @@
       "functions": 6,
       "dependencies": [
         "scripts/net/identity/player_registry.gd",
-        "scripts/net/server/server_console_channel.gd"
+        "server/scripts/server_console_channel.gd"
       ],
       "globals": {},
       "incoming": 11,
@@ -4921,7 +4921,7 @@
       "functions": 9,
       "dependencies": [
         "scripts/net/identity/player_name_rules.gd",
-        "scripts/net/server/server_console_channel.gd"
+        "server/scripts/server_console_channel.gd"
       ],
       "globals": {},
       "incoming": 5,
@@ -4932,8 +4932,8 @@
       "lines": 140,
       "functions": 11,
       "dependencies": [
-        "scripts/net/server/lan_archive_restore.gd",
-        "scripts/net/server/recovery_path_safety.gd",
+        "server/scripts/lan_archive_restore.gd",
+        "server/scripts/recovery_path_safety.gd",
         "scripts/net/session/recovery_seat_json.gd"
       ],
       "globals": {},
@@ -4983,19 +4983,19 @@
       "sha256": "6d9fdea6d76aa963ebbba78c24353294503da4b909d9feb4990e470b1309f2b2"
     },
     {
-      "path": "scripts/net/server/authority_restore_contract.gd",
+      "path": "server/scripts/authority_restore_contract.gd",
       "lines": 54,
       "functions": 3,
       "dependencies": [
         "scripts/net/identity/member_identity_bindings.gd",
-        "scripts/net/server/server_console_channel.gd"
+        "server/scripts/server_console_channel.gd"
       ],
       "globals": {},
       "incoming": 1,
       "sha256": "8320b51800805edf64ab2f2e29ed92032c7a7d0fb1c61d03756766251f32f9c9"
     },
     {
-      "path": "scripts/net/server/empty_room_policy.gd",
+      "path": "server/scripts/empty_room_policy.gd",
       "lines": 56,
       "functions": 6,
       "dependencies": [],
@@ -5004,16 +5004,16 @@
       "sha256": "d1c89b471b5566687f20703f0a320fde6b185e555a7c754fecb654a14aafe2a7"
     },
     {
-      "path": "scripts/net/server/lan_archive_restore.gd",
+      "path": "server/scripts/lan_archive_restore.gd",
       "lines": 179,
       "functions": 7,
       "dependencies": [
         "scripts/net/identity/member_identity_bindings.gd",
-        "scripts/net/server/authority_restore_contract.gd",
-        "scripts/net/server/recovery_path_safety.gd",
-        "scripts/net/server/server_console_channel.gd",
-        "scripts/net/server/supervisor_management_sequence.gd",
-        "scripts/net/server/worker_identity_ipc.gd",
+        "server/scripts/authority_restore_contract.gd",
+        "server/scripts/recovery_path_safety.gd",
+        "server/scripts/server_console_channel.gd",
+        "server/scripts/supervisor_management_sequence.gd",
+        "server/scripts/worker_identity_ipc.gd",
         "scripts/net/session/recovery_seat_json.gd"
       ],
       "globals": {},
@@ -5021,35 +5021,35 @@
       "sha256": "3a12dda1205432938c2c327bbe5cb7b3a1d3a9a979d7d239213d11ebd9680d01"
     },
     {
-      "path": "scripts/net/server/lan_supervisor_identity_bridge.gd",
+      "path": "server/scripts/lan_supervisor_identity_bridge.gd",
       "lines": 97,
       "functions": 2,
       "dependencies": [
         "scripts/net/identity/member_identity_bindings.gd",
-        "scripts/net/server/recovery_path_safety.gd",
-        "scripts/net/server/server_console_channel.gd",
-        "scripts/net/server/supervisor_identity_ipc.gd",
-        "scripts/net/server/supervisor_management_sequence.gd",
-        "scripts/net/server/worker_identity_ipc.gd"
+        "server/scripts/recovery_path_safety.gd",
+        "server/scripts/server_console_channel.gd",
+        "server/scripts/supervisor_identity_ipc.gd",
+        "server/scripts/supervisor_management_sequence.gd",
+        "server/scripts/worker_identity_ipc.gd"
       ],
       "globals": {},
       "incoming": 1,
       "sha256": "ae02832f19785a15ad9288d6886b4ea95328eef636c95dd9d99e9d74f2cba6b6"
     },
     {
-      "path": "scripts/net/server/lan_worker_identity_bridge.gd",
+      "path": "server/scripts/lan_worker_identity_bridge.gd",
       "lines": 119,
       "functions": 7,
       "dependencies": [
-        "scripts/net/server/recovery_path_safety.gd",
-        "scripts/net/server/server_console_channel.gd"
+        "server/scripts/recovery_path_safety.gd",
+        "server/scripts/server_console_channel.gd"
       ],
       "globals": {},
       "incoming": 1,
       "sha256": "ccc8267a08802577aa399ba2e419716b76955d7a53ac1895dd83a3335183f630"
     },
     {
-      "path": "scripts/net/server/recovery_path_safety.gd",
+      "path": "server/scripts/recovery_path_safety.gd",
       "lines": 112,
       "functions": 6,
       "dependencies": [],
@@ -5058,29 +5058,29 @@
       "sha256": "266238e43e871a5237ad819ef5a8cae9c929681f2165f64024ffc8be208ee27f"
     },
     {
-      "path": "scripts/net/server/server_bootstrap.gd",
+      "path": "server/scripts/server_bootstrap.gd",
       "lines": 162,
       "functions": 11,
       "dependencies": [
         "scripts/net/p2p/p2p_signal_server.gd",
-        "scripts/net/server/server_process_signals.gd"
+        "server/scripts/server_process_signals.gd"
       ],
       "globals": {},
       "incoming": 3,
       "sha256": "32c24513f3ec66a8207c4a52bc85be1536b81164c31ebf75fed127e08040ea99"
     },
     {
-      "path": "scripts/net/server/server_cli.gd",
+      "path": "server/scripts/server_cli.gd",
       "lines": 267,
       "functions": 8,
       "dependencies": [
         "scripts/net/p2p/p2p_signal_server.gd",
-        "scripts/net/server/server_bootstrap.gd",
-        "scripts/net/server/server_console_channel.gd",
-        "scripts/net/server/server_gateway.gd",
-        "scripts/net/server/server_policy_config.gd",
-        "scripts/net/server/server_process_signals.gd",
-        "scripts/net/server/server_shutdown.gd",
+        "server/scripts/server_bootstrap.gd",
+        "server/scripts/server_console_channel.gd",
+        "server/scripts/server_gateway.gd",
+        "server/scripts/server_policy_config.gd",
+        "server/scripts/server_process_signals.gd",
+        "server/scripts/server_shutdown.gd",
         "scripts/net/session/room_state.gd",
         "scripts/system/global/load_helper.gd"
       ],
@@ -5089,7 +5089,7 @@
       "sha256": "76692d943ece3ce73d47122b33acdbead721cfebe8e88cfbe313f3ac54ffad88"
     },
     {
-      "path": "scripts/net/server/server_command_line.gd",
+      "path": "server/scripts/server_command_line.gd",
       "lines": 38,
       "functions": 1,
       "dependencies": [],
@@ -5098,24 +5098,24 @@
       "sha256": "61de9933077af5a0b61eee85cdc6e4fef1543cc1b28cbf80e23cac2ae0b4b8b2"
     },
     {
-      "path": "scripts/net/server/server_console.gd",
+      "path": "server/scripts/server_console.gd",
       "lines": 62,
       "functions": 1,
       "dependencies": [
-        "scripts/net/server/server_console_channel.gd",
-        "scripts/net/server/server_console_shared_output.gd"
+        "server/scripts/server_console_channel.gd",
+        "server/scripts/server_console_shared_output.gd"
       ],
       "globals": {},
       "incoming": 0,
       "sha256": "9b6be0e10ade9db5aa8f7637b0f2f2787e11bb9abd9fef883f446072bffa3d51"
     },
     {
-      "path": "scripts/net/server/server_console_channel.gd",
+      "path": "server/scripts/server_console_channel.gd",
       "lines": 346,
       "functions": 32,
       "dependencies": [
         "scripts/net/identity/legacy_identity_migration.gd",
-        "scripts/net/server/server_command_line.gd",
+        "server/scripts/server_command_line.gd",
         "scripts/net/session/room_state.gd"
       ],
       "globals": {},
@@ -5123,7 +5123,7 @@
       "sha256": "4285ea8df4063a0e2e7844d53823ee4ce5812e07bbdfc87dc5143449f34b888f"
     },
     {
-      "path": "scripts/net/server/server_console_shared_output.gd",
+      "path": "server/scripts/server_console_shared_output.gd",
       "lines": 21,
       "functions": 2,
       "dependencies": [],
@@ -5132,7 +5132,7 @@
       "sha256": "4e24e40a526e152b10501ec5552b95a073e56f7e58b8333f45e2ee85eb5ce4fc"
     },
     {
-      "path": "scripts/net/server/server_data_approval.gd",
+      "path": "server/scripts/server_data_approval.gd",
       "lines": 188,
       "functions": 13,
       "dependencies": [
@@ -5143,7 +5143,7 @@
       "sha256": "e024a6f748b0768a21ba00eb59317ecae89184f38f4f407cbf1bcf8369fc3957"
     },
     {
-      "path": "scripts/net/server/server_gateway.gd",
+      "path": "server/scripts/server_gateway.gd",
       "lines": 660,
       "functions": 36,
       "dependencies": [
@@ -5152,7 +5152,7 @@
         "scripts/net/identity/player_identity.gd",
         "scripts/net/identity/player_name_rules.gd",
         "scripts/net/identity/player_registry.gd",
-        "scripts/net/server/server_room_manager.gd",
+        "server/scripts/server_room_manager.gd",
         "scripts/net/transport/enet_transport.gd"
       ],
       "globals": {},
@@ -5160,7 +5160,7 @@
       "sha256": "154686f5b384d36cc20fa8e48cc065ae67eec53362752b68648c3f0fdc26b949"
     },
     {
-      "path": "scripts/net/server/server_policy_config.gd",
+      "path": "server/scripts/server_policy_config.gd",
       "lines": 25,
       "functions": 1,
       "dependencies": [],
@@ -5169,7 +5169,7 @@
       "sha256": "0e448ee172884dcfeb78e23bf029eb4d2f4890497ee0e9b7a4bbdfc53fc641a4"
     },
     {
-      "path": "scripts/net/server/server_process_signals.gd",
+      "path": "server/scripts/server_process_signals.gd",
       "lines": 7,
       "functions": 1,
       "dependencies": [],
@@ -5178,31 +5178,31 @@
       "sha256": "354918be4b757882fe2f671e1a2bb02f1d32bad6b80cfac763c3dd6f192a373f"
     },
     {
-      "path": "scripts/net/server/server_room_control.gd",
+      "path": "server/scripts/server_room_control.gd",
       "lines": 139,
       "functions": 9,
       "dependencies": [
-        "scripts/net/server/empty_room_policy.gd",
-        "scripts/net/server/lan_archive_restore.gd",
-        "scripts/net/server/recovery_path_safety.gd",
-        "scripts/net/server/server_console_channel.gd",
-        "scripts/net/server/worker_identity_ipc.gd"
+        "server/scripts/empty_room_policy.gd",
+        "server/scripts/lan_archive_restore.gd",
+        "server/scripts/recovery_path_safety.gd",
+        "server/scripts/server_console_channel.gd",
+        "server/scripts/worker_identity_ipc.gd"
       ],
       "globals": {},
       "incoming": 1,
       "sha256": "296edf36916d77d767e67fceeb33808554e8e487dabb92a43ac0fa5703630997"
     },
     {
-      "path": "scripts/net/server/server_room_manager.gd",
+      "path": "server/scripts/server_room_manager.gd",
       "lines": 627,
       "functions": 38,
       "dependencies": [
         "scripts/io/atomic_file_replace.gd",
         "scripts/io/validated_file_content.gd",
         "scripts/match/rule_budget.gd",
-        "scripts/net/server/empty_room_policy.gd",
-        "scripts/net/server/recovery_path_safety.gd",
-        "scripts/net/server/server_bootstrap.gd",
+        "server/scripts/empty_room_policy.gd",
+        "server/scripts/recovery_path_safety.gd",
+        "server/scripts/server_bootstrap.gd",
         "scripts/net/session/lobby_session.gd",
         "scripts/net/session/room_state.gd",
         "scripts/system/global/load_helper.gd"
@@ -5212,7 +5212,7 @@
       "sha256": "a5b508b20712025d60f3843fe7cec7e6d535b7afd5bf203c8cf96e8871770576"
     },
     {
-      "path": "scripts/net/server/server_room_worker.gd",
+      "path": "server/scripts/server_room_worker.gd",
       "lines": 533,
       "functions": 19,
       "dependencies": [
@@ -5221,13 +5221,13 @@
         "scripts/net/content/data_catalog.gd",
         "scripts/net/content/room_data_assembler.gd",
         "scripts/net/content/room_data_plan.gd",
-        "scripts/net/server/lan_worker_identity_bridge.gd",
-        "scripts/net/server/recovery_path_safety.gd",
-        "scripts/net/server/server_console_channel.gd",
-        "scripts/net/server/server_data_approval.gd",
-        "scripts/net/server/server_process_signals.gd",
-        "scripts/net/server/server_room_control.gd",
-        "scripts/net/server/server_room_manager.gd",
+        "server/scripts/lan_worker_identity_bridge.gd",
+        "server/scripts/recovery_path_safety.gd",
+        "server/scripts/server_console_channel.gd",
+        "server/scripts/server_data_approval.gd",
+        "server/scripts/server_process_signals.gd",
+        "server/scripts/server_room_control.gd",
+        "server/scripts/server_room_manager.gd",
         "scripts/net/session/lobby_session.gd",
         "scripts/net/session/room_state.gd",
         "scripts/net/validation/room_data_validator.gd",
@@ -5243,7 +5243,7 @@
       "sha256": "6567765bd35b2e2cfeaf93f01952c131f4869eb75d3363503c0313cb61174342"
     },
     {
-      "path": "scripts/net/server/server_shutdown.gd",
+      "path": "server/scripts/server_shutdown.gd",
       "lines": 98,
       "functions": 3,
       "dependencies": [],
@@ -5252,41 +5252,41 @@
       "sha256": "56133773f8fd5d1c762149b04ee745a16587cb7fd663b1988a57cfa1a0ed27bc"
     },
     {
-      "path": "scripts/net/server/supervisor_identity_ipc.gd",
+      "path": "server/scripts/supervisor_identity_ipc.gd",
       "lines": 60,
       "functions": 4,
       "dependencies": [
         "scripts/net/identity/member_identity_bindings.gd",
-        "scripts/net/server/recovery_path_safety.gd",
-        "scripts/net/server/server_console_channel.gd"
+        "server/scripts/recovery_path_safety.gd",
+        "server/scripts/server_console_channel.gd"
       ],
       "globals": {},
       "incoming": 1,
       "sha256": "9bcb0441e2f60091a9a87b4ee1a29596890ab29560e73bd93e965027a3f17815"
     },
     {
-      "path": "scripts/net/server/supervisor_management_sequence.gd",
+      "path": "server/scripts/supervisor_management_sequence.gd",
       "lines": 39,
       "functions": 2,
       "dependencies": [
         "scripts/net/identity/member_identity_bindings.gd",
-        "scripts/net/server/recovery_path_safety.gd",
-        "scripts/net/server/server_console_channel.gd",
-        "scripts/net/server/worker_identity_ipc.gd"
+        "server/scripts/recovery_path_safety.gd",
+        "server/scripts/server_console_channel.gd",
+        "server/scripts/worker_identity_ipc.gd"
       ],
       "globals": {},
       "incoming": 2,
       "sha256": "2bd73d705c60c69eef570acc5eb9949338c845d877d3b6addea7c869db5ae8d6"
     },
     {
-      "path": "scripts/net/server/worker_identity_ipc.gd",
+      "path": "server/scripts/worker_identity_ipc.gd",
       "lines": 105,
       "functions": 11,
       "dependencies": [
         "scripts/net/identity/member_identity_bindings.gd",
         "scripts/net/identity/player_name_rules.gd",
         "scripts/net/identity/player_registry.gd",
-        "scripts/net/server/server_console_channel.gd"
+        "server/scripts/server_console_channel.gd"
       ],
       "globals": {},
       "incoming": 4,
@@ -5300,11 +5300,11 @@
         "scripts/net/identity/lan_identity_challenge.gd",
         "scripts/net/identity/member_identity_bindings.gd",
         "scripts/net/identity/player_registry.gd",
-        "scripts/net/server/lan_archive_restore.gd",
-        "scripts/net/server/lan_supervisor_identity_bridge.gd",
-        "scripts/net/server/recovery_path_safety.gd",
-        "scripts/net/server/server_console_channel.gd",
-        "scripts/net/server/server_gateway.gd",
+        "server/scripts/lan_archive_restore.gd",
+        "server/scripts/lan_supervisor_identity_bridge.gd",
+        "server/scripts/recovery_path_safety.gd",
+        "server/scripts/server_console_channel.gd",
+        "server/scripts/server_gateway.gd",
         "scripts/system/global/load_helper.gd"
       ],
       "globals": {},
@@ -5335,8 +5335,8 @@
         "scripts/net/identity/player_name_rules.gd",
         "scripts/net/identity/player_registry.gd",
         "scripts/net/identity/room_password.gd",
-        "scripts/net/server/recovery_path_safety.gd",
-        "scripts/net/server/server_console_channel.gd",
+        "server/scripts/recovery_path_safety.gd",
+        "server/scripts/server_console_channel.gd",
         "scripts/net/session/authority_host_client.gd",
         "scripts/net/session/recovery_seat_bindings.gd",
         "scripts/net/session/recovery_seat_json.gd",
@@ -5473,7 +5473,7 @@
         "scripts/net/identity/player_name_rules.gd",
         "scripts/net/p2p/p2p_invite.gd",
         "scripts/net/p2p/p2p_signal_client.gd",
-        "scripts/net/server/server_console_channel.gd",
+        "server/scripts/server_console_channel.gd",
         "scripts/net/session/lobby_session.gd",
         "scripts/system/base_number.gd",
         "scripts/system/global/load_helper.gd"
@@ -5579,8 +5579,8 @@
       "dependencies": [
         "scripts/match/rule_budget.gd",
         "scripts/net/content/room_data_assembler.gd",
-        "scripts/net/server/recovery_path_safety.gd",
-        "scripts/net/server/server_bootstrap.gd",
+        "server/scripts/recovery_path_safety.gd",
+        "server/scripts/server_bootstrap.gd",
         "scripts/net/validation/room_data_validator.gd"
       ],
       "globals": {},

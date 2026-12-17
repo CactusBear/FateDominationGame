@@ -115,6 +115,11 @@
 					{
 						"type": "min_magic",
 						"value": 8
+					},
+					{
+						"type": "extra_with_batch",
+						"attributes": [],
+						"count": 1
 					}
 				],
 				"need_extra_play": true,
@@ -239,13 +244,13 @@
 							"shown_option_name": "战斗阶段：此攻击在高潮回合威力+4",
 							"funcs": [
 								{
-									"func_name": "edit_power",
-									"parameters": [
-										null,
-										{
-											"number_index": 0
-										}
-									],
+									"func_name": "get_eff_source_card",
+									"parameters": [],
+									"var_index": 0
+								},
+								{
+									"func_name": "modify_attack_power_by_attribute",
+									"parameters": [[], {"number_index": 0}, -1, {"self_var": 0}],
 									"var_index": -1
 								}
 							]

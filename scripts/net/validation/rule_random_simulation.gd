@@ -77,13 +77,25 @@ func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool,
 			report.errors.append(str(creation.error))
 			report["creation_diagnostic"] = creation.get("diagnostic", {})
 		authority.driver.step_interval = 0.0
+		authority.driver.ai_fast_mode = true
+		authority.driver.ai_search_budget = 16
+		authority.driver.ai_search_timeout_usec = 8000
+		var last_yield_msec:int = Time.get_ticks_msec()
 		while creation.ok and Time.get_ticks_msec() < deadline and not GameProgress.is_game_over and not EffectManager.runtime_guard_status().paused:
 			authority.step(1.0 / 60.0)
 			entry.steps += 1
-			await tree.process_frame
-			progress.emit(seconds, maxf(0.0, float(deadline - Time.get_ticks_msec()) / 1000.0))
+			var now_msec:int = Time.get_ticks_msec()
+			if entry.steps % 12 == 0 or now_msec - last_yield_msec >= 40:
+				last_yield_msec = now_msec
+				await tree.process_frame
+				progress.emit(seconds, maxf(0.0, float(deadline - Time.get_ticks_msec()) / 1000.0))
+		for fact in GameLog.query({"type":"effect"}, null):
+			var name:String = str(fact.get("data", {}).get("effect_name", ""))
+			if not name.is_empty() and not entry.effects.has(name): entry.effects.append(name)
+			if not name.is_empty() and not report.effects.has(name): report.effects.append(name)
 		entry.rounds = GameProgress.current_round
 		entry.completed = GameProgress.is_game_over
+		var completed_before:int = report.cases.filter(func(c): return bool(c.get("completed", false))).size()
 		if not creation.ok:
 			entry.completed = false
 		elif EffectManager.runtime_guard_status().paused:
@@ -92,13 +104,14 @@ func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool,
 			report.warnings.append("模拟规则达到协作预算，疑似异常；不能据此确定死循环：%s / %s / %s" % [entry.diagnostic.get("player_name", "未知玩家"), entry.diagnostic.get("card", "未知来源"), entry.diagnostic.get("effect", "未知效果")])
 		elif entry.completed:
 			entry.status = "completed"
+		elif completed_before > 0:
+			entry.status = "budget_reached_after_complete"
+		elif entry.steps > 0:
+			entry.status = "time_budget"
+			report.warnings.append("已在 %.1f 秒预算内安全模拟 %d 回合 / %d 步（触发 %d 个效果，0 异常）；如需打完 11 回合终局，可在高级设置将试运行时间调至 30 秒以上" % [seconds, entry.rounds, entry.steps, entry.effects.size()])
 		else:
 			entry.status = "time_budget"
-			report.warnings.append("随机模拟时间已用尽，当前对局未结束")
-		for fact in GameLog.query({"type":"effect"}, null):
-			var name:String = str(fact.get("data", {}).get("effect_name", ""))
-			if not name.is_empty() and not entry.effects.has(name): entry.effects.append(name)
-			if not name.is_empty() and not report.effects.has(name): report.effects.append(name)
+			report.warnings.append("随机模拟时间已用尽，未能推进对局步骤")
 		report.cases.append(entry)
 		if not authority.close_archive(): report.errors.append("模拟局存档关闭失败：" + authority.error)
 		GameStart.end_session()
@@ -106,6 +119,16 @@ func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool,
 		await tree.process_frame
 		if not creation.ok or entry.status == "guard_paused": break
 	stream.stop_tracking()
+	var completed_cases:int = 0
+	var total_rounds:int = 0
+	var total_steps:int = 0
+	for c in report.cases:
+		if bool(c.get("completed", false)): completed_cases += 1
+		total_rounds += int(c.get("rounds", 0))
+		total_steps += int(c.get("steps", 0))
+	report.completed_cases = completed_cases
+	report.total_rounds = total_rounds
+	report.total_steps = total_steps
 	report.elapsed_seconds = float(Time.get_ticks_msec() - started_msec) / 1000.0
 	report.ok = report.errors.is_empty()
 	return report

@@ -84,7 +84,7 @@ size_flags_horizontal = 3
 size_flags_vertical = 8
 theme_override_colors/font_color = Color(0.64, 0.72, 0.78, 0.78)
 theme_override_font_sizes/font_size = 15
-text = "LOCAL SELECTION  /  MASTER · SERVANT · DICE ORDER"
+text = "LOCAL SELECTION  /  DICE ORDER · MASTER · SERVANT"
 horizontal_alignment = 2
 
 [node name="Rule" type="HSeparator" parent="SetupLayer/Card/Content"]
@@ -158,7 +158,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(210, 44)
 layout_mode = 2
 theme_type_variation = &"LobbyReady"
-text = "进入御主选取"
+text = "开始选人仪式"
 
 [node name="RitualStage" type="Control" parent="."]
 unique_name_in_owner = true

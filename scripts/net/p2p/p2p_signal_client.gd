@@ -80,8 +80,10 @@ func host(url: String, session: RefCounted, name: String, settings: Dictionary, 
 	if result == OK:
 		result = _open(url, session, "host", "", configuration)
 	if result != OK:
+		var reason: String = session.error if not session.error.is_empty() else error
 		session.close()
 		close()
+		error = reason
 	return result
 
 func join(url: String, code: String, session: RefCounted, name: String, spectator: bool, configuration: Dictionary) -> Error:

@@ -12,7 +12,7 @@ signal loop_crossfade_started(slot: String, track_path: String)
 
 const MANIFEST_PATH := "res://assets/audio/bgm/bgm_manifest.json"
 const Resolver := preload("res://scripts/audio/bgm_scene_resolver.gd")
-const ServerBootstrap := preload("res://scripts/net/server/server_bootstrap.gd")
+const ServerBootstrap := preload("res://server/scripts/server_bootstrap.gd")
 
 const SILENCE_DB := -80.0
 const MIN_GAIN := 0.0001
@@ -41,6 +41,11 @@ var _last_scene_id := 0
 var _last_match_key := 0
 var _observe_accum := 0.0
 var _use_dummy_clock := false
+var _duck_gain := 1.0
+var _duck_target := 1.0
+var _duck_hold_remaining := 0.0
+var _duck_attack_sec := 0.12
+var _duck_release_sec := 0.65
 
 
 func _ready() -> void:
@@ -166,6 +171,28 @@ func stop_bgm(fade_seconds: float = 0.8) -> void:
 	for ch in _channels:
 		if ch.playing:
 			_begin_fade(ch, 0.0, maxf(fade_seconds, 0.0), true)
+
+
+## 瞬态压低 BGM 音量（供重大 SFX Stinger 联动）：多次叠加取更深压低与更长保持时间。
+func request_duck(reduction_db: float, hold_seconds: float, attack_seconds: float = 0.12, release_seconds: float = 0.65) -> void:
+	if not _enabled or reduction_db >= -0.05 or hold_seconds <= 0.0:
+		return
+	var target := clampf(db_to_linear(reduction_db), MIN_GAIN, 1.0)
+	_duck_target = minf(_duck_target, target)
+	_duck_hold_remaining = maxf(_duck_hold_remaining, hold_seconds)
+	_duck_attack_sec = maxf(attack_seconds, 0.01)
+	_duck_release_sec = maxf(release_seconds, 0.05)
+
+
+## 立即解除 BGM Ducking 并按 release_seconds 平滑恢复。
+func clear_duck(release_seconds: float = 0.35) -> void:
+	_duck_hold_remaining = 0.0
+	_duck_target = 1.0
+	_duck_release_sec = maxf(release_seconds, 0.01)
+
+
+func get_duck_gain() -> float:
+	return _duck_gain
 
 
 ## 手动推进一帧（用于 headless 单元测试精确验证淡入淡出曲线，不依赖实时等待）。
@@ -332,7 +359,9 @@ func _crossfade_to_track(track_path: String, fade_seconds: float, is_loop: bool)
 	new_ch.playing = true
 	new_ch.gain = 0.0 if fade > 0.0 else 1.0
 	_apply_channel_volume(new_ch)
-	player.play(0.0)
+	# Dummy 使用 virtual_pos 推进，无需创建可能在首个混音周期前退出的播放实例。
+	if not _use_dummy_clock:
+		player.play(0.0)
 	if fade > 0.0:
 		_begin_fade(new_ch, 1.0, fade, false)
 	else:
@@ -360,6 +389,7 @@ func _begin_fade(ch: Dictionary, target_gain: float, duration: float, stop_on_ze
 
 
 func _step_channels(delta: float) -> void:
+	_step_duck(delta)
 	for ch in _channels:
 		if not ch.playing:
 			continue
@@ -464,6 +494,18 @@ func _apply_all_channel_volumes() -> void:
 		_apply_channel_volume(ch)
 
 
+func _step_duck(delta: float) -> void:
+	if _duck_hold_remaining > 0.0:
+		_duck_hold_remaining = maxf(_duck_hold_remaining - delta, 0.0)
+		if _duck_hold_remaining <= 0.0:
+			_duck_target = 1.0
+	if is_equal_approx(_duck_gain, _duck_target):
+		return
+	var rate := 1.0 / (_duck_attack_sec if _duck_target < _duck_gain else _duck_release_sec)
+	_duck_gain = move_toward(_duck_gain, _duck_target, delta * rate)
+	_apply_all_channel_volumes()
+
+
 func _apply_channel_volume(ch: Dictionary) -> void:
 	var player: AudioStreamPlayer = ch.player
 	if not is_instance_valid(player):
@@ -471,7 +513,7 @@ func _apply_channel_volume(ch: Dictionary) -> void:
 	if _muted or _master_volume <= MIN_GAIN:
 		player.volume_db = SILENCE_DB
 		return
-	var effective_gain := float(ch.gain) * _master_volume
+	var effective_gain := float(ch.gain) * _master_volume * _duck_gain
 	if effective_gain <= MIN_GAIN:
 		player.volume_db = SILENCE_DB
 		return
