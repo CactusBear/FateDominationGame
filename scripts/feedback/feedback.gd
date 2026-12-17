@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const Files = preload('feedback_files.gd')
+const Context = preload('feedback_context.gd')
 const Logs = preload('feedback_log.gd')
 var logger:Logger
 var actions:Array = []
@@ -109,6 +110,8 @@ func capture() -> void:
 		'paused':get_tree().paused,'actions':actions,'windows':[]}
 	for window in get_tree().root.find_children('*','Window',true,false):
 		if window.visible: report.windows.append(str(window.get_path()))
+	var session = Context.session_for(scene)
+	report.match = Context.collect(session)
 	var image := viewport.get_texture().get_image()
 	if image != null and not image.is_empty():
 		image.convert(Image.FORMAT_RGB8)
