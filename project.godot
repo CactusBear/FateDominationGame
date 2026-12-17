@@ -33,6 +33,7 @@ buses/default_bus_layout="res://assets/audio/default_bus_layout.tres"
 
 AuthorityCloseKeeper="*res://scripts/net/session/authority_close_keeper.gd"
 TestIdentitySlot="*res://scripts/system/global/test_identity_slot.gd"
+BugFeedback="*res://scripts/feedback/feedback.gd"
 CursorReplace="*res://scripts/system/global/cursor_replace.gd"
 GameData="*res://scripts/system/global/game_data.gd"
 GameStart="*res://scripts/main_menu/game_start.gd"
