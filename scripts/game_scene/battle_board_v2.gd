@@ -6223,36 +6223,9 @@ func _played_layout_bands(strip: Control, origin: Vector2, extent: Vector2) -> A
 	return bands
 
 
-## 枚举左右人数相差不超过一人的分配，取可容纳最大卡面的方案。
+## 取分栏与跨栏逐行布局中能容纳更大卡面的方案。
 func _solve_played_bands(bands: Array[Rect2], units: Array[Vector2], card_aspect := 0.0) -> Dictionary:
-	var best_height := 0.0
-	var best_counts: Array[int] = []
-	for left_count in range(units.size() + 1):
-		for right_count in range(maxi(0, left_count - 1), mini(units.size() - left_count, left_count + 1) + 1):
-			var middle_count := units.size() - left_count - right_count
-			if units.size() == 1 and middle_count != 1:
-				continue
-			var counts: Array[int] = [left_count, middle_count, right_count]
-			var start := 0
-			var height := INF
-			for i in range(bands.size()):
-				if counts[i] > 0:
-					height = minf(height, _band_card_h(bands[i], units.slice(start, start + counts[i]), 1, card_aspect))
-				start += counts[i]
-			if height > best_height:
-				best_height = height
-				best_counts = counts
-	var placements: Array[Rect2] = []
-	var start := 0
-	for i in range(best_counts.size()):
-		var batch := units.slice(start, start + best_counts[i])
-		var left_padding := _played_badge_left_padding(best_height * card_aspect) if card_aspect > 0.0 else 0.0
-		var local_rects := _packed_play_rows(batch, best_height, bands[i].size.x, 1, left_padding)
-		for placed in local_rects:
-			placed.position = bands[i].position + Vector2(0, placed.position.y)
-			placements.append(placed)
-		start += best_counts[i]
-	return {"height": best_height, "placements": placements, "counts": best_counts}
+	return preload("res://scripts/game_scene/played_group_layout.gd").solve(self, bands, units, card_aspect)
 
 
 func _layout_play_groups(groups: Control) -> void:
