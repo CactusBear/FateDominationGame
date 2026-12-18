@@ -21,6 +21,12 @@ var _hue := 0.0
 var _saturation := 0.0
 var _brightness := 1.0
 
+func _ensure_local_materials() -> void:
+	# 玩家卡由模板 duplicate，两个图层的着色参数必须在首次写入前独立。
+	for layer in [$Image, $Previous]:
+		if layer.material != null:
+			layer.material = layer.material.duplicate()
+
 func _ready() -> void:
 	resized.connect(_on_resized)
 	get_node("Number").add_theme_font_override("font", number_font)
@@ -86,6 +92,8 @@ func set_value(amount: int, _limit: int) -> void:
 	var old_tint := Color.from_hsv(wrapf(_hue, 0.0, 1.0), _saturation, _brightness)
 	var old_texture := image.texture
 	var first := old_band < 0
+	if first:
+		_ensure_local_materials()
 	band = next_band
 	var target := color_for_value(amount)
 	_hue = target.h
