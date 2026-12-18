@@ -1,12 +1,12 @@
 extends Control
-## 只绘制席位的金框和战果。地图切换交给棋盘，原头像始终留在席位树中。
+## 棋盘负责卷轴布局，飞行动画从出牌组头像的实际位置开始。
 signal finished
 
 const GOLD := Color("f3d089")
 const INK := Color("061021")
 const REVEAL_SPEED := 0.5
 const OPEN := 0.60
-const EMPTY_HOLD := 0.55
+const EMPTY_HOLD := 0.80
 const SCORE_HOLD := 2.40
 
 var _strips: Control
@@ -50,10 +50,10 @@ func _process(delta: float) -> void:
 	if _elapsed < OPEN: return
 	if not _started:
 		_started = true
-		_focus_seats(_strips.get_child(_index))
+		_focus_players(_strips.get_child(_index))
 	var time := (_elapsed - OPEN) * REVEAL_SPEED
 	if time >= (EMPTY_HOLD if _portraits.is_empty() else SCORE_HOLD):
-		_release_seats()
+		_release_portraits()
 		_index += 1
 		_elapsed = 0.0
 		_started = false
@@ -68,23 +68,33 @@ func _process(delta: float) -> void:
 		var offset := (j - (_portraits.size() - 1) * 0.5) * step
 		_portraits[j].animate(time, Vector2(size.x * 0.5 + offset, size.y * 0.45), step)
 
-func _focus_seats(strip: Control) -> void:
+func _focus_players(strip: Control) -> void:
 	var detail: Dictionary = _details.get(strip.get_meta("area_name"), {})
 	var gains: Dictionary = detail.get("score_gained", {})
+	var sources := {}
+	for group in strip.get_node("Main/Groups/List").get_children():
+		if not group.has_meta("player_id"): continue
+		var avatar := group.get_node_or_null("Who/Avatar") as Control
+		if avatar != null and avatar.is_visible_in_tree():
+			sources[int(group.get_meta("player_id"))] = avatar
+	# 侦察等没有出牌组的玩家仅借用席位贴图，在中央淡入。
+	var fallback := {}
 	for row in ["SeatScroll", "MeleeScroll"]:
 		var sc := strip.get_node("Seats/" + row) as ScrollContainer
 		for slot in sc.get_node("Row").get_children():
 			var avatar := slot.get_node("Seat/Avatar" if row == "SeatScroll" else "Avatar") as Control
 			if not avatar.is_visible_in_tree() or not avatar.has_meta("seat_player"): continue
 			var pid := int(avatar.get_meta("seat_player"))
-			var gain = gains.get(str(pid), 0)
-			if float(gain) <= 0: continue
-			var effect := Portrait.new()
-			add_child(effect)
-			effect.setup(avatar, sc, _font, _player_name.call(pid), BaseNumber.display_text(gain))
-			_portraits.append(effect)
+			fallback[pid] = avatar
+	for key in gains:
+		if float(gains[key]) <= 0: continue
+		var pid := int(key)
+		var effect := Portrait.new()
+		add_child(effect)
+		effect.setup(sources.get(pid), fallback.get(pid), _font, _player_name.call(pid), BaseNumber.display_text(gains[key]))
+		_portraits.append(effect)
 
-func _release_seats() -> void:
+func _release_portraits() -> void:
 	for effect in _portraits:
 		effect.restore()
 		effect.hide()
@@ -93,15 +103,13 @@ func _release_seats() -> void:
 
 func restore() -> void:
 	set_process(false)
-	_release_seats()
+	_release_portraits()
 	hide()
 	_select.call(clampi(_previous, -1, _strips.get_child_count() - 1))
 
 class Portrait extends Control:
-	var avatar: Control
-	var original: Rect2
-	var original_scale: Vector2
-	var original_z: int
+	var source: Control
+	var original_alpha: float
 	var start: Vector2
 	var start_scale: float
 	var caption: Label
@@ -109,20 +117,27 @@ class Portrait extends Control:
 	var time: float
 	var ring: float
 
-	func setup(node: Control, sc: Control, font: Font, title: String, score: String) -> void:
+	func setup(node: Control, fallback: Control, font: Font, title: String, score: String) -> void:
 		mouse_filter = MOUSE_FILTER_IGNORE
-		avatar = node
-		original = avatar.get_rect()
-		original_scale = avatar.scale
-		original_z = avatar.z_index
-		var bounds := avatar.get_global_rect()
-		var row := sc.get_global_rect()
-		# 横向滚出可视区的头像从所在行的最近边缘进入。
-		var center := bounds.get_center().clamp(row.position, row.end)
-		start = get_parent().get_global_transform().affine_inverse() * center
-		start_scale = original.size.x / 312.0
-		avatar.top_level = true
-		avatar.z_index = 121
+		source = node
+		var origin := node if node != null else fallback
+		if origin != null:
+			var image := origin.get_node("Img") as TextureRect
+			var face := TextureRect.new()
+			face.texture = image.texture
+			face.material = image.material
+			face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			face.stretch_mode = image.stretch_mode
+			face.mouse_filter = MOUSE_FILTER_IGNORE
+			face.size = Vector2(312, 312)
+			face.position = -face.size * 0.5
+			add_child(face)
+		if source != null:
+			var local := get_global_transform().affine_inverse() * source.get_global_transform()
+			start = local * (source.size * 0.5)
+			start_scale = local.x.length() * source.size.x / 312.0
+			original_alpha = source.modulate.a
+			source.modulate.a = 0.0
 		caption = _label(font, title, 30, Vector2(420, 62))
 		caption.position = Vector2(-210, 183)
 		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -145,25 +160,21 @@ class Portrait extends Control:
 		return label
 
 	func restore() -> void:
-		if not is_instance_valid(avatar): return
-		avatar.top_level = false
-		avatar.z_index = original_z
-		avatar.scale = original_scale
-		avatar.size = original.size
-		avatar.position = original.position
+		if is_instance_valid(source): source.modulate.a = original_alpha
 
 	func animate(t: float, target: Vector2, step: float) -> void:
-		if not is_instance_valid(avatar):
-			hide()
-			return
 		time = t
 		var back := 1.0 - smoothstep(2.04, 2.36, t)
 		ring = smoothstep(0.06, 0.35, t) * back
 		var move := smoothstep(0.33, 0.88, t) * back
-		position = start.lerp(target, move) - Vector2(0, 80 * sin(PI * move))
-		scale = Vector2.ONE * lerpf(start_scale, minf(1.0, step / 455), move)
-		avatar.scale = get_global_transform().get_scale() / start_scale
-		avatar.global_position = global_position - avatar.size * avatar.scale * 0.5
+		var final_scale := minf(1.0, step / 455)
+		if start_scale > 0.0:
+			position = start.lerp(target, move) - Vector2(0, 80 * sin(PI * move))
+			scale = Vector2.ONE * lerpf(start_scale, final_scale, move)
+		else:
+			position = target
+			scale = Vector2.ONE * final_scale
+			modulate.a = smoothstep(0.0, 0.45, t) * back
 		caption.modulate.a = move
 		award.visible = t > 0.84 and back > 0.0
 		if award.visible:
