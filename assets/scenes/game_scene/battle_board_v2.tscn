@@ -4,6 +4,7 @@
 [ext_resource type="FontFile" uid="uid://csuhjha1jspla" path="res://assets/fonts/Cinzel-Regular.ttf" id="3_cinzel"]
 [ext_resource type="FontFile" uid="uid://5f0hgqvkjpek" path="res://assets/fonts/Cinzel-Bold.ttf" id="4_cinzelb"]
 [ext_resource type="Script" path="res://scripts/game_scene/mana_cost_preview.gd" id="cost_preview"]
+[ext_resource type="Script" path="res://scripts/game_scene/turn_order_badge.gd" id="turn_order_badge"]
 [ext_resource type="Shader" uid="uid://gqidg2wcbhu5" path="res://assets/shaders/ui_mask.gdshader" id="5_mask"]
 [ext_resource type="Texture2D" uid="uid://drw7psqfct2vv" path="res://assets/images/main_menu/command_sigil.svg" id="6_sigil"]
 [ext_resource type="Script" uid="uid://d0b27v2vpg4hb" path="res://scripts/game_scene/seat_ring.gd" id="7_seatring"]
@@ -723,18 +724,6 @@ width = 8
 height = 512
 fill_to = Vector2(0, 1)
 
-[sub_resource type="StyleBoxFlat" id="TurnOrderPlate"]
-bg_color = Color(0.945, 0.824, 0.576, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.875, 0.588, 1)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
 [sub_resource type="FontVariation" id="LatB2"]
 base_font = ExtResource("4_cinzelb")
 spacing_glyph = 2
@@ -1108,7 +1097,7 @@ text = "日志"
 [node name="Rivals" type="HBoxContainer" parent="." unique_id=1922141861]
 layout_mode = 0
 offset_left = 220.0
-offset_top = 58.0
+offset_top = 78.0
 offset_right = 1420.0
 offset_bottom = 300.0
 mouse_filter = 2
@@ -2240,8 +2229,10 @@ theme_override_font_sizes/font_size = 11
 [node name="Name" type="Label" parent="Self/Me" unique_id=1224904099]
 layout_mode = 0
 offset_top = 84.0
-offset_right = 90.0
+offset_right = 94.0
 offset_bottom = 108.0
+clip_text = true
+text_overrun_behavior = 3
 theme_type_variation = &"Title"
 theme_override_fonts/font = SubResource("CnR2")
 theme_override_font_sizes/font_size = 17
@@ -4249,21 +4240,25 @@ expand_mode = 1
 flip_h = true
 flip_v = true
 
-[node name="Order" type="PanelContainer" parent="Templates/RivalCard" unique_id=1841559790]
+[node name="Order" type="Control" parent="Templates/RivalCard" unique_id=1841559790]
+script = ExtResource("turn_order_badge")
 layout_mode = 0
-offset_left = 106.0
-offset_top = 66.0
-offset_right = 176.0
-offset_bottom = 98.0
+offset_top = -30.0
+offset_right = 184.0
+offset_bottom = -1.0
 mouse_filter = 2
-theme_override_styles/panel = SubResource("TurnOrderPlate")
 
 [node name="Label" type="Label" parent="Templates/RivalCard/Order" unique_id=98593996]
-layout_mode = 2
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 mouse_filter = 2
-theme_override_colors/font_color = Color(0.094, 0.075, 0.102, 1)
-theme_override_fonts/font = SubResource("CnB1")
-theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.851, 0.776, 0.635, 1)
+theme_override_fonts/font = ExtResource("4_cinzelb")
+theme_override_font_sizes/font_size = 24
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -4298,6 +4293,8 @@ offset_left = 70.0
 offset_top = 8.0
 offset_right = 180.0
 offset_bottom = 30.0
+clip_text = true
+text_overrun_behavior = 3
 theme_type_variation = &"Text"
 theme_override_fonts/font = SubResource("CnR1")
 theme_override_font_sizes/font_size = 15
@@ -4422,21 +4419,25 @@ grow_vertical = 2
 mouse_filter = 2
 theme_type_variation = &"Breath"
 
-[node name="Order" type="PanelContainer" parent="Templates/SelfSlot" unique_id=1868585665]
+[node name="Order" type="Control" parent="Templates/SelfSlot" unique_id=1868585665]
+script = ExtResource("turn_order_badge")
 layout_mode = 0
-offset_left = 3.0
-offset_top = 5.0
-offset_right = 57.0
-offset_bottom = 37.0
+offset_top = -30.0
+offset_right = 60.0
+offset_bottom = -1.0
 mouse_filter = 2
-theme_override_styles/panel = SubResource("TurnOrderPlate")
 
 [node name="Label" type="Label" parent="Templates/SelfSlot/Order" unique_id=751820334]
-layout_mode = 2
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 mouse_filter = 2
-theme_override_colors/font_color = Color(0.094, 0.075, 0.102, 1)
-theme_override_fonts/font = SubResource("CnB1")
-theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.506, 0.859, 0.925, 1)
+theme_override_fonts/font = ExtResource("4_cinzelb")
+theme_override_font_sizes/font_size = 24
 horizontal_alignment = 1
 vertical_alignment = 1
 

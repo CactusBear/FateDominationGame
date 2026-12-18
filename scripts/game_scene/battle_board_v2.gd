@@ -76,6 +76,8 @@ const CONCEAL_ICON := "assets/images/ui/icons/icon_eye_closed.png"
 const CONCEAL_COLOR := Color(0.32, 0.32, 0.36, 0.55)
 ## 未激活的附属牌缩略图显示灰框。
 const InactiveFrame = preload("res://scripts/game_scene/inactive_card_frame.gd")
+const TurnOrderBar = preload("res://scripts/game_scene/turn_order_bar.gd")
+const TextFit = preload("res://scripts/game_scene/text_fit.gd")
 const RIVAL_SHIFT_SECONDS := 0.6
 const TURN_ENTRY_SECONDS := 0.5
 const TURN_READ_SECONDS := 0.45
@@ -1048,7 +1050,7 @@ func _bind_rivals() -> void:
 	var view: Dictionary = _source.read_view() if _source != null else {}
 	_local_player_id = int(view.get("observer", -1))
 	_rivals.visible = not view.is_empty()
-	var ids: Array = view.get("players", []).map(func(player): return int(player.id))
+	var ids := TurnOrderBar.alive_ids(view)
 	_bind_rival_order(ids, -1 if view.get("game_over", false) else int(view.get("current_player", -1)), int(view.get("round", 0)), _bind_single_rival)
 
 func _bind_rival_order(actual_ids:Array, actor:int, current_round:int, bind_player:Callable) -> void:
@@ -1089,7 +1091,7 @@ func _bind_rival_order(actual_ids:Array, actor:int, current_round:int, bind_play
 	var order := 0
 	for id in ids:
 		order += 1
-		var order_text := "第%d位" % (actual_ids.find(id) + 1)
+		var order_num := actual_ids.find(id) + 1
 		if id == _local_player_id:
 			var slot: Control = existing.get(id)
 			if slot == null:
@@ -1100,9 +1102,9 @@ func _bind_rival_order(actual_ids:Array, actor:int, current_round:int, bind_play
 				_rivals.move_child(slot, order - 1)
 			var self_player: Dictionary = _view_player_in(_source.read_view() if _source != null else {}, id)
 			_bind_avatar(slot.get_node("Avatar"), self_player.get("avatar", ""), "AvatarMana")
-			_set_text(slot, "Order/Label", order_text)
-			# 轮到自己时与其它玩家用同一套高亮；换人交接期间先不亮，等金框飞到再亮
-			_set_acting_highlight(slot, id == actor and id != _pending_rival_highlight_id)
+			var acting: bool = id == actor and id != _pending_rival_highlight_id
+			TurnOrderBar.apply_order(slot, order_num, acting, true)
+			_set_acting_highlight(slot, acting)
 			continue
 		var card: Control = existing.get(id)
 		if card == null:
@@ -1114,8 +1116,9 @@ func _bind_rival_order(actual_ids:Array, actor:int, current_round:int, bind_play
 			card.gui_input.connect(_on_opponent_gui_input.bind(card))
 		if card.get_index() != order - 1:
 			_rivals.move_child(card, order - 1)
-		_set_acting_highlight(card, id == actor and id != _pending_rival_highlight_id)
-		_set_text(card, "Order/Label", order_text)
+		var acting: bool = id == actor and id != _pending_rival_highlight_id
+		_set_acting_highlight(card, acting)
+		TurnOrderBar.apply_order(card, order_num, acting, false)
 		bind_player.call(card, id)
 	_rival_order_snapshot = ids.duplicate()
 	# move_child 会让 HBoxContainer 在本次布局里立刻把卡片排到新顺序的位置，而动画的 _pin_cards_to
@@ -1138,7 +1141,7 @@ func _bind_single_rival(card: Control, id: int) -> void:
 		return
 	card.modulate = Color(0.6, 0.6, 0.6, 0.45) if player.get("is_out", false) else Color.WHITE
 	_bind_avatar(card.get_node("Avatar"), player.get("avatar", ""))
-	_set_text(card, "Name", player.get("master", {}).get("name", player.get("player_name", "")))
+	TextFit.single_line(card.get_node_or_null("Name") as Label, str(player.get("master", {}).get("name", player.get("player_name", ""))), 15, 11)
 	_set_text(card, "Class", player.get("servant_class", ""))
 	var area_name := ""
 	for area in view.get("areas", []):
@@ -1164,10 +1167,7 @@ func _view_player_in(view: Dictionary, id: int) -> Dictionary:
 
 ## 按玩家 id 找顺位横列里的卡片节点
 func _rival_card(id: int) -> Control:
-	for child in _rivals.get_children():
-		if int(child.get_meta("turn_order_player_id", -1)) == id:
-			return child as Control
-	return null
+	return TurnOrderBar.find_card(_rivals, id)
 
 
 ## 行动高亮：换高亮变体 + 亮/灭呼吸框（我方与对手同一套）。acting=false 时按卡片类型回到静态变体
@@ -1206,12 +1206,7 @@ func _gold_frame_overlay() -> Panel:
 
 ## 把旧位置（全局坐标）换算回顺位容器本地坐标并钉到卡片上
 func _pin_cards_to(old_positions: Dictionary) -> void:
-	var inv := _rivals.get_global_transform().affine_inverse()
-	for child in _rivals.get_children():
-		var card := child as Control
-		var id := int(card.get_meta("turn_order_player_id", -1))
-		if old_positions.has(id):
-			card.position = inv * (old_positions[id] as Vector2)
+	TurnOrderBar.pin_cards_to(_rivals, old_positions)
 
 
 ## 目标位置：按卡序累加实际宽度与容器间距自行推算（HBoxContainer 默认 BEGIN，与容器排版一致）。
@@ -1225,16 +1220,7 @@ func _collect_targets(expected_ids: Array) -> Dictionary:
 ## 动画的中间态卡序与最终态不同，同一序号位置的前置卡宽度也就不同（如末位前面可能是
 ## 6 张宽卡、也可能夹着一张窄卡），直接把最终态位置套到中间态会把卡放到错误宽度上并互相重叠。
 func _layout_positions(ids: Array) -> Dictionary:
-	var result: Dictionary = {}
-	var sep := float(_rivals.get_theme_constant("separation"))
-	var x := 0.0
-	for id in ids:
-		var card := _rival_card(int(id))
-		if card == null:
-			continue
-		result[int(id)] = Vector2(x, 0.0)
-		x += card.size.x + sep
-	return result
+	return TurnOrderBar.layout_positions(_rivals, ids)
 
 
 ## 动画只对同一组、非空且无重复的顺位序列生效；玩家加入/退出及空投影由绑定结果直接呈现。
@@ -2242,7 +2228,7 @@ func _bind_self() -> void:
 	me.show()
 	_bind_avatar(me.get_node("Avatar"), player.get("avatar", ""))
 	_set_text(me, "PlayerName", str(player.get("player_name", "")))
-	_set_text(me, "Name", str(player.get("master", {}).get("name", "")))
+	TextFit.single_line(me.get_node_or_null("Name") as Label, str(player.get("master", {}).get("name", "")), 17, 11)
 
 
 ## ---------- 8 御主卡 ----------
