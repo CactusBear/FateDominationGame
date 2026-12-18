@@ -4,6 +4,7 @@ signal finished
 
 const GOLD := Color("f3d089")
 const INK := Color("061021")
+const REVEAL_SPEED := 0.5
 const OPEN := 0.60
 const EMPTY_HOLD := 0.55
 const SCORE_HOLD := 2.40
@@ -50,7 +51,7 @@ func _process(delta: float) -> void:
 	if not _started:
 		_started = true
 		_focus_seats(_strips.get_child(_index))
-	var time := _elapsed - OPEN
+	var time := (_elapsed - OPEN) * REVEAL_SPEED
 	if time >= (EMPTY_HOLD if _portraits.is_empty() else SCORE_HOLD):
 		_release_seats()
 		_index += 1
