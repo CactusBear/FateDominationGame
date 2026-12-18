@@ -16,9 +16,9 @@ static func sync(slot: Control, show_frame: bool) -> void:
 	if not show_frame:
 		return
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.02, 0.025, 0.035, 0.48)
-	style.border_color = Color("92959b")
-	style.set_border_width_all(3)
+	style.bg_color = Color(0.045, 0.045, 0.045, 0.70)
+	style.border_color = Color("505050")
+	style.set_border_width_all(5)
 	style.set_corner_radius_all(3)
 	overlay = Panel.new()
 	overlay.name = "InactiveOverlay"
