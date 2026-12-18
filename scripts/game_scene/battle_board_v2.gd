@@ -484,6 +484,7 @@ func _update_board_return_controls() -> void:
 		lobby.text = "返回房间大厅" if completed or (owner and not pending and not unknown) else ("执行结果未知" if unknown else ("正在返回大厅…" if owner else "等待房主返回大厅"))
 
 func _process(delta: float) -> void:
+	_peek.advance(self, delta)
 	_refresh_card_modification_history()
 	if network_session != null:
 		if _host_lifecycle == null or not _host_lifecycle.poll(delta):
@@ -1840,7 +1841,13 @@ func _scroll_is_animating() -> bool:
 	return _scroll_tween != null and _scroll_tween.is_running()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_peek.release()
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		_peek.release()
 	if _card_modification_history_input(event):
 		return
 	# 物理波浪号键：调试控制台的随时入口。放在会话分支之前，单机局才走得到；
@@ -4331,15 +4338,15 @@ func _broadcast_area_image(area_name: String) -> String:
 
 
 # --- 卡面渲染（明置 / 暗置 / 未激活遮罩） ---
-func _render_card_face(node: TextureRect, obj, owned: bool, fallback_type: String = "skill", show_conceal_mark: bool = true, concealed_override = null) -> void:
+func _render_card_face(node: TextureRect, obj, owned: bool, fallback_type: String = "skill", show_conceal_mark: bool = true, concealed_override = null, allow_flip := false) -> void:
 	if node == null or obj == null:
 		return
 	if obj is Dictionary:
-		#曾暴露的牌即使再被设为暗置也以牌面示人；可见性已由权威 view 的 visible 决定
 		var disclosed: bool = obj.get("visible", false)
-		node.texture = LoadHelper.load_texture(obj.get("image", "") if disclosed else obj.get("back_image", ""))
+		var front: bool = disclosed and (owned or not obj.get("concealed", true))
+		node.texture = LoadHelper.load_texture(obj.get("image" if front else "back_image", ""))
 		_sync_overlay(node, owned and show_conceal_mark and obj.get("concealed", true) and not disclosed, "ConcealOverlay", CONCEAL_COLOR, CONCEAL_ICON)
-		bind_zoom_for_card(node, obj)
+		bind_zoom_for_card(node, obj, "", "desc", owned and allow_flip)
 		return
 	var concealed: bool = bool(concealed_override) if concealed_override != null else (obj is BaseCard and bool(obj.get("_is_concealed")))
 	if obj is BaseSkill and not bool(obj.get("_is_awakened")):
@@ -4347,7 +4354,6 @@ func _render_card_face(node: TextureRect, obj, owned: bool, fallback_type: Strin
 		_sync_overlay(node, false, "ConcealOverlay", CONCEAL_COLOR)
 		_disable_card_zoom(node)
 		return
-	#曾暴露的牌即使再被设为暗置也以牌面示人（与 MatchViewBuilder.card_face_visible 同口径）
 	var disclosed_local: bool = obj is BaseCard and bool(obj.get("_is_revealed"))
 	_sync_overlay(node, concealed and owned and show_conceal_mark and not disclosed_local, "ConcealOverlay", CONCEAL_COLOR, CONCEAL_ICON)
 	if concealed and not owned and not disclosed_local:
@@ -4357,7 +4363,7 @@ func _render_card_face(node: TextureRect, obj, owned: bool, fallback_type: Strin
 	var img = obj.get("_card_img")
 	if img != null and str(img) != "" and LoadHelper.texture_exists(str(img)):
 		node.texture = LoadHelper.load_texture(str(img))
-	bind_zoom_for_card(node, obj)
+	bind_zoom_for_card(node, obj, "", "desc", owned and allow_flip)
 
 
 func _sync_overlay(node: Control, show_overlay: bool, overlay_name: String, color: Color, icon_path := "") -> void:
@@ -4459,6 +4465,7 @@ func _close_card_desc() -> void:
 ## right_action 声明该展示位的右键语义："desc" 由这里弹出说明，"none" 表示右键已被调用方占用
 ## （如手牌/技能区的明置暗置），此时仍可右键放大卡图看说明。无图的展示位也能右键看说明。
 func _disable_card_zoom(node: Control) -> void:
+	_peek.forget(node)
 	InactiveFrame.sync(node, false)
 	node.set_meta("zoom_disabled", true)
 	for key in ["zoom_img", "zoom_obj", "zoom_title", "zoom_desc"]:
@@ -4470,6 +4477,7 @@ func _disable_card_zoom(node: Control) -> void:
 		_close_card_desc()
 
 
+var _peek := preload("res://scripts/game_scene/revealed_card_peek.gd").new()
 var _card_view_hidden: Dictionary = {}
 var _card_view_observer: int = -2
 
@@ -4483,22 +4491,21 @@ func _card_display_concealed(card) -> bool:
 func bind_zoom_for_card(node: Control, obj, img_field: String = "", right_action: String = "desc", owned: bool = false) -> void:
 	if node == null:
 		return
+	var peekable := _peek.track(self, node, obj, owned)
 	node.set_meta("view_flip_owned", owned)
 	if obj is Dictionary:
 		if not obj.get("visible", false):
 			_disable_card_zoom(node)
 			return
-		var concealed: bool = _card_display_concealed(obj) if owned else bool(obj.get("concealed", true))
+		var concealed: bool = _card_display_concealed(obj) if owned else obj.get("concealed", true) and not _peek.showing(obj)
 		_bind_zoom_data(node, obj, obj.get("zoom_kind", ""), obj.get("back_image", "") if concealed else obj.get("image", ""), concealed, obj.get("name", ""), obj.get("description", ""), right_action)
-		if owned: _apply_private_card_face(node)
+		if owned or peekable: _apply_private_card_face(node)
 		return
 	var kind: String = obj.get_zoom_kind(img_field) if obj != null and obj.has_method("get_zoom_kind") else ""
 	if not kind in [LoadHelper.ZOOM_KIND_CARD, LoadHelper.ZOOM_KIND_AVATAR, LoadHelper.ZOOM_KIND_TOKEN]:
 		_disable_card_zoom(node)
 		return
-	var concealed := _card_display_concealed(obj) if owned else obj is BaseCard and bool(obj.get("_is_concealed"))
-	# 与网络展示字典一致：暗置只能使用对象声明的卡背，不能把正面交给浮图。
-	# 这里先重绑当前查看数据，旧owner由_bind_zoom_data立即失效，不等翻面tween中点。
+	var concealed := _card_display_concealed(obj) if owned else obj is BaseCard and bool(obj.get("_is_concealed")) and not _peek.showing(obj)
 	var img = obj.get("_card_back_img") if concealed else (obj.get(img_field) if img_field != "" else obj.get("_card_img"))
 	var has_img: bool = img != null and str(img) != "" and LoadHelper.texture_exists(str(img))
 	var desc := ""
@@ -4507,7 +4514,7 @@ func bind_zoom_for_card(node: Control, obj, img_field: String = "", right_action
 	elif kind == LoadHelper.ZOOM_KIND_TOKEN and not concealed:
 		desc = CardDescText.token_desc(obj)
 	_bind_zoom_data(node, obj, kind, str(img) if has_img else "", concealed, _object_shown_name(obj), desc, right_action)
-	if owned: _apply_private_card_face(node)
+	if owned or peekable: _apply_private_card_face(node)
 
 ## 只覆盖已获授权的展示贴图；不更改规则对象、公开视图或效果状态。
 func _apply_private_card_face(node: Control) -> void:
@@ -4564,16 +4571,16 @@ func _bind_zoom_data(node: Control, obj, kind: String, image: String, concealed:
 		_disable_card_zoom(node)
 		return
 	InactiveFrame.sync(node, not concealed and InactiveFrame.inactive(obj))
-	# 同一展示槽重绑卡背/新卡面时，旧浮图不能继续保留先前的公开图片。
-	if node == _hover_zoom_source and str(node.get_meta("zoom_img", "")) != image:
-		_hide_event_zoom(false)
+	var replaced := node.has_meta("zoom_obj") and not _same_card(obj, node.get_meta("zoom_obj"))
+	if node == _hover_zoom_source and (node.get_meta("zoom_img", "") != image or replaced):
+		_hide_event_zoom()
 	node.set_meta("zoom_disabled", false)
 	node.set_meta("zoom_img", image)
 	node.set_meta("zoom_obj", obj)
 	node.set_meta("zoom_title", "" if concealed else title)
 	node.set_meta("zoom_desc", "" if concealed else description)
 	node.set_meta("zoom_right_action", right_action)
-	if concealed and _desc_source_id == node.get_instance_id():
+	if (concealed or replaced) and _desc_source_id == node.get_instance_id():
 		_close_card_desc()
 	node.mouse_filter = Control.MOUSE_FILTER_STOP
 	if not node.has_meta("zoom_bound"):
@@ -4671,17 +4678,13 @@ func _update_hover_zoom_keepalive(delta: float) -> void:
 func _on_zoom_target_gui_input(event: InputEvent, node: Control) -> void:
 	if node.get_meta("zoom_disabled", false):
 		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and node.get_meta("view_flip_owned", false):
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
+		return
+	if node.get_meta("view_flip_owned", false):
 		_flip_private_card_view(node)
-		return
-	# 右键语义由展示位声明：明置/暗置等已占用右键的展示位只保留放大卡图上的说明入口
-	if str(node.get_meta("zoom_right_action", "desc")) != "desc":
-		return
-	if not (event is InputEventMouseButton and event.pressed):
-		return
-	if event.button_index != MOUSE_BUTTON_RIGHT:
-		return
-	if _show_desc_for(node):
+	elif _peek.press(self, node):
+		node.accept_event()
+	elif node.get_meta("zoom_right_action", "desc") == "desc" and _show_desc_for(node):
 		get_viewport().set_input_as_handled()
 
 
@@ -4689,8 +4692,8 @@ func _on_zoom_target_gui_input(event: InputEvent, node: Control) -> void:
 func _can_show_card_desc(node: Control) -> bool:
 	if not is_instance_valid(node) or bool(node.get_meta("zoom_disabled", true)):
 		return false
-	var obj = node.get_meta("zoom_obj", null)
-	if obj is BaseCard and obj._is_concealed and not node.get_meta("view_flip_owned", false):
+	var card = node.get_meta("zoom_obj", null)
+	if card is BaseCard and card._is_concealed and not node.get_meta("view_flip_owned", false) and not _peek.showing(card):
 		return false
 	return not str(node.get_meta("zoom_title", "")).is_empty() or not str(node.get_meta("zoom_desc", "")).is_empty()
 
@@ -5067,10 +5070,7 @@ func _fill_card_row_from_list(row: Control, cards: Array, clickable: bool, owned
 		slot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		slot.mouse_filter = Control.MOUSE_FILTER_STOP
 		var card = entry.get("card") if entry is Dictionary else entry
-		_render_card_face(slot, card, owned)
-		if owned: bind_zoom_for_card(slot, card, "", "desc", true)
-		if not owned and card is Dictionary and card.get("revealed", false):
-			InactiveFrame.sync(slot, InactiveFrame.inactive(card))
+		_render_card_face(slot, card, owned, "skill", true, null, true)
 		row.add_child(slot)
 		var count: int = int(entry.get("count", 1)) if entry is Dictionary else 1
 		if count > 1:
@@ -5619,11 +5619,6 @@ func _bind_player_row(grp: Control, pid: int) -> void:
 	_bind_played_cards_row(cards_row, played, pid, true)
 
 
-## 出牌区牌面：本人的牌按本地朝向（可自己翻面但不算规则展示），他人按权威 view 的曾暴露结果。
-## 静态纯函数，单机/联机两条显示路径共用同一判据，测试可直接锁行为（不实例化整块界面）。
-static func played_card_face_shown(view_visible: bool, concealed: bool, own_card: bool) -> bool:
-	return view_visible and (not own_card or not concealed)
-
 ## 同一绑定供中央出牌与残留小牌堆复用，朝向、说明和点击权限不分叉。
 func _bind_played_cards_row(cards_row: Control, played: Array, pid: int, animate: bool = false):
 	for slot in cards_row.get_children():
@@ -5639,8 +5634,7 @@ func _bind_played_cards_row(cards_row: Control, played: Array, pid: int, animate
 		var concealed: bool = _card_display_concealed(card) if pid == _local_player_id else (card.get("concealed", true) if card is Dictionary else bool(card.get("_is_concealed")))
 		var image: String
 		if card is Dictionary:
-			# 本人按本地翻面朝向；他人只看权威 view 的 visible（曾暴露的暗置牌仍然有牌面）
-			var shown: bool = played_card_face_shown(bool(card.get("visible", false)), concealed, pid == _local_player_id)
+			var shown: bool = card.get("visible", false) and not concealed
 			image = card.get("image", "") if shown else card.get("back_image", "")
 		else:
 			image = _back("attack" if card is BaseAttack else "skill") if concealed else str(card.get("_card_img"))
@@ -5671,8 +5665,6 @@ func _bind_played_cards_row(cards_row: Control, played: Array, pid: int, animate
 			_disable_card_zoom(slot)
 		else:
 			bind_zoom_for_card(slot, card, "", "desc", pid == _local_player_id)
-			if concealed:
-				slot.set_meta("zoom_img", image)
 		if animate:
 			_note_played_card_takeoff(slot, card, pid)
 
