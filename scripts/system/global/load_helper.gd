@@ -27,11 +27,7 @@ static func registered_callable_script(callback:Callable):
 	var receiver = callback.get_object()
 	if receiver == null:
 		return null
-	var script = receiver.get_script()
-	for key in AllOperations.TABLE:
-		if is_same(registered_script(key), script):
-			return script
-	return null
+	return Scripts.lookup_registered_script(receiver.get_script())
 
 
 # 录制/恢复会话使用独立副本；空字符串保留原有单机路径。

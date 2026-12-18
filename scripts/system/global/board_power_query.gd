@@ -29,6 +29,8 @@ const READERS := {
 var variables:Dictionary = {}
 const SPECIAL_DESCRIPTORS := ["area_benefit_factor", "foreach_func", "store_value", "get_eff_source_card", "log_exists", "power_contribution", "attack_power_contribution", "card_power_contribution"]
 
+static var _reader_arg_counts: Dictionary = {}
+
 static func supports_descriptor(name: String) -> bool:
 	return READERS.has(name) or SPECIAL_DESCRIPTORS.has(name)
 
@@ -123,8 +125,9 @@ func evaluate_one(desc:Dictionary):
 		var body:Array = params[0] if params[0] is Array else [params[0]]
 		for item in params[1]:
 			for entry in body:
-				var nested:Dictionary = entry.duplicate(true)
-				var args:Array = nested.get("parameters", [])
+				var nested:Dictionary = entry.duplicate()
+				var raw_args:Array = entry.get("parameters", [])
+				var args:Array = raw_args.duplicate()
 				while args.size() <= slot: args.append(null)
 				if args[slot] == null: args[slot] = item
 				nested["parameters"] = args
@@ -169,8 +172,12 @@ func evaluate_one(desc:Dictionary):
 		else:
 			var reader = READERS[name].new()
 			var count:int = 0
-			for method in reader.get_method_list():
-				if method.name == "exec": count = method.args.size(); break
+			if _reader_arg_counts.has(name):
+				count = int(_reader_arg_counts[name])
+			else:
+				for method in reader.get_method_list():
+					if method.name == "exec": count = method.args.size(); break
+				_reader_arg_counts[name] = count
 			#Foreach pads every descriptor, while native Callable ignores no surplus arguments.
 			params.resize(mini(params.size(), count))
 			result = reader.exec.callv(params)

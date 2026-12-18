@@ -227,3 +227,15 @@ const REGISTERED := {
 	"WhileFunc": preload("res://scripts/system/operations/WhileFunc.gd"),
 	"ZeroAttributePower": preload("res://scripts/system/operations/ZeroAttributePower.gd")
 }
+
+static var _registered_index: Dictionary = {}
+
+static func _static_init() -> void:
+	for key in AllOperations.TABLE:
+		var reg = REGISTERED.get(AllOperations.TABLE[key].get("class", ""))
+		if reg != null:
+			_registered_index[reg] = reg
+
+static func lookup_registered_script(script):
+	var found = _registered_index.get(script) if script != null else null
+	return found if is_same(found, script) else null
