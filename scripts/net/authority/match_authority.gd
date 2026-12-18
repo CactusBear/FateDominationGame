@@ -228,14 +228,7 @@ func _submit(peer: int, sequence: int, kind: String, args: Dictionary) -> bool:
 	if EffectManager.runtime_guard_status().paused:
 		return _reject("规则执行已暂停，等待房主处理")
 	# 连接与版本闸属于权威端；业务校验与执行仅分派一次。
-	var dispatcher = preload("res://scripts/match/match_command_dispatcher.gd").new(
-		EffectManager.is_card_selection_valid, EffectManager.location_option_origin_allowed)
-	var result: Dictionary = dispatcher.dispatch(seat, kind, args, builder.ids, _run_command, _context)
-	_revision += int(result.revision_delta)
-	# 执行路径的审计/录制错误优先，不以业务拒绝覆盖故障原因。
-	if error.is_empty():
-		error = str(result.reason)
-	return bool(result.ok)
+	return preload('match_authority_dispatch.gd').submit(self,seat,sequence,kind,args)
 
 func guard_diagnostic() -> Dictionary:
 	return Lifecycle.guard_diagnostic(self)

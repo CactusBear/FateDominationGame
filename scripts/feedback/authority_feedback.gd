@@ -58,6 +58,7 @@ func save(session,id:String,logger) -> bool:
 	var state := summary(session)
 	state.id = id
 	state.program = session.program_version()
+	state.reproduction = preload('reproduction.gd').capture(session.match_authority,target,id)
 	if session.match_authority.started:
 		var snapshot = load('res://scripts/feedback/authority_snapshot.gd')
 		if snapshot == null: return false

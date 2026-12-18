@@ -37,6 +37,14 @@ func object_for(id: int):
 		error = "存档引用已释放对象 ID: %d" % id
 	return object
 
+var _on_reference:Callable
+
+func encode_action(args:Array, on_reference:Callable):
+	_on_reference = on_reference
+	var packed = encode(args)
+	_on_reference = Callable()
+	return packed
+
 func encode(value, depth: int = 0):
 	if _capture_collections and not error.is_empty():
 		return null
@@ -55,6 +63,7 @@ func encode(value, depth: int = 0):
 		return encode(value.get_ref(), depth + 1)
 	if value is Object:
 		var id := id_for(value)
+		if _on_reference.is_valid(): _on_reference.call(id,value)
 		if _capturing and not _visited.has(id):
 			_visited[id] = true
 			var definition := {"id": id, "script": str(value.get_script().resource_path) if value.get_script() else value.get_class(), "fields": null}

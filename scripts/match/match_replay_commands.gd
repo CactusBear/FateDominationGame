@@ -30,7 +30,9 @@ static func begin_perform(r, kind:String, args:Array) -> bool:
 	if not allowed(r, kind):
 		r.error = "未知存档操作: " + kind
 		return false
-	var packed = r.ids.encode(args)
+	# NetIds 仅属于本次运行。另存变化流中的稳定编号，未登记的引用不能猜测。
+	var refs := {}
+	var packed = r.ids.encode_action(args,func(id:int, obj:Object): refs[id] = r._changes._known_id(obj))
 	if not r.ids.error.is_empty():
 		r.error = r.ids.error
 		return false
@@ -39,8 +41,8 @@ static func begin_perform(r, kind:String, args:Array) -> bool:
 	var guard_management:bool = kind in ["guard_skip", "guard_continue"]
 	if not guard_management: r.RuleRandom.start_seed(action_seed)
 	var random_before:Dictionary = r.RuleRandom.snapshot()
-	r._change_step = r._changes.begin_step(kind, -1, 0, {"action": kind, "args": packed, "seed": action_seed,
-		"random": random_before, "random_version": r.RuleRandom.stream_version(), "random_mode": r.RuleRandom.capability().get("mode", "unknown")})
+	r._change_step = r._changes.begin_step(kind, -1, 0, {"action": kind, "args": packed, "archive_refs":refs, "seed": action_seed,
+		"origin": r.get_meta('command_origin',{}), "random": random_before, "random_version": r.RuleRandom.stream_version(), "random_mode": r.RuleRandom.capability().get("mode", "unknown")})
 	if r._change_step <= 0:
 		if r.error.is_empty(): r.error = r._changes.error if not r._changes.error.is_empty() else "无法开始录制动作"
 		return false
