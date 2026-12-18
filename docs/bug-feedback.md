@@ -8,6 +8,28 @@
 2. 现场保存后可填写多行说明，停顿片刻自动保存，留空直接关闭即可。点「复制路径」或「打开目录」可找到本次报告。同机 Agent 可直接读取该路径。异机分享前先检查说明、截图及日志，去掉昵称、短码、网络地址等敏感内容。
 3. 若显示「权威端未回执」，仍可用本地报告。向房主或管理员提供反馈编号、UTC 时间和 `match.connection.room.feedback_instance`。不要公开分享权威端的私有文件。
 
+## Agent 离线复现
+
+在下表所列的**权威端私有目录**按编号查找 `reproduction.json`。先读 `available`、`reason` 和 `steps`。有副本时，使用录制时的同版程序，在主菜单「回看」中打开同目录的 `reproduction.fatesave`。它包含隐藏牌、规则数据和随机检查点，已排除联机恢复身份和重连附录。部分管理事件仍可能包含房间内的临时成员号。仅在可信环境中分析，勿公开上传或用它接回原房间。
+
+在对应版本的源码根目录用 Python 3 和 Godot 4.7 运行以下 PowerShell 命令。把路径换成实际的可执行文件和私有编号目录，步骤号取自本局清单。发布流程会排除开发工具，导出包的编译脚本与编辑器源码可能产生不同指纹。遇到这种情况请用原构建回看，离线重试仍须匹配指纹。
+
+```powershell
+$env:GODOT_BIN = 'D:\Godot4\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64.exe'
+$report = 'E:\游戏\bug_reports_private\反馈编号'
+python tools/diagnostics/reproduce_feedback.py $report --mode list
+python tools/diagnostics/reproduce_feedback.py $report --mode restore --step 38
+python tools/diagnostics/reproduce_feedback.py $report --step 39
+python tools/diagnostics/reproduce_feedback.py $report
+```
+
+- `list` 列出完整步骤。用 `step` 定位，`record_id` 是录制器内部编号，续录后可能重复。`origin` 可与权威报告中的席位、视图序号及命令对照。未进入规则录制的请求只能在诊断记录中查找。
+- `restore` 在临时进程恢复到指定步骤结束后，输出局面摘要并退出。省略步骤时恢复到副本末尾，0 表示初始表。工具不打开联机房间，不保存可供正式续玩的新档。
+- 默认 `retry` 重试最近一条标记可重试的规则操作。指定 `--step N` 时，从第 N−1 步恢复，执行第 N 步，和原记录的第 N 步结束状态对比。不能精确恢复、对象不存在、待答不支持或版本不同会报错。`action_result` 是规则操作返回的布尔值，`false` 也可能正确复现一次拒绝。
+- 退出码 0 表示检查通过，1 表示无法完成，2 表示状态存在差异。`differences` 最多列出 64 处差异，`truncated` 表明其余差异已省略。`equal` 仅覆盖各席位战板视图（排除通知、传输序号和战报批次号）、事实数量、战报开关、随机流、待答和 AI 检查点。不能据此证明所有内部字段、界面或网络时序完全相同。
+
+工具只读原始副本，在非 C 盘项目的 `.scratch` 下创建临时工作目录，退出后清理。默认超时 120 秒，可用 `--timeout` 调整。清单的 `reason` 会作为 `capture_gap` 一并输出。结算中途的未闭合操作不能重试，最近完整步骤可能早于截图。没有录制或副本生成失败时，仍可使用原来的截图和诊断。
+
 ## 对照报告
 
 客户端报告统一放在游戏 EXE 旁的 `bug_reports`，编辑器运行时在 Godot EXE 旁。多开时按时间和编号区分。不能写入 C 盘、链接目录或只读位置，遇到提示请将游戏放在其他盘的可写目录。原有反馈不会自动迁移。
