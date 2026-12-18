@@ -5124,13 +5124,16 @@ horizontal_alignment = 1
 
 [node name="Lb" type="Label" parent="Templates/Strip/Score" unique_id=1011281233]
 layout_mode = 0
-offset_top = 24.0
-offset_right = 40.0
-offset_bottom = 36.0
-theme_type_variation = &"Dim"
+offset_left = -11.0
+offset_top = 23.0
+offset_right = 51.0
+offset_bottom = 40.0
+mouse_filter = 2
+theme_type_variation = &"Text"
+theme_override_constants/outline_size = 4
 theme_override_fonts/font = SubResource("CnR1")
-theme_override_font_sizes/font_size = 9
-text = "战果"
+theme_override_font_sizes/font_size = 12
+text = "竞争战果"
 horizontal_alignment = 1
 
 [node name="FlowBorder" type="ColorRect" parent="Templates/Strip" unique_id=1600407929]

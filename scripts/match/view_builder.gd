@@ -96,7 +96,10 @@ func build(observer: int = -1, after_serial: int = -1) -> Dictionary:
 		var locations: Array = []
 		for loc in area._locations:
 			locations.append({"id": ids.id_for(loc), "magic": number(loc._magic), "benefit": GetEffectiveLocationBenefit.current_benefit(loc), "capacity": loc._pl_num_limit, "players": loc._players.duplicate()})
-		areas.append({"id": ids.id_for(area), "name": str(area._area_name), "locations": locations, "events": cards(area._events, false)})
+		var region := {"id": ids.id_for(area), "name": str(area._area_name), "locations": locations, "events": cards(area._events, false)}
+		if area._score_need_win:
+			region["score"] = number(area._score)
+		areas.append(region)
 	return {"v": 1, "seq": sequence, "observer": observer, "round": GameProgress.current_round, "phase": str(GameProgress.get_current_phase().get("name", "")), "current_player": GameProgress.current_player_id, "game_over": GameProgress.is_game_over, "players": players, "areas": areas, "situation": card_view(MapData.active_situation, false), "public_log": public_log(), "event_discard": cards(MapData.event_discard, false), "event_discard_by_source": event_discard_by_source(), "situation_discard": cards(MapData.situation_discard, false), "battle_result": public_battle_result(), "state": timeline_state(), "notifications": notifications, "battle_broadcast": broadcast_view()}
 
 ## 仅公共屏障状态与席位；不传消费者、controllers peer、规则对象或诊断。

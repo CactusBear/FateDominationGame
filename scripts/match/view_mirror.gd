@@ -159,8 +159,10 @@ func accept(view: Dictionary) -> bool:
 		return reject("播报确认投影无效")
 	var map_ids: Array = []
 	for area in view.areas:
-		if not area is Dictionary or not _keys(area, ["id", "name", "locations", "events"]) or not _types(area, {"id": TYPE_INT, "name": TYPE_STRING, "locations": TYPE_ARRAY}) or not _cards(area.get("events")):
+		if not area is Dictionary or not _keys(area, ["id", "name", "locations", "events", "score"]) or not _types(area, {"id": TYPE_INT, "name": TYPE_STRING, "locations": TYPE_ARRAY}) or not _cards(area.get("events")):
 			return reject("地图视图无效")
+		if area.has("score") and (typeof(area.score) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(area.score))):
+			return reject("竞争战果无效")
 		if area.id <= 0 or map_ids.has(area.id):
 			return reject("重复或无效战区 ID")
 		map_ids.append(area.id)
