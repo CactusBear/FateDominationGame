@@ -211,6 +211,7 @@ func _ready() -> void:
 		_fail("无法发布房间就绪报告", stage)
 		return
 	_startup_result(stage, 0)
+	BugFeedback.bind_worker(session,config.directory,_control.instance_id)
 	print("SERVER_ROOM_READY ", config.id)
 	_supervisor_seen_msec = Time.get_ticks_msec()
 

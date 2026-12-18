@@ -19,6 +19,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import round56_three_role_freeze as freeze
+from human_test_archive import CandidateError, enable_feedback, verify_feedback, zip_and_verify
 
 SCHEMA = 3
 PACKAGE_KIND = "human-test-candidate"
@@ -33,10 +34,6 @@ DEFAULTS = {
     "automatic_cleanup": False,
 }
 QUICKSTART = REPO / "docs/human-test-quickstart.md"
-
-
-class CandidateError(ValueError):
-    pass
 
 
 def sha(path: Path) -> str:
@@ -394,22 +391,6 @@ def copy_quickstart(root: Path):
     return {"path": "docs/" + QUICKSTART.name, "sha256": source_digest}
 
 
-def zip_and_verify(root: Path, zip_path: Path, expected_files: dict[str, str]):
-    if zip_path.exists():
-        raise CandidateError("FRESH_ZIP_REQUIRED")
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for rel in sorted(expected_files):
-            archive.write(root / Path(rel), rel)
-    with zipfile.ZipFile(zip_path, "r") as archive:
-        names = sorted(archive.namelist())
-        if names != sorted(expected_files):
-            raise CandidateError("ZIP_MEMBER_SET_MISMATCH")
-        for rel, digest in expected_files.items():
-            if hashlib.sha256(archive.read(rel)).hexdigest() != digest:
-                raise CandidateError("ZIP_MEMBER_HASH_MISMATCH: " + rel)
-    return sha(zip_path)
-
-
 def package(args):
     artifact_path = Path(args.artifact_manifest).resolve()
     formal_path = Path(args.formal_runtime).resolve()
@@ -428,6 +409,7 @@ def package(args):
     output.mkdir(parents=True)
     try:
         role_files = copy_roles(output, document, included_roles)
+        enable_feedback(output, included_roles)
         quickstart = copy_quickstart(output)
         json_write(output / "build-acceptance.json", build)
         json_write(output / "source-diff.json", source_readback)
@@ -545,6 +527,7 @@ def verify_zip(args):
             raise CandidateError("ZIP_INCLUDED_ROLES_MISMATCH")
         expected_roles = {}
         expected_names = set(required)
+        verify_feedback(archive, included_roles, expected_names)
         for role in included_roles:
             row = document["roles"][role]
             executable = row["declaration"]["executable"]

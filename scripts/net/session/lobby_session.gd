@@ -14,6 +14,11 @@ const MATCH_RECEIPT_REQUEST_KINDS = ["match_command", "broadcast_confirm_absent"
 const RESTORE_COMMAND_REFUSAL := "对局正在切换，本次未执行"
 var match_exit = preload("res://scripts/net/session/match_exit_coordinator.gd").new()
 signal changed
+signal feedback_result(id:String, ok:bool)
+var feedback_instance := ''
+var _feedback = preload("res://scripts/feedback/feedback_protocol.gd").new()
+var feedback_commands:Array:
+	get: return _feedback.commands
 signal restore_failed_closed
 signal catalogs_changed
 signal data_management_requested(actor:int, action:String, args:Dictionary)
@@ -669,6 +674,10 @@ func poll(delta: float = 0.0) -> void:
 		_hello["password"] = join_password
 		request("join", _hello)
 
+func request_feedback(id:String) -> Error:
+	if _request_reset_in_progress or _restore_failed_closed or _restore_in_progress or _begin_in_progress or _resume_inflight: return ERR_UNAVAILABLE
+	return _feedback.request(self,id)
+
 func request(kind: String, args: Dictionary, registered: Callable = Callable()) -> Error:
 	if _request_reset_in_progress or _restore_failed_closed or _restore_in_progress or _begin_in_progress: return ERR_UNAVAILABLE
 	if not lan_restore_result.is_empty() and kind != "lan_restore_seen": return ERR_UNAVAILABLE
@@ -698,6 +707,7 @@ func request(kind: String, args: Dictionary, registered: Callable = Callable()) 
 	return sent
 
 func _begin_request_reset(reason: String) -> void:
+	_feedback.reset()
 	_request_reset_in_progress = true
 	_request_generation += 1
 	_server_data_inbox.reset(_request_generation)
@@ -850,6 +860,9 @@ func _receive(sender: int, message: Dictionary) -> void:
 			return
 		if lan_gate.call(connection,message): return
 	if _host: sender = int(_member_by_peer.get(connection,connection))
+	if kind in ["feedback_request", "feedback_result"]:
+		_feedback.receive(self,connection,sender,message)
+		return
 	if message.get("kind") == "catalog_part" or (_host and message.get("kind") == "server_data_catalog_part"):
 		if _host:
 			if (connection != 1 and not _member_by_peer.has(connection)) or room.phase != "lobby" or not room.members.has(sender) or not room.members[sender].connected:
@@ -910,26 +923,7 @@ func _receive(sender: int, message: Dictionary) -> void:
 				server_notice_received.emit(message.text)
 			return
 
-		if message.get("kind") == "server_attached" and not _server_request.is_empty() and _server_peer_id == 0:
-			var id = message.get("route_id")
-			if not id is String or id.is_empty():
-				error = "服务器未提供房间连接标识，请核对程序版本"
-				rejected.emit(error)
-				return
-			if id != _server_route_id and message.get("room") is String and message.get("peer_id") is int and message.peer_id > 1:
-				if not _server_route_id.is_empty(): _match_inbox.reconnect_reset()
-				_server_route_id = id
-				server_room_id = message.room
-				server_room_code = message.get("code", message.room) if message.get("code", message.room) is String else message.room
-				_server_peer_id = message.peer_id
-				changed.emit()
-			return
-		if message.get("kind") == "server_rooms" and message.get("rooms") is Array:
-			if not message.get("server_name", "") is String or not message.get("motd", "") is String: return
-			server_info = {"server_name":message.get("server_name", ""),"motd":message.get("motd", "")}
-			server_rooms = message.rooms.duplicate(true)
-			changed.emit()
-			return
+		if preload("res://scripts/net/session/client_gateway_inbox.gd").receive(self,message): return
 		if message.get("kind") == "provider_blob_request":
 			if not message.get("key") is String or not message.get("offset") is int or not _queue_blob(sender, message.key, message.offset):
 				transport.send(1, {"kind": "provider_blob_error", "key": str(message.get("key", ""))}, 2)
@@ -1196,7 +1190,9 @@ func _receive(sender: int, message: Dictionary) -> void:
 			var request_authority = match_authority
 			var rev_before: int = request_authority.current_revision()
 			var submit:Callable = func(sequence:int, command:String, params:Dictionary) -> bool:
-				return request_authority.submit(sender,sequence,command,params)
+				var entry = _feedback.record(command,request_authority,sender,sequence)
+				entry.ok = request_authority.submit(sender,sequence,command,params)
+				return entry.ok
 			var command_result:Dictionary = _host_match_request_inbox.receive(message.kind,args,submit,request_authority.get.bind("error"))
 			ok = command_result.ok
 			if command_result.dispatched and (ok or request_authority.current_revision() != rev_before): _publish_match()
@@ -1300,6 +1296,7 @@ func _publish(persist_recovery:bool = true) -> void:
 	state.data_revision = data_revision
 	state.dedicated = dedicated
 	state.authority_host_mode = authority_host_mode
+	if not feedback_instance.is_empty(): state.feedback_instance = feedback_instance
 	# 协议字典键只允许字符串，成员列表用显式 id 字段而不是整数键。
 	var members: Array = []
 	for id in state.members:

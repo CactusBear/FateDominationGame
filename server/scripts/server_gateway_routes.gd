@@ -33,7 +33,9 @@ static func public_room_request(source: Dictionary) -> Dictionary:
 	var fields: Array = ["v", "kind", "seq", "args"]
 	if kind == "join":
 		fields = ["v", "kind", "seq", "args", "program"]
-	if kind in ["catalog_part", "server_data_catalog_part"]:
+	if kind == "feedback_request":
+		fields = ["kind", "id"]
+	elif kind in ["catalog_part", "server_data_catalog_part"]:
 		fields = ["kind", "request_id", "revision", "index", "total", "part"]
 	elif kind == "blob_chunk":
 		fields = ["kind", "key", "offset", "bytes"]

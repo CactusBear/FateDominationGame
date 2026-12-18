@@ -38,6 +38,7 @@ var _retired_close_bindings:Dictionary = {}
 var data_settings:Dictionary = {}
 var supervisor_timeout_seconds: float = 5.0
 var _pulse_msec: int = 0
+var _feedback_supervisor = preload('res://server/scripts/feedback_supervisor.gd').new()
 var _pulse_version: int = 0
 
 func configure_deployment_broadcast_confirmation(value:Variant) -> bool:
@@ -211,6 +212,8 @@ func poll() -> void:
 	_poll_heartbeat(normal_due)
 	for room in rooms.values():
 		ProcessOwnership.poll_room_supervision(self, room)
+	if normal_due and preload('res://scripts/feedback/authority_feedback.gd').enabled():
+		_feedback_supervisor.poll(rooms)
 
 func discover_rooms() -> Dictionary: return RoomRecovery.discover_rooms(self)
 func _startup_failure(room:Dictionary, reason:String, stage:String, native_state:int) -> String:

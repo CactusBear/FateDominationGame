@@ -10,24 +10,42 @@ var panel:PanelContainer
 var status:Label
 var links:HBoxContainer
 var button:Button
+var authority = preload('authority_feedback.gd').new()
+var client := false
+var active_requests := {}
+var last_id := ''
+var local_status := ''
 
 func _enter_tree() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var human := DirAccess.dir_exists_absolute(OS.get_executable_path().get_base_dir().path_join(TestIdentitySlot.ROOT_NAME))
 	var background := preload('res://server/scripts/server_bootstrap.gd').is_background_process(OS.get_cmdline_user_args())
-	if background or not (OS.has_feature('editor') or OS.is_debug_build() or human) or OS.has_feature('fate_server') or DisplayServer.get_name() == 'headless':
-		set_process_input(false)
-		return
+	var worker := OS.get_cmdline_user_args().has('--server-room-worker')
+	client = authority.enabled() and not background and not OS.has_feature('fate_server') and DisplayServer.get_name() != 'headless'
+	set_process_input(client)
+	set_process(false)
+	if not client and not (worker and authority.enabled()): return
 	logger = Logs.new()
 	OS.add_logger(logger)
+
+func bind_worker(session, root:String, instance:String) -> void:
+	if logger == null: return
+	authority.bind_worker(session,root,instance)
+	set_process(true)
+
+func _process(_delta:float) -> void:
+	authority.sample(logger)
+
+func save_authority(session,id:String) -> bool:
+	return logger != null and authority.save(session,id,logger)
 
 func _exit_tree() -> void:
 	if logger != null: OS.remove_logger(logger)
 
 func _ready() -> void:
-	if logger == null: return
+	if not client: return
 	# 场景的 _input 可能消费全部按键。让浮层在场景之前处理反馈操作。
 	get_tree().scene_changed.connect(func(): get_parent().move_child(self,-1))
+	get_tree().node_added.connect(_watch_window)
 	layer = 125
 	button = _button(self,'反馈',capture)
 	button.name = 'FeedbackButton'
@@ -62,9 +80,19 @@ func _button(parent:Node, text:String, callback:Callable) -> Button:
 	parent.add_child(b)
 	return b
 
+func _watch_window(node:Node) -> void:
+	if node is Window and not node.window_input.is_connected(_window_input):
+		node.window_input.connect(_window_input)
+
+func _window_input(event:InputEvent) -> void:
+	if _shortcut(event): capture()
+
+func _shortcut(event:InputEvent) -> bool:
+	return event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F12 and event.ctrl_pressed and event.shift_pressed
+
 func _input(event:InputEvent) -> void:
 	if button == null or not event.is_pressed() or event.is_echo(): return
-	if event is InputEventKey and event.keycode == KEY_F12 and event.ctrl_pressed and event.shift_pressed:
+	if _shortcut(event):
 		get_viewport().set_input_as_handled()
 		capture()
 		return
@@ -122,11 +150,23 @@ func capture() -> void:
 	status.text = '反馈已保存' if failed.is_empty() else '采集未完成 · '+ '、'.join(failed)
 	if links.visible: status.text += ' · 分享前请检查截图'
 	panel.show()
+	last_id = id
+	local_status = status.text
+	if links.visible and session != null and session.has_method('request_feedback'):
+		var request = preload('feedback_request.gd').new()
+		active_requests[id] = request
+		request.start(get_tree(),session,folder,id,_receipt)
+
+func _receipt(id:String, code:String, text:String) -> void:
+	if id == last_id: status.text = local_status+'\n'+text+' · '+id.left(8)
+	if code != 'pending': active_requests.erase(id)
 
 func _mask_inputs(image:Image, viewport:Viewport) -> void:
 	for node in get_tree().root.find_children('*','Control',true,false):
 		if not _text_input(node) or not node.is_visible_in_tree(): continue
-		var rect:Rect2 = node.get_screen_transform() * Rect2(Vector2.ZERO,node.size)
-		rect.position -= Vector2(viewport.get_window().position)
+		var transform_to_pixels:Transform2D = viewport.get_final_transform() * node.get_global_transform_with_canvas()
+		if node.get_viewport() != viewport:
+			transform_to_pixels = viewport.get_final_transform() * viewport.get_screen_transform().affine_inverse() * node.get_screen_transform()
+		var rect:Rect2 = transform_to_pixels * Rect2(Vector2.ZERO,node.size)
 		rect = rect.grow(2).intersection(Rect2(Vector2.ZERO,image.get_size()))
 		if rect.has_area(): image.fill_rect(Rect2i(rect),Color.BLACK)

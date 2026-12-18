@@ -33,7 +33,7 @@ static func collect(session) -> Dictionary:
 	result.connection = {'local':session.local_solo,'host_mode':session.view.get('authority_host_mode',session.authority_host_mode),
 		'peer':session.peer_id(),'live':session.match_connection_live(),'worker_ready':session.server_worker_ready(),
 		'reconnecting':session.is_reconnecting(),'data_revision':session.data_revision,
-		'room':fields(session.view,['owner','phase','revision']),'program':session.program_version()}
+		'room':fields(session.view,['owner','phase','revision','feedback_instance']),'program':session.program_version()}
 	if session.authority_host != null:
 		result.connection.host = fields(session.authority_host.diagnostics(),['instance_id','worker_ready','worker_crash_waiting'])
 	result.pending = fields(pending,['id','kind','type','player','player_id','seq','min','max'])
