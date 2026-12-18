@@ -1,6 +1,8 @@
 class_name NetworkMatchAuthority
 extends RefCounted
 
+const AiPump = preload("res://scripts/net/authority/authority_ai_pump.gd")
+
 var driver = preload("res://scripts/match/match_driver.gd").new()
 var builder = preload("res://scripts/match/view_builder.gd").new()
 var seat_query = preload("res://scripts/match/match_seat_query.gd").new(builder)
@@ -302,22 +304,7 @@ func _step(delta: float) -> bool:
 		changed = driver.answer_pending_for_bots()
 		changed = driver.step(delta) or changed
 	else:
-		# 每个答复重新读取下一份等待，不把跨答复失效的对象带入日志。
-		var effect = EffectManager.get_pending_active_effect()
-		if effect != null and driver.seats.is_ai(effect._trigger_player_id):
-			changed = bool(_run_recorded_driver("answer_effect")) or changed
-		for kind in ["card", "player", "location"]:
-			if _archive_pulse_running: break
-			var pending:Dictionary = EffectManager.call("get_pending_" + kind + "_selection")
-			if driver._bot_owns_request(pending):
-				changed = bool(_run_recorded_driver("answer_" + kind)) or changed
-		if not _archive_pulse_running:
-			var action:String = driver.prepare_step(delta)
-			if action == "end_current_player_action":
-				changed = bool(_run_command(action, [true])) or changed
-			elif action == "ai_turn":
-				_run_recorded_driver(action, [GameProgress.current_player_id])
-				changed = true
+		changed = AiPump.step_recorded(self, delta)
 	if changed:
 		_revision += 1
 	return changed
@@ -394,9 +381,11 @@ func _advance_archive_frames() -> void:
 
 ## 记录器已关闭后结束本局（终局回大厅与作废共用）。
 func end_closed_match() -> void:
+	driver.cancel_ai_work()
 	Lifecycle.end_closed_match(self)
 
 func close_archive() -> bool:
+	driver.cancel_ai_work()
 	var confirmed:bool = confirm_audit()
 	_archive_serial += 1
 	if recorder != null and not recorder.close(): confirmed = false

@@ -3,6 +3,10 @@ extends RefCounted
 
 ## 无界面的单局推进器。界面节奏闸门由调用者维护，不把窗口状态带入规则。
 const Seats = preload("res://scripts/match/seat_controller.gd")
+const EffectPlanner = preload("res://scripts/system/ai/effect_planner.gd")
+const BotWorker = preload("res://scripts/system/ai/bot_worker.gd")
+const BotJobBridge = preload("res://scripts/system/ai/bot_job_bridge.gd")
+const GroupSearchRef = preload("res://scripts/system/ai/group_search.gd")
 
 signal state_changed
 signal ai_turn_started(player_id: int)
@@ -18,9 +22,11 @@ var _location_query_source: Dictionary = {}
 var _location_query_spec: Dictionary = {}
 var source_context: SessionContext = null
 var _seat_query: MatchSeatQuery
+var _ai_worker := BotWorker.new()
+var _effect_force_map: Dictionary = {}
 # AI 每次出牌搜索的节点预算；默认与正式 AI 相同，调用方可调小（测试墙钟）。
-var ai_search_budget: int = preload("res://scripts/system/ai/group_search.gd").NODE_BUDGET
-var ai_search_timeout_usec: int = preload("res://scripts/system/ai/group_search.gd").TIMEOUT_USEC
+var ai_search_budget: int = GroupSearchRef.NODE_BUDGET
+var ai_search_timeout_usec: int = GroupSearchRef.TIMEOUT_USEC
 var ai_fast_mode: bool = false
 
 func _init(seat_table = null, captured_context: SessionContext = null) -> void:
@@ -67,14 +73,106 @@ static func _context_from_value(value, seen: Array, depth: int) -> SessionContex
 func _source_is_current() -> bool:
 	return SessionGeneration.validate_context(source_context).get("ok", false)
 
+func source_is_current() -> bool:
+	return _source_is_current()
+
+func take_action_prereq(bot_id: int) -> Dictionary:
+	return BotJobBridge.take_next_action_prereq(_bot(), bot_id)
+
+func remember_effect_force(effect: BaseEffect, force: bool) -> void:
+	if effect != null:
+		_effect_force_map[effect.get_instance_id()] = force
+
+func pending_effect_force(effect: BaseEffect) -> bool:
+	if effect == null:
+		return false
+	return bool(_effect_force_map.get(effect.get_instance_id(), false))
+
+func clear_effect_force(effect: BaseEffect) -> void:
+	if effect != null:
+		_effect_force_map.erase(effect.get_instance_id())
+
+func ai_worker_busy() -> bool:
+	return _ai_worker.is_busy()
+
+func cancel_ai_work() -> void:
+	_ai_worker.cancel()
+	_effect_force_map.clear()
+
+func start_ai_regular_play(bot_id: int) -> bool:
+	var data: Dictionary = GameDataManager.find_player_data(bot_id)
+	if _ai_worker.is_busy() or not _source_is_current() or ai_fast_mode or data.is_empty() or bool(data.get("is_out", false)) or RegularPlay.completed(bot_id):
+		return false
+	var bot = _bot()
+	var job: Dictionary = BotJobBridge.prepare_regular_play_job(bot, bot_id)
+	if not job.is_empty():
+		return _ai_worker.start(bot_id, job.snapshot, job.token)
+	var candidates: Array = RegularPlay.candidates(bot_id)
+	var baseline: int = int(GetPlayerTotalPower.breakdown(bot_id).get("total", 0))
+	var token: Dictionary = BotJobBridge.build_regular_play_token(bot_id, RegularPlay.payment_quote(bot_id, source_context), candidates, data, baseline, ai_search_budget, ai_search_timeout_usec)
+	return _ai_worker.start_sliced(bot_id, bot.make_search(bot_id), token)
+
+func poll_ai_work() -> Dictionary:
+	return _ai_worker.poll(source_context)
+
+func start_ai_effect_plan(effect: BaseEffect, force: bool = false) -> bool:
+	if _ai_worker.is_busy() or not _source_is_current() or ai_fast_mode or effect == null or not effect.has_options():
+		return false
+	var origin = SessionGeneration.origin_of(effect)
+	if origin == null or not SessionGeneration.validate_context(origin).ok or not is_same(origin.get("session"), source_context.get("session")):
+		return false
+	var bid: int = effect._trigger_player_id
+	var budget: int = mini(ai_search_budget, 16) if ai_fast_mode else GroupSearchRef.NODE_BUDGET
+	var snap: Dictionary = EffectPlanner.try_build_option_snapshot(effect, bid, force, budget)
+	if snap.is_empty():
+		return false
+	var token: Dictionary = BotJobBridge.build_effect_token(bid, effect, force)
+	return _ai_worker.start_callable(func(cbox: Dictionary):
+		return EffectPlanner.run_option_snapshot(snap, cbox)
+	, token, "AI effect option plan")
+
 func step(delta: float) -> bool:
 	if not _source_is_current():
+		cancel_ai_work()
 		return false
+	if _ai_worker.is_busy():
+		var polled: Dictionary = _ai_worker.poll(source_context)
+		if polled.state == "done":
+			var token: Dictionary = polled.get("token", {})
+			if str(polled.get("kind", "")) == BotWorker.KIND_EFFECT_OPTION:
+				var eff: BaseEffect = token.get("effect")
+				clear_effect_force(eff)
+				if eff != null and is_same(EffectManager.get_pending_active_effect(), eff):
+					_bot().apply_effect_plan(eff, polled.get("result", {}))
+			else:
+				var bot_id: int = int(token.get("bot_id", -1))
+				BotJobBridge.apply_regular_play_result(self, _bot(), bot_id, polled.get("result", {}), token)
+			return true
+		return false
+	var pending_eff = EffectManager.get_pending_active_effect()
+	if pending_eff != null and seats.is_ai(pending_eff._trigger_player_id) and not ai_fast_mode and pending_eff.has_options():
+		if start_ai_effect_plan(pending_eff, pending_effect_force(pending_eff)):
+			return false
 	var action:String = prepare_step(delta)
 	if action == "end_current_player_action":
 		return GameProgress.end_current_player_action(source_context, true)
 	if action == "ai_turn":
-		run_bot_turn(GameProgress.current_player_id)
+		var pid: int = GameProgress.current_player_id
+		var data: Dictionary = GameDataManager.find_player_data(pid)
+		if not ai_fast_mode and not bool(data.get("is_out", false)) and GameProgress.is_phase_for(pid, "action") and not RegularPlay.completed(pid):
+			var prereq: Dictionary = take_action_prereq(pid)
+			if not prereq.is_empty():
+				var force: bool = bool(prereq.get("force", false))
+				remember_effect_force(prereq.effect, force)
+				if EffectManager.request_manual_activation(prereq.effect, pid):
+					if prereq.effect.has_options() and start_ai_effect_plan(prereq.effect, force):
+						return false
+					clear_effect_force(prereq.effect)
+					_bot().resolve_active_effect(prereq.effect, pid)
+				return true
+			if start_ai_regular_play(pid):
+				return false
+		run_bot_turn(pid)
 		return true
 	return false
 

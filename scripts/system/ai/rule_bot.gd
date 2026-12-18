@@ -5,6 +5,7 @@ const Selection = preload("res://scripts/system/ai/rule_bot_selection.gd")
 const Search = preload("res://scripts/system/ai/group_search.gd")
 const Planner = preload("res://scripts/system/ai/effect_planner.gd")
 const Evaluator = preload("res://scripts/system/ai/bot_tactical_evaluator.gd")
+const Snapshot = preload("res://scripts/system/ai/regular_play_snapshot.gd")
 const SeatsQuery = preload("res://scripts/match/match_seat_query.gd")
 const Builder = preload("res://scripts/match/view_builder.gd")
 
@@ -88,16 +89,28 @@ func step(host, bot_id: int) -> void:
 
 #把此刻能发动的阶段能力逐个发动掉（判据与界面停驻、点击入口同一份 manual_activations）。
 #每个能力发动后都重新查一次：选项与费用由既有链路处理，这里只决定"用不用"
-func _next_phase_ability(bot_id:int) -> BaseEffect:
+func sync_phase_attempt_scope(bot_id:int) -> String:
 	var phase_name:String = str(GameProgress.get_current_phase().get("name", ""))
 	var scope:String = "%d:%s:%d" % [GameProgress.current_round,phase_name,bot_id]
 	if scope != _phase_attempt_scope:
 		_phase_attempt_scope = scope
 		_phase_attempted_effect_ids.clear()
-	for effect:BaseEffect in EffectManager.manual_activations(bot_id):
-		var iid := effect.get_instance_id()
-		if not _phase_attempted_effect_ids.has(iid):
-			_phase_attempted_effect_ids[iid] = true
+	return scope
+
+func mark_phase_effect_attempted(effect:BaseEffect) -> bool:
+	if effect == null:
+		return false
+	var iid := effect.get_instance_id()
+	if _phase_attempted_effect_ids.has(iid):
+		return false
+	_phase_attempted_effect_ids[iid] = true
+	return true
+
+func _next_phase_ability(bot_id:int, manual_cache: Variant = null) -> BaseEffect:
+	sync_phase_attempt_scope(bot_id)
+	var candidates:Array = manual_cache if manual_cache is Array else EffectManager.manual_activations(bot_id)
+	for effect:BaseEffect in candidates:
+		if mark_phase_effect_attempted(effect):
 			if not Evaluator.should_attempt_phase_ability(bot_id, effect):
 				continue
 			return effect
@@ -314,16 +327,15 @@ func make_search(bot_id:int):
 	var round_id:int = GameProgress.current_round
 	var phase:int = GameProgress.current_phase_index
 	var data:Dictionary = GameDataManager.find_player_data(bot_id)
-	var baseline:int = int(query.preview(bot_id,[],[],payment).get("power_breakdown",{}).get("total",0))
+	var baseline:int = int(GetPlayerTotalPower.breakdown(bot_id).get("total",0))
 	var eval_ctx:Dictionary = Evaluator.build_context(bot_id, data, round_id, baseline)
-	var dynamic:bool = not data.get("power_modifiers", []).is_empty()
-	var board:Array = [MapData.active_situation] if MapData.active_situation != null else []
-	for area in MapData.areas: board.append_array(area._events)
-	for card in board:
-		for effect in card._effects:
-			if not effect._power_query.is_empty(): dynamic = true
+	var counts := CardCountsPower.new()
+	var dynamic:bool = not data.get("power_modifiers", []).is_empty() or Snapshot.has_dynamic_board_power()
 	var score_query:Callable = func(cards:Array,flags:Array) -> float:
-		var raw_total:float = float(query.preview(bot_id,cards,flags,payment).get("power_breakdown",{}).get("total",-INF))
+		var preview_power:int = 0
+		for i in range(cards.size()):
+			if counts.counts_when_played(cards[i],flags[i],bot_id): preview_power += int(cards[i]._power.number)
+		var raw_total:float = float(GetPlayerTotalPower.breakdown(bot_id,preview_power,cards,flags).get("total",-INF))
 		return Evaluator.evaluate_group(eval_ctx, raw_total, cards, flags)
 	var modes_query:Callable = func(cards:Array,flags:Array,card) -> Array:
 		return RegularPlay.pending_modes(bot_id,cards,flags,card,payment)
@@ -333,12 +345,12 @@ func make_search(bot_id:int):
 		if dynamic: return INF
 		var value:float = baseline
 		for i in cards.size():
-			if CardCountsPower.new().counts_when_played(cards[i],flags[i],bot_id): value += int(cards[i]._power.number)
+			if counts.counts_when_played(cards[i],flags[i],bot_id): value += int(cards[i]._power.number)
 		for i in range(start,candidates.size()): value += maxi(0,int(candidates[i]._power.number))
 		return Evaluator.evaluate_upper_bound(eval_ctx, value, cards, flags)
 	var equivalent_query:Callable = func(card) -> Variant:
-		if dynamic or not card._effects.is_empty() or not card._play_requirements.is_empty() or card._need_extra_play or not card._keywords.is_empty() or not card._faces.is_empty() or not card._attached_cards.is_empty(): return null
-		return str([card.get_script().resource_path,card._name,card._cost.number,card._cost_discount.number,card._power.number,card._attributes,card.get("_category"),card._is_concealed,card.get("_is_awakened"),card.get("_ignore_limit"),RegularPlay.in_play_zone(data,card)])
+		if dynamic: return null
+		return Snapshot.card_equiv_key(card, RegularPlay.in_play_zone(data, card))
 	var current_query:Callable = func() -> bool:
 		return RegularPlay.payment_quote_is_current(bot_id,payment) and GameProgress.current_player_id == bot_id and GameProgress.current_round == round_id and GameProgress.current_phase_index == phase and not GameProgress.is_game_over and not data.get("is_out",false) and not EffectManager.is_waiting_for_choice()
 	return Search.new(candidates,modes_query,legal_query,score_query,upper_query,equivalent_query,current_query,search_budget,search_timeout_usec)

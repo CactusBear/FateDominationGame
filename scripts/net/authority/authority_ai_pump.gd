@@ -1,0 +1,86 @@
+extends RefCounted
+
+const Worker = preload("res://scripts/system/ai/bot_worker.gd")
+const JobBridge = preload("res://scripts/system/ai/bot_job_bridge.gd")
+
+## 录制权威模式下的 AI 推进器：集中处理非阻塞轮询、过期清理、前置效果规划与命令录制提交。
+static func step_recorded(host, delta: float) -> bool:
+	var driver = host.driver
+	if not driver.source_is_current():
+		driver.cancel_ai_work()
+		return false
+	if driver.ai_worker_busy():
+		var polled: Dictionary = driver.poll_ai_work()
+		if polled.state == "done":
+			return _commit_polled(host, polled)
+		return false
+	# 每个答复重新读取下一份等待，不把跨答复失效的对象带入日志。
+	var changed: bool = false
+	var effect = EffectManager.get_pending_active_effect()
+	if effect != null and driver.seats.is_ai(effect._trigger_player_id):
+		if not driver.ai_fast_mode and effect.has_options():
+			var force: bool = driver.pending_effect_force(effect)
+			if driver.start_ai_effect_plan(effect, force):
+				return false
+		changed = bool(host._run_recorded_driver("answer_effect")) or changed
+	for kind in ["card", "player", "location"]:
+		if host._archive_pulse_running:
+			break
+		var pending: Dictionary = EffectManager.call("get_pending_" + kind + "_selection")
+		if driver._bot_owns_request(pending):
+			changed = bool(host._run_recorded_driver("answer_" + kind)) or changed
+	if not host._archive_pulse_running:
+		var action: String = driver.prepare_step(delta)
+		if action == "end_current_player_action":
+			changed = bool(host._run_command(action, [true])) or changed
+		elif action == "ai_turn":
+			var pid: int = GameProgress.current_player_id
+			var data: Dictionary = GameDataManager.find_player_data(pid)
+			if not driver.ai_fast_mode and not bool(data.get("is_out", false)) and GameProgress.is_phase_for(pid, "action") and not RegularPlay.completed(pid):
+				var prereq: Dictionary = driver.take_action_prereq(pid)
+				if not prereq.is_empty():
+					driver.remember_effect_force(prereq.effect, bool(prereq.get("force", false)))
+					return bool(host._run_command("request_manual_activation", [prereq.effect, pid]))
+				if driver.start_ai_regular_play(pid):
+					return false
+			host._run_recorded_driver(action, [pid])
+			changed = true
+	return changed
+
+static func _commit_polled(host, polled: Dictionary) -> bool:
+	var kind: String = str(polled.get("kind", ""))
+	if kind == Worker.KIND_EFFECT_OPTION:
+		return _commit_effect_plan(host, polled.get("token", {}), polled.get("result", {}))
+	return _commit_regular_play(host, polled.get("token", {}), polled.get("result", {}))
+
+static func _commit_effect_plan(host, token: Dictionary, plan: Dictionary) -> bool:
+	if bool(plan.get("cancelled", false)):
+		return false
+	var eff: BaseEffect = token.get("effect")
+	host.driver.clear_effect_force(eff)
+	if eff == null or not is_same(EffectManager.get_pending_active_effect(), eff):
+		return false
+	JobBridge.log_effect_estimate(host.driver.ai_fast_mode, plan)
+	if bool(plan.get("activate", false)):
+		return bool(host._run_command("submit_option_choice", [eff, plan.get("selection", {}), plan.get("quantities", {})]))
+	return bool(host._run_command("submit_active_choice", [eff, false]))
+
+static func _commit_regular_play(host, token: Dictionary, bg: Dictionary) -> bool:
+	JobBridge.log_search_done(host.driver.ai_fast_mode, bg, int(token.get("search_budget", 4096)))
+	if bool(bg.get("cancelled", false)):
+		return false
+	var bot_id: int = int(token.get("bot_id", -1))
+	var cards: Array = JobBridge.extract_selected_cards(token, bg)
+	var hidden: Array = bg.get("hidden", [])
+	var changed: bool = false
+	if not cards.is_empty():
+		changed = bool(host._run_command("submit_group", [bot_id, cards, hidden])) or changed
+	if RegularPlay.completed(bot_id):
+		var logs := GameLog.query({"type": "play", "actor": bot_id, "data": {"extra": false}}, 0, 1)
+		if not logs.is_empty():
+			host.driver.ai_record_played_card(bot_id, logs[0].object)
+		if GameProgress.current_player_id == bot_id and not EffectManager.is_waiting_for_choice():
+			changed = bool(host._run_command("end_current_player_action", [false])) or changed
+	elif cards.is_empty() and RegularPlay.can_end(bot_id) and GameProgress.current_player_id == bot_id and not EffectManager.is_waiting_for_choice():
+		changed = bool(host._run_command("end_current_player_action", [false])) or changed
+	return changed

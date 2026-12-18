@@ -98,6 +98,42 @@ static func evaluate_upper_bound(ctx: Dictionary, max_possible_power: float, pre
 		return INF
 	return _power_utility(ctx, max_possible_power) - prefix_penalty(ctx, prefix_cards, prefix_flags)
 
+static func _card_penalty(is_hand_card: bool, cost: float, in_play_zone: bool, raw_cost: float, immune: bool) -> float:
+	var penalty: float = 0.0
+	if not immune and is_hand_card:
+		penalty += cost * MANA_UNIT_COST
+	if not in_play_zone:
+		penalty += SKILL_ZONE_CARD_COST
+		if raw_cost >= HIGH_COST_THRESHOLD:
+			penalty += HIGH_COST_NOBLE_EXTRA
+	return penalty
+
+static func evaluate_group_plain(ctx: Dictionary, total_power: float, indices: Array, flags: Array, card_info: Array) -> float:
+	if total_power <= -1e15:
+		return -INF
+	return _power_utility(ctx, total_power) - prefix_penalty_plain(ctx, indices, flags, card_info)
+
+static func evaluate_upper_bound_plain(ctx: Dictionary, max_possible_power: float, indices: Array, flags: Array, card_info: Array) -> float:
+	if max_possible_power == INF:
+		return INF
+	return _power_utility(ctx, max_possible_power) - prefix_penalty_plain(ctx, indices, flags, card_info)
+
+static func prefix_penalty_plain(ctx: Dictionary, indices: Array, flags: Array, card_info: Array) -> float:
+	var immune: bool = bool(ctx.get("is_magic_immune", false))
+	var already_released: bool = bool(ctx.get("already_released", false))
+	var penalty: float = 0.0
+	var will_reveal: bool = false
+	for i in range(indices.size()):
+		var hidden: bool = bool(flags[i]) if i < flags.size() else false
+		if hidden:
+			continue
+		var info: Dictionary = card_info[int(indices[i])]
+		penalty += _card_penalty(bool(info.get("is_hand_card", false)), float(info.get("cost", 0.0)), bool(info.get("in_play_zone", false)), float(info.get("raw_cost", 0.0)), immune)
+		if not already_released and not will_reveal and bool(info.get("reveals_true_name", false)):
+			will_reveal = true
+	if will_reveal:
+		penalty += float(ctx.get("reveal_penalty", 0.0))
+	return penalty
 
 static func _power_utility(ctx: Dictionary, total_power: float) -> float:
 	if not bool(ctx.get("battlefield", false)):
@@ -127,13 +163,10 @@ static func prefix_penalty(ctx: Dictionary, cards: Array, flags: Array) -> float
 		var hidden: bool = bool(flags[i]) if i < flags.size() else false
 		if hidden or card == null:
 			continue
-		if not immune and card is BaseHandCard:
-			penalty += RegularPlay.cost(card, pl_data) * MANA_UNIT_COST
-		if not RegularPlay.in_play_zone(pl_data, card):
-			penalty += SKILL_ZONE_CARD_COST
-			var raw_cost: float = _num(card.get("_cost"), 0.0)
-			if raw_cost >= HIGH_COST_THRESHOLD:
-				penalty += HIGH_COST_NOBLE_EXTRA
+		var is_hand: bool = card is BaseHandCard
+		var cost: float = RegularPlay.cost(card, pl_data) if is_hand else 0.0
+		var in_play: bool = RegularPlay.in_play_zone(pl_data, card)
+		penalty += _card_penalty(is_hand, cost, in_play, _num(card.get("_cost"), 0.0), immune)
 		if not already_released and not will_reveal and card_reveals_true_name(card):
 			will_reveal = true
 	if will_reveal:

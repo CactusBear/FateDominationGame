@@ -220,6 +220,8 @@ static func restart_guarded_match(host) -> bool:
 		return false
 	if resolve_restart_assignments(host).is_empty():
 		return false
+	if host.driver != null:
+		host.driver.cancel_ai_work()
 	GameStart.end_session()
 	host.driver = preload("res://scripts/match/match_driver.gd").new()
 	host._context = null
@@ -284,6 +286,8 @@ static func continue_runtime_guard(host, peer: int, sequence: int, action:String
 	elif action == "guard_restart":
 		accepted = restart_guarded_match(host)
 	elif action == "guard_lobby":
+		if host.driver != null:
+			host.driver.cancel_ai_work()
 		if host.recorder != null:
 			host.recorder.close()
 			host.recorder = null
