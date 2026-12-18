@@ -39,6 +39,7 @@ var _current_track := ""
 var _manual_override := ""
 var _last_scene_id := 0
 var _last_match_key := 0
+var _last_music_round := 0
 var _observe_accum := 0.0
 var _use_dummy_clock := false
 var _duck_gain := 1.0
@@ -139,13 +140,13 @@ func set_manual_override(slot: String, force_reselect: bool = false) -> void:
 
 
 ## 播放指定逻辑槽位；多曲目槽位默认在锁定期内保持同一首单曲循环。
-func play_slot(slot: String, force_reselect: bool = false) -> bool:
+func play_slot(slot: String, force_reselect: bool = false, restart: bool = false) -> bool:
 	if not _enabled or slot.is_empty() or not _slots.has(slot):
 		return false
 	var track_path := _pick_track_for_slot(slot, force_reselect)
 	if track_path.is_empty():
 		return false
-	if slot == _current_slot and track_path == _current_track and _is_active_playing():
+	if not restart and slot == _current_slot and track_path == _current_track and _is_active_playing():
 		return true
 	_current_slot = slot
 	_current_track = track_path
@@ -288,6 +289,8 @@ func _refresh_scene_bgm(force: bool) -> void:
 	var resolved := Resolver.resolve(scene)
 	var in_match := bool(resolved.get("in_match", false))
 	var match_key := int(resolved.get("match_key", 0))
+	if not in_match or match_key != _last_match_key:
+		_last_music_round = 0
 	if not in_match:
 		if _last_match_key != 0:
 			_last_match_key = 0
@@ -301,8 +304,14 @@ func _refresh_scene_bgm(force: bool) -> void:
 	var slot := str(resolved.get("slot", ""))
 	if slot.is_empty():
 		return
-	if force or slot != _current_slot or not _is_active_playing():
-		play_slot(slot, false)
+	# 战报结束后才消费新回合，沿用本局锁定曲目，不因同回合刷新而重播。
+	var round_id := int(resolved.get("round", 0))
+	var round_music := slot in ["battle", "climax"] and round_id > 0
+	var restart := round_music and _last_music_round > 0 and round_id != _last_music_round
+	if force or restart or slot != _current_slot or not _is_active_playing():
+		if not play_slot(slot, false, restart): return
+	if round_music:
+		_last_music_round = round_id
 
 
 func _pick_track_for_slot(slot: String, force_reselect: bool) -> String:

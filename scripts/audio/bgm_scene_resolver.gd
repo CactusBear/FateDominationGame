@@ -100,6 +100,7 @@ static func _resolve_battle_board(board: Node, is_replay: bool) -> Dictionary:
 		}
 	return {
 		"slot": resolve_from_match_view(view, "battle"),
+		"round": int(view.get("round", 0)),
 		"in_match": true,
 		"match_key": match_key,
 		"fade_out": false,
