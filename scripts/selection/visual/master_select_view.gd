@@ -122,9 +122,12 @@ func set_roster(entries: Array, preferred_id: String = "") -> void:
 		if id.is_empty() or seen.has(id):
 			continue
 		seen[id] = true
+		var display_name := str(entry.get("name", id))
+		if id == "illyasviel_von_einzbern" and display_name == "伊莉雅斯菲尔":
+			display_name = "伊莉雅丝菲尔"
 		masters.append({
 			"id": id,
-			"name": str(entry.get("name", id)),
+			"name": display_name,
 			"avatar": entry.get("avatar", ""),
 			"portrait": entry.get("portrait", ""),
 		})
@@ -204,7 +207,11 @@ func preview_master(index: int, animated := true) -> void:
 		return
 	var was_selected := selected_index >= 0
 	selected_index = index
-	name_label.text = str(masters[index].name)
+	# 卡面标题使用全名，对局窄卡仍沿用数据里的简称。
+	var master: Dictionary = masters[index]
+	name_label.text = str(master.name)
+	if master.id == "illyasviel_von_einzbern" and master.name == "伊莉雅丝菲尔":
+		name_label.text += "·冯·爱因兹贝伦"
 	var raw_portrait: Variant = masters[index].portrait
 	var portrait_tex: Texture2D = raw_portrait if raw_portrait is Texture2D else Art.load_texture(str(raw_portrait))
 	_reveal_portrait(portrait_tex, animated and was_selected)
