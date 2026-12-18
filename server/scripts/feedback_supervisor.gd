@@ -12,9 +12,9 @@ func poll(rooms:Dictionary) -> void:
 	for room in rooms.values():
 		var instance:String = room.instance_id
 		if not preload('res://scripts/feedback/feedback_protocol.gd').valid_id(instance): continue
-		var directory:String = room.directory.path_join('feedback').path_join(instance)
+		var directory := Files.worker_root(room.directory,instance)
 		var path := directory.path_join('latest.json')
-		if not FileAccess.file_exists(path) or not Paths.checked(room.directory,path): continue
+		if not FileAccess.file_exists(path) or not Files.allowed(path) or not Paths.checked(directory,path): continue
 		var stamp := FileAccess.get_modified_time(path)
 		var entry:Dictionary = observed.get(room.id,{})
 		var now := Time.get_ticks_msec()
@@ -31,5 +31,5 @@ func poll(rooms:Dictionary) -> void:
 		data.observed_utc = Time.get_datetime_string_from_system(true)
 		data.reason = reason
 		var output := directory.path_join(reason+'.json')
-		if Paths.checked(room.directory,output,true) and Files.write(output,JSON.stringify(data)):
+		if Paths.checked(directory,output,true) and Files.write(output,JSON.stringify(data)):
 			entry.reason = reason

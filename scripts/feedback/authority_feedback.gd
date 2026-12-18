@@ -4,11 +4,11 @@ const Files = preload('feedback_files.gd')
 const Paths = preload('res://server/scripts/recovery_path_safety.gd')
 const Protocol = preload('feedback_protocol.gd')
 const MARKER = 'human-test-feedback.flag'
-var directory := 'user://feedback-private'
+var directory := Files.private_root()
 var instance := ''
 var worker_session:WeakRef
 var next_sample := 0
-var base_dir := 'user://'
+var base_dir := directory.get_base_dir()
 
 static func enabled() -> bool:
 	var base := OS.get_executable_path().get_base_dir()
@@ -20,8 +20,8 @@ func bind_worker(session, root:String, instance_id:String) -> void:
 	worker_session = weakref(session)
 	instance = instance_id
 	session.feedback_instance = instance.sha256_text().left(16)
-	base_dir = root
-	directory = root.path_join('feedback').path_join(instance_id)
+	directory = Files.worker_root(root,instance_id)
+	base_dir = root if Paths.contained(root,directory) else Files.private_root().get_base_dir()
 
 func summary(session) -> Dictionary:
 	var state := {'utc':Time.get_datetime_string_from_system(true),'ms':Time.get_ticks_msec(),
@@ -43,7 +43,7 @@ func sample(logger) -> void:
 	if worker_session == null or Time.get_ticks_msec() < next_sample: return
 	next_sample = Time.get_ticks_msec()+2000
 	var session = worker_session.get_ref()
-	if session == null or not Paths.checked(base_dir,directory,true) or DirAccess.make_dir_recursive_absolute(directory) != OK: return
+	if session == null or not Files.allowed(directory) or not Paths.checked(base_dir,directory,true) or DirAccess.make_dir_recursive_absolute(directory) != OK: return
 	var state := summary(session)
 	state.log_tail = logger.snapshot().right(16384)
 	var path := directory.path_join('latest.json')
@@ -54,7 +54,7 @@ func save(session,id:String,logger) -> bool:
 	if not Protocol.valid_id(id): return false
 	if worker_session != null and worker_session.get_ref()!=session: return false
 	var target := directory.path_join(id)
-	if not Paths.checked(base_dir,target,true) or DirAccess.dir_exists_absolute(target) or DirAccess.make_dir_recursive_absolute(target)!=OK: return false
+	if not Files.allowed(target) or not Paths.checked(base_dir,target,true) or DirAccess.dir_exists_absolute(target) or DirAccess.make_dir_recursive_absolute(target)!=OK: return false
 	var state := summary(session)
 	state.id = id
 	state.program = session.program_version()

@@ -6,7 +6,12 @@ const Logs = preload('feedback_log.gd')
 var logger:Logger
 var actions:Array = []
 var folder := ''
-var panel:PanelContainer
+var panel:Window
+var note:TextEdit
+var note_status:Label
+var note_timer:Timer
+var note_saved := ''
+var note_failed := false
 var status:Label
 var links:HBoxContainer
 var button:Button
@@ -39,6 +44,7 @@ func save_authority(session,id:String) -> bool:
 	return logger != null and authority.save(session,id,logger)
 
 func _exit_tree() -> void:
+	if is_instance_valid(note): _save_note()
 	if logger != null: OS.remove_logger(logger)
 
 func _ready() -> void:
@@ -54,22 +60,68 @@ func _ready() -> void:
 	button.custom_minimum_size = Vector2(70,40)
 	button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	button.offset_right = -8
-	panel = PanelContainer.new()
-	add_child(panel)
+	panel = Window.new()
+	panel.title = '问题反馈'
+	panel.size = Vector2i(540,340)
+	panel.unresizable = true
+	panel.transient = true
 	panel.hide()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	panel.offset_right = -88
+	panel.close_requested.connect(_close_report)
+	add_child(panel)
+	var margin := MarginContainer.new()
+	panel.add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for edge in ['left','top','right','bottom']:
+		margin.add_theme_constant_override('margin_'+edge,16)
 	var box := VBoxContainer.new()
-	panel.add_child(box)
+	margin.add_child(box)
+	box.add_theme_constant_override('separation',10)
 	status = Label.new()
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(status)
+	note = TextEdit.new()
+	note.name = 'FeedbackNote'
+	note.placeholder_text = '反馈说明（可选）\n刚才做了什么？预期和实际结果有什么不同？'
+	note.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	note.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	note.add_theme_font_size_override('font_size',19)
+	box.add_child(note)
+	note_status = Label.new()
+	box.add_child(note_status)
+	note_timer = Timer.new()
+	note_timer.one_shot = true
+	note_timer.wait_time = 0.4
+	note_timer.ignore_time_scale = true
+	add_child(note_timer)
+	note_timer.timeout.connect(_save_note)
+	note.text_changed.connect(_note_changed)
 	links = HBoxContainer.new()
-	box.add_child(links)
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	row.add_child(links)
 	_button(links,'复制路径',func(): DisplayServer.clipboard_set(folder))
 	_button(links,'打开目录',func(): OS.shell_open(folder))
-	_button(box,'关闭',panel.hide)
+	row.add_spacer(false)
+	_button(row,'关闭',_close_report)
+
+func _note_changed() -> void:
+	note_status.text = '正在保存说明…'
+	note_timer.start()
+
+func _save_note() -> bool:
+	note_timer.stop()
+	var value := note.text if not note.text.strip_edges().is_empty() else ''
+	if note_failed or value != note_saved:
+		note_failed = not Files.save_note(folder,value)
+		if note_failed:
+			note_status.text = '说明保存失败，请检查目录后再点关闭重试'
+			return false
+		note_saved = value
+	note_status.text = '说明已保存到本地' if value else '说明自动保存，留空可直接关闭'
+	return true
+
+func _close_report() -> void:
+	if _save_note(): panel.hide()
 
 func _button(parent:Node, text:String, callback:Callable) -> Button:
 	var b := Button.new()
@@ -97,11 +149,10 @@ func _input(event:InputEvent) -> void:
 		capture()
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		for control in [button] + panel.find_children('*','Button',true,false):
-			if control.is_visible_in_tree() and control.get_global_rect().has_point(event.position):
-				get_viewport().set_input_as_handled()
-				control.pressed.emit()
-				return
+		if button.is_visible_in_tree() and button.get_global_rect().has_point(event.position):
+			get_viewport().set_input_as_handled()
+			capture()
+			return
 	_record(event)
 
 func _text_input(node:Node) -> bool:
@@ -126,7 +177,7 @@ func _record(event:InputEvent) -> void:
 	if actions.size() > 100: actions.pop_front()
 
 func capture() -> void:
-	if button == null: return
+	if button == null or not _save_note(): return
 	var id := Crypto.new().generate_random_bytes(16).hex_encode()
 	var scene := get_tree().current_scene
 	var viewport := get_viewport()
@@ -144,12 +195,19 @@ func capture() -> void:
 	if image != null and not image.is_empty():
 		image.convert(Image.FORMAT_RGB8)
 		_mask_inputs(image,viewport)
-	folder = ProjectSettings.globalize_path('user://feedback/'+report.utc.replace(':','-')+'_'+id)
+	folder = Files.client_root().path_join(report.utc.replace(':','-')+'_'+id)
 	var failed := Files.save(folder,report,image,logger.snapshot())
-	links.visible = DirAccess.dir_exists_absolute(folder)
+	links.visible = Files.allowed(folder) and DirAccess.dir_exists_absolute(folder)
 	status.text = '反馈已保存' if failed.is_empty() else '采集未完成 · '+ '、'.join(failed)
 	if links.visible: status.text += ' · 分享前请检查截图'
-	panel.show()
+	note.clear()
+	note.clear_undo_history()
+	note_saved = ''
+	note.visible = links.visible
+	note_status.visible = links.visible
+	note_status.text = '说明自动保存，留空可直接关闭'
+	if not panel.visible: panel.popup_centered()
+	if note.visible: note.grab_focus()
 	last_id = id
 	local_status = status.text
 	if links.visible and session != null and session.has_method('request_feedback'):
@@ -164,9 +222,13 @@ func _receipt(id:String, code:String, text:String) -> void:
 func _mask_inputs(image:Image, viewport:Viewport) -> void:
 	for node in get_tree().root.find_children('*','Control',true,false):
 		if not _text_input(node) or not node.is_visible_in_tree(): continue
-		var transform_to_pixels:Transform2D = viewport.get_final_transform() * node.get_global_transform_with_canvas()
-		if node.get_viewport() != viewport:
-			transform_to_pixels = viewport.get_final_transform() * viewport.get_screen_transform().affine_inverse() * node.get_screen_transform()
-		var rect:Rect2 = transform_to_pixels * Rect2(Vector2.ZERO,node.size)
+		var canvas:Viewport = node.get_viewport()
+		var transform_to_pixels:Transform2D = node.get_global_transform_with_canvas()
+		# 内嵌窗口的 position 是父画布坐标，根视口的缩放只应用一次。
+		while canvas != viewport and canvas is Window and canvas.is_embedded():
+			transform_to_pixels = Transform2D(0,Vector2(canvas.position)) * canvas.get_final_transform() * transform_to_pixels
+			canvas = canvas.get_parent().get_viewport()
+		if canvas != viewport: continue
+		var rect:Rect2 = viewport.get_final_transform() * transform_to_pixels * Rect2(Vector2.ZERO,node.size)
 		rect = rect.grow(2).intersection(Rect2(Vector2.ZERO,image.get_size()))
 		if rect.has_area(): image.fill_rect(Rect2i(rect),Color.BLACK)
