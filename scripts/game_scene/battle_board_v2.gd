@@ -91,10 +91,8 @@ const BANNER_PACE_MAX := 1.0
 const PHASE_BANNER_FADE := 0.28
 const PHASE_BANNER_HOLD := 0.70
 ## 战斗胜利播报：全屏遮罩的入场/确认节奏（UI 表现节奏，非规则数字）
-const BROADCAST_BACKDROP_FADE := 0.30   # 遮罩淡入
+const ScoreReveal = preload("res://scripts/game_scene/battle_score_reveal.gd")
 const BROADCAST_OPEN_DELAY := 3.0       # 最后一人战斗阶段结束后等待再显示结算
-const BROADCAST_TITLE_SECONDS := 0.55   # 标题缩放回弹入场
-const BROADCAST_CARD_STEP := 0.18       # 每个战场块淡入单段时长
 
 ## 换人时金框从旧行动者脱离、平移到新行动者的飞行时长（顿挫：金框先飞，卡片后移）
 ## 加上传送带 HANDOFF_SLIDE_SECONDS 就是一次换人的总时长；两者一起调，比例保持不变（约 0.65 : 1）。
@@ -284,7 +282,7 @@ var _broadcast_reveal_done := false
 var _broadcast_avatar_mat: ShaderMaterial = null
 var _broadcast_font_regular: Font = null
 var _broadcast_font_bold: Font = null
-var _broadcast_reveal_tween: Tween = null
+var _score_reveal: ScoreReveal
 
 
 const EVENT_STACK_TOP := 28.0           ## 事件牌堆展开态上缘距战区上边缘的留白（事件多时按混战区位置回推）
@@ -4089,7 +4087,7 @@ func _update_battle_broadcast(delta: float) -> void:
 func _read_broadcast_declaration() -> Dictionary:
 	return _source.read_view().get("battle_broadcast", {}) if _source != null else {}
 
-## 弹出播报：逐战场生成明细块，再播放标题 + 分块入场。
+## 预先填好完整战报，地图动画结束或跳过时直接显示。
 func _show_battle_broadcast() -> void:
 	var overlay := _battle_broadcast_node()
 	if overlay == null:
@@ -4107,44 +4105,28 @@ func _show_battle_broadcast() -> void:
 				list.add_child(_build_broadcast_area_row(area_name, detail))
 	_broadcast_active = true
 	_broadcast_reveal_done = false
-	overlay.modulate.a = 0.0
+	overlay.get_node("ContinueBtn").hide()
+	overlay.get_node("AreaScroll").scroll_vertical = 0
 	overlay.visible = true
 	move_child(overlay, get_child_count() - 1)
-	_play_broadcast_open(overlay, list)
+	_score_reveal = ScoreReveal.new()
+	overlay.add_child(_score_reveal)
+	_score_reveal.finished.connect(_finish_score_reveal)
+	_score_reveal.play(view, _area_image, AREA_LATIN, _broadcast_font(true), _broadcast_avatar_mask())
 
 
-## 入场动画：背板淡入 + 标题缩放回弹 + 各战场块依次淡入，放完后开始 AI 逐人确认。
-func _play_broadcast_open(overlay: Control, list: VBoxContainer) -> void:
-	if _broadcast_reveal_tween != null and _broadcast_reveal_tween.is_valid():
-		_broadcast_reveal_tween.kill()
-	var title := overlay.get_node("Title") as Label
-	var sub := overlay.get_node("Subtitle") as Label
-	var continue_btn := overlay.get_node("ContinueBtn") as Button
-	continue_btn.visible = false
-	continue_btn.modulate.a = 0.0
-	var rows: Array = []
-	for child in list.get_children():
-		if child is Control:
-			rows.append(child)
-	for row in rows:
-		(row as Control).modulate.a = 0.0
-	title.pivot_offset = title.size * 0.5
-	title.scale = Vector2(0.72, 0.72)
-	title.modulate.a = 0.0
-	sub.modulate.a = 0.0
-	_broadcast_reveal_tween = create_tween()
-	_broadcast_reveal_tween.tween_property(overlay, "modulate:a", 1.0, BROADCAST_BACKDROP_FADE)
-	_broadcast_reveal_tween.set_parallel(true)
-	_broadcast_reveal_tween.tween_property(title, "modulate:a", 1.0, BROADCAST_TITLE_SECONDS)
-	_broadcast_reveal_tween.tween_property(title, "scale", Vector2.ONE, BROADCAST_TITLE_SECONDS * 1.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_broadcast_reveal_tween.tween_property(sub, "modulate:a", 1.0, BROADCAST_TITLE_SECONDS)
-	_broadcast_reveal_tween.set_parallel(false)
-	for i in range(rows.size()):
-		var r := rows[i] as Control
-		_broadcast_reveal_tween.tween_property(r, "modulate:a", 1.0, BROADCAST_CARD_STEP)
-	_broadcast_reveal_tween.tween_callback(func() -> void:
-		_broadcast_reveal_done = true
-	)
+func _finish_score_reveal() -> void:
+	_remove_score_reveal()
+	_broadcast_reveal_done = true
+	_refresh_broadcast_continue()
+
+
+func _remove_score_reveal() -> void:
+	if _score_reveal != null:
+		_score_reveal.hide()
+		_score_reveal.finished.disconnect(_finish_score_reveal)
+		_score_reveal.queue_free()
+		_score_reveal = null
 
 
 ## 亮起「继续」按钮并实时刷新「已确认 n/7」提示。
@@ -4203,8 +4185,7 @@ func _on_broadcast_absent_pressed() -> void:
 
 func _hide_broadcast() -> void:
 	_broadcast_active = false
-	if _broadcast_reveal_tween != null and _broadcast_reveal_tween.is_valid():
-		_broadcast_reveal_tween.kill()
+	_remove_score_reveal()
 	var overlay := _battle_broadcast_node()
 	if overlay != null:
 		overlay.visible = false
