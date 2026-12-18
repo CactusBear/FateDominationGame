@@ -5927,8 +5927,9 @@ func _update_power_badges(rows = null) -> void:
 	if rows == null:
 		rows = _play_group_nodes()
 	for grp in rows:
-		# 引用只解析一次，之后走缓存：这个函数每帧对每个组都要跑
-		var who := (grp as Control).get_node_or_null("Who") as Control
+		if not is_instance_valid(grp) or grp.is_queued_for_deletion():
+			continue
+		var who := grp.get_node_or_null("Who") as Control
 		if who == null:
 			continue
 		var refs: Dictionary = who.get_meta("refs", {} as Dictionary)
@@ -5971,27 +5972,29 @@ func _update_power_badges(rows = null) -> void:
 				if cards_rect.intersects(av_rect) or cards_rect.intersects(badge_rect):
 					print("[GAP] cards=", cards_rect, " avatar=", av_rect, " badge=", badge_rect)
 
-## 所有卷轴里已建立的出牌组（带 player_id 的那些）
+func _invalidate_play_groups() -> void:
+	_groups_frame = -1
+
+func _watch_groups(node: Node) -> void:
+	if not node.child_order_changed.is_connected(_invalidate_play_groups):
+		node.child_order_changed.connect(_invalidate_play_groups)
+
+## 同帧刷新也可能移除卷轴或替换出牌组。
 func _play_group_nodes() -> Array:
-	# 一帧只收集一次：这个函数每帧会被徽章/布局/恢复等多处调用，
-	# 每次都 get_node 路径查找的话开销很大（实测组一多帧率就崩）
-	var frame: int = Engine.get_process_frames()
-	if _groups_frame == frame:
+	if _groups_frame == Engine.get_process_frames():
 		return _groups_cache
-	_groups_frame = frame
-	var out: Array = []
-	var strips := get_node_or_null("Strips") as Control
-	if strips == null:
-		return out
-	for strip in strips.get_children():
-		var list := (strip as Control).get_node_or_null("Main/Groups/List") as Control
+	_groups_frame = Engine.get_process_frames()
+	_groups_cache = []
+	_watch_groups($Strips)
+	for strip in $Strips.get_children():
+		var list := strip.get_node_or_null("Main/Groups/List") as Control
 		if list == null:
 			continue
+		_watch_groups(list)
 		for grp in list.get_children():
 			if grp is Control and grp.has_meta("player_id"):
-				out.append(grp)
-	_groups_cache = out
-	return out
+				_groups_cache.append(grp)
+	return _groups_cache
 
 ## 队列播完后把该战场的出牌区槽位统一恢复可见：万一某张牌没飞成，
 ## 入队时隐藏的槽位不会一直空着
