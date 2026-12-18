@@ -3710,15 +3710,12 @@ func _refresh_active_choice_lock() -> void:
 func _bind_mana_cost_preview(_pl: Dictionary = {}) -> void:
 	_render_group_cost_preview(_read_group_preview(), _held_input_available())
 
-## 只渲染既有预览数值；等待、拒绝、字段缺失均收起，不用卡面补算。
 func _render_group_cost_preview(group: Dictionary, input_available: bool) -> void:
-	var panel := get_node("ManaCostPreview") as Control
+	var panel := $ManaCostPreview
 	var preview: Dictionary = group.get("preview", {})
 	panel.visible = input_available and not group.get("cards", []).is_empty() and _group_preview_ready(group) and preview.has_all(["mana_cost", "remaining_magic"])
-	if not panel.visible:
-		return
-	_set_text(panel, "Box/Cost", "魔力消耗 %s" % BaseNumber.display_text(preview.mana_cost))
-	_set_text(panel, "Box/Remaining", "剩余魔力 %s" % BaseNumber.display_text(preview.remaining_magic))
+	if not panel.visible: return
+	panel.bind_preview(preview)
 	_layout_mana_cost_preview(panel)
 
 

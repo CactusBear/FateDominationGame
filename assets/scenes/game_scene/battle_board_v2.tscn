@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://km8mndlgh6y1" path="res://scripts/game_scene/battle_board_v2.gd" id="1_board"]
 [ext_resource type="FontFile" uid="uid://csuhjha1jspla" path="res://assets/fonts/Cinzel-Regular.ttf" id="3_cinzel"]
 [ext_resource type="FontFile" uid="uid://5f0hgqvkjpek" path="res://assets/fonts/Cinzel-Bold.ttf" id="4_cinzelb"]
+[ext_resource type="Script" path="res://scripts/game_scene/mana_cost_preview.gd" id="cost_preview"]
 [ext_resource type="Shader" uid="uid://gqidg2wcbhu5" path="res://assets/shaders/ui_mask.gdshader" id="5_mask"]
 [ext_resource type="Texture2D" uid="uid://drw7psqfct2vv" path="res://assets/images/main_menu/command_sigil.svg" id="6_sigil"]
 [ext_resource type="Script" uid="uid://d0b27v2vpg4hb" path="res://scripts/game_scene/seat_ring.gd" id="7_seatring"]
@@ -3368,6 +3369,7 @@ theme_override_font_sizes/font_size = 22
 text = "代断线玩家确认"
 
 [node name="ManaCostPreview" type="PanelContainer" parent="." unique_id=1944988523]
+script = ExtResource("cost_preview")
 visible = false
 z_index = 40
 custom_minimum_size = Vector2(252, 108)
@@ -3378,7 +3380,7 @@ theme_type_variation = &"GoldPanel"
 [node name="Box" type="VBoxContainer" parent="ManaCostPreview" unique_id=1269685572]
 layout_mode = 2
 mouse_filter = 2
-theme_override_constants/separation = 6
+theme_override_constants/separation = 2
 alignment = 1
 
 [node name="Cost" type="Label" parent="ManaCostPreview/Box" unique_id=381925288]
@@ -3393,6 +3395,14 @@ layout_mode = 2
 theme_type_variation = &"Dim2"
 theme_override_fonts/font = SubResource("CnB0")
 theme_override_font_sizes/font_size = 15
+horizontal_alignment = 1
+
+[node name="Power" type="Label" parent="ManaCostPreview/Box"]
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"Text"
+theme_override_fonts/font = SubResource("CnB0")
+theme_override_font_sizes/font_size = 17
 horizontal_alignment = 1
 
 [node name="ModalLayer" type="Control" parent="." unique_id=1052360311]
