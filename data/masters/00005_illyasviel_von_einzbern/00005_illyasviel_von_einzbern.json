@@ -495,7 +495,7 @@
 							"self_var": 0
 						}
 					],
-					"var_index": -1
+					"var_index": 6
 				},
 				{
 					"func_name": "array_length",
@@ -534,10 +534,22 @@
 							"number_index": 0
 						}
 					],
-					"var_index": -1,
+					"var_index": 7,
 					"condition": {
 						"self_var": 5
 					}
+				},
+				{
+					"func_name": "format_resource_change",
+					"parameters": ["战果", {"self_var": 7}, -1, "天之衣"],
+					"var_index": 8,
+					"condition": {"self_var": 5}
+				},
+				{
+					"func_name": "show_message",
+					"parameters": [{"self_var": 8}, -1, true],
+					"var_index": -1,
+					"condition": {"self_var": 7}
 				}
 			]
 		  }

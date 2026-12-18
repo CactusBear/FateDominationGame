@@ -69,6 +69,7 @@ const REGISTERED := {
 	"FilterByProperty": preload("res://scripts/system/operations/FilterByProperty.gd"),
 	"FindPlayerArrayContaining": preload("res://scripts/system/operations/FindPlayerArrayContaining.gd"),
 	"FlipCardFace": preload("res://scripts/system/operations/FlipCardFace.gd"),
+	"FormatResourceChange": preload("res://scripts/system/operations/FormatResourceChange.gd"),
 	"FormatPlayerResults": preload("res://scripts/system/operations/FormatPlayerResults.gd"),
 	"ForFunc": preload("res://scripts/system/operations/ForFunc.gd"),
 	"ForeachFunc": preload("res://scripts/system/operations/ForeachFunc.gd"),

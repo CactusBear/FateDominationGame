@@ -51,3 +51,5 @@ func exec(set_num:BaseNumber = null, vary_num:BaseNumber = BaseNumber.new(0), pl
 		TimePointChecker.dynamic_time_point([TimePoints.SCORE_ADD], player_id)
 	elif delta < 0:
 		TimePointChecker.dynamic_time_point([TimePoints.SCORE_DECREASE], player_id)
+	# 只返回本笔实得，不包含后续时点触发的其他战果变化。
+	return delta

@@ -2381,8 +2381,8 @@
     },
     "edit_score": {
       "say": "把 {player_id} 的战果设为 {set_num} 再加 {vary_num}",
-      "help": "「设为」空着就只做加减；减少填负数。",
-      "result": "none"
+      "help": "「设为」空着就只做加减。返回本笔实际战果增减值，取消时为空。可接「整理资源变化」和「提示」。",
+      "result": "int"
     },
     "edit_lives": {
       "say": "把 {player_id} 的生命设为 {set_num} 再加 {vary_num}",
@@ -2854,14 +2854,19 @@
       "help": "返回两个小数边界之间的随机值，不保证结果取到端点。",
       "result": "float"
     },
+    "format_resource_change": {
+      "say": "整理资源变化：{player_id} 的 {label} 变化 {delta}，来源 {source}",
+      "help": "只生成文字。传入实际增减值，零或空值返回空文字。接提示操作可单独播报。",
+      "result": "String"
+    },
     "format_player_results": {
       "say": "把玩家结果 {results} 按选项名称 {names} 整理为文字，标题 {title}",
       "help": "只生成文字，不发送；空结果返回空文字，名称按结果下标读取。",
       "result": "String"
     },
     "show_message": {
-      "say": "提示 {message} 给 {player_id}",
-      "help": "发动者自己填「所有人」则所有人都能看到。",
+      "say": "提示 {message} 给 {player_id}，单独提示 {standalone}",
+      "help": "独立提示可替代本次自动效果的合并公告。消息为空时不发送。手动发动仍保留结果弹窗。",
       "kinds": {
         "player_id": "message_target"
       },

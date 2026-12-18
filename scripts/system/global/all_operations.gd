@@ -286,6 +286,7 @@ const TABLE := {
 	"calculate_number" : { "category": MATH, "class": "CalculateNumber", "summary": "运算后返回新数字，不改原值" },
 	"random_int" : { "category": MATH, "class": "RandomInt", "summary": "随机整数" },
 	"random_float" : { "category": MATH, "class": "RandomFloat", "summary": "随机浮点" },
+	"format_resource_change" : { "category": MESSAGE, "class": "FormatResourceChange", "summary": "将资源增减整理为文字，不发布消息" },
 	"format_player_results" : { "category": MESSAGE, "class": "FormatPlayerResults", "summary": "将玩家结果整理为文字，不发布消息" },
 	"show_message" : { "category": MESSAGE, "class": "ShowMessage", "summary": "产生一条提示消息" },
 	"show_cards" : { "category": MESSAGE, "class": "ShowCards", "summary": "把一组牌展示给指定玩家看" }

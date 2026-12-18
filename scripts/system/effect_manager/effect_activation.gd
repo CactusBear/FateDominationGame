@@ -139,6 +139,10 @@ func _continue_run_body(run:Dictionary) -> bool:
 		if ChoiceContinuation.pending(run): run.index = int(run.index) - 1
 		if bool(outcome[0]) and f._var_index == -1 and f._name != "do_nothing":
 			run.applied = true
+		# 独立消息替代折叠公告，仍保留本次实际发动的日志。
+		if outcome[0] and f._name == "show_message" and outcome[1] == true:
+			run.applied = true
+			run["standalone_message"] = true
 		if !rt.pub["_pending_choices"].is_empty():
 			var choices:Array = rt.pub["_pending_choices"].duplicate()
 			rt.pub["_pending_choices"].clear()
@@ -201,7 +205,8 @@ func _finish_effect(effect:BaseEffect, applied:bool, state_before:Dictionary, ru
 	# applied 只表示执行了写入型函数，不表示玩家没有确认发动。
 	var changes:Array = RuleDiffFormatter.diff_rule_state(state_before, RuleDiffFormatter.capture_rule_state()) if not state_before.is_empty() else []
 	if applied or effect._is_manual:
-		rt.mod_announcements._announce_effect(effect, changes if effect._is_manual else [])
+		if effect._is_manual or not run.get("standalone_message", false):
+			rt.mod_announcements._announce_effect(effect, changes if effect._is_manual else [])
 		if not rt.mod_execution_origin._accept_run_source(run): return false
 	#隐藏牌的纯「被动：」只在这次执行真的改变了规则局面时才展示（没变就不暴露、不推消息）
 	if not changes.is_empty():
