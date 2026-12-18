@@ -279,9 +279,7 @@ var _broadcast_active := false
 var _broadcast_wait_elapsed := 0.0
 var _broadcast_reveal_done := false
 
-var _broadcast_avatar_mat: ShaderMaterial = null
-var _broadcast_font_regular: Font = null
-var _broadcast_font_bold: Font = null
+var _broadcast_style := preload("res://scripts/game_scene/battle_broadcast_style.gd").new()
 var _score_reveal: ScoreReveal
 
 
@@ -904,6 +902,7 @@ func _bind_seat(seat: Control, loc: Dictionary, with_label: bool) -> void:
 	else:
 		var pid: int = int(occupants[0])
 		var avatar := seat.get_node("Avatar") as Control
+		avatar.set_meta("seat_player", pid)
 		avatar.show()
 		var view: Dictionary = _source.read_view() if _source != null else {}
 		var image := ""
@@ -1744,6 +1743,7 @@ func _bind_seat_rows(area: Dictionary, seats: Control) -> void:
 		for player in view.get("players", []):
 			if player.id == entry.pid:
 				image = str(player.get("avatar", ""))
+		seat.get_node("Avatar").set_meta("seat_player", entry.pid)
 		_bind_avatar(seat.get_node("Avatar"), image, "AvatarMana" if entry.pid == _local_player_id else "AvatarGold2")
 		_set_text(seat, "Label", "混战区")
 		var slot: int = loc.players.find(entry.pid)
@@ -4107,23 +4107,25 @@ func _show_battle_broadcast() -> void:
 	_broadcast_reveal_done = false
 	overlay.get_node("ContinueBtn").hide()
 	overlay.get_node("AreaScroll").scroll_vertical = 0
-	overlay.visible = true
-	move_child(overlay, get_child_count() - 1)
+	overlay.hide()
 	_score_reveal = ScoreReveal.new()
-	overlay.add_child(_score_reveal)
+	add_child(_score_reveal)
 	_score_reveal.finished.connect(_finish_score_reveal)
-	_score_reveal.play(view, _area_image, AREA_LATIN, _broadcast_font(true), _broadcast_avatar_mask())
+	_score_reveal.play(_strips, _select_scroll, _main_area_index, details, _broadcast_style.font(true), _player_name)
 
 
 func _finish_score_reveal() -> void:
 	_remove_score_reveal()
+	var overlay := _battle_broadcast_node()
+	move_child(overlay, get_child_count() - 1)
+	overlay.show()
 	_broadcast_reveal_done = true
 	_refresh_broadcast_continue()
 
 
 func _remove_score_reveal() -> void:
 	if _score_reveal != null:
-		_score_reveal.hide()
+		_score_reveal.restore()
 		_score_reveal.finished.disconnect(_finish_score_reveal)
 		_score_reveal.queue_free()
 		_score_reveal = null
@@ -4230,7 +4232,7 @@ func _build_broadcast_area_row(area_name: String, detail: Dictionary) -> Control
 	var title := Label.new()
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_override("font", _broadcast_font(true))
+	title.add_theme_font_override("font", _broadcast_style.font(true))
 	title.add_theme_font_size_override("font_size", 24)
 	title.text = area_name
 	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
@@ -4240,7 +4242,7 @@ func _build_broadcast_area_row(area_name: String, detail: Dictionary) -> Control
 		var concl := Label.new()
 		concl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		concl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		concl.add_theme_font_override("font", _broadcast_font(false))
+		concl.add_theme_font_override("font", _broadcast_style.font(false))
 		concl.add_theme_font_size_override("font_size", 16)
 		if winners.is_empty():
 			concl.text = "无人可获胜，战区战果保留"
@@ -4271,14 +4273,14 @@ func _build_broadcast_area_row(area_name: String, detail: Dictionary) -> Control
 		avatar.custom_minimum_size = Vector2(36, 36)
 		avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		avatar.material = _broadcast_avatar_mask()
+		avatar.material = _broadcast_style.avatar_mask()
 		var himg := _header_img(int(pid))
 		avatar.texture = LoadHelper.load_texture(himg) if himg != "" and LoadHelper.texture_exists(himg) else null
 		prow.add_child(avatar)
 		var line := Label.new()
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_theme_font_override("font", _broadcast_font(false))
+		line.add_theme_font_override("font", _broadcast_style.font(false))
 		line.add_theme_font_size_override("font_size", 17)
 		if powers.has(str(pid)):
 			var pw: Dictionary = powers[str(pid)]
@@ -4303,7 +4305,7 @@ func _build_broadcast_area_row(area_name: String, detail: Dictionary) -> Control
 	var score_line := Label.new()
 	score_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	score_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	score_line.add_theme_font_override("font", _broadcast_font(false))
+	score_line.add_theme_font_override("font", _broadcast_style.font(false))
 	score_line.add_theme_font_size_override("font_size", 16)
 	score_line.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
 	var gained: Dictionary = detail.get("score_gained", {})
@@ -4319,22 +4321,6 @@ func _build_broadcast_area_row(area_name: String, detail: Dictionary) -> Control
 	return row
 
 
-## 播报文案的衬线中文字体（与主题 CnSys 同源：Noto Serif SC / 思源宋体 / 宋体），懒建共享。
-func _broadcast_font(bold: bool) -> Font:
-	if bold:
-		if _broadcast_font_bold == null:
-			var f := SystemFont.new()
-			f.font_names = PackedStringArray(["Noto Serif SC", "Source Han Serif SC", "SimSun"])
-			f.font_weight = 700
-			_broadcast_font_bold = f
-		return _broadcast_font_bold
-	if _broadcast_font_regular == null:
-		var f := SystemFont.new()
-		f.font_names = PackedStringArray(["Noto Serif SC", "Source Han Serif SC", "SimSun"])
-		_broadcast_font_regular = f
-	return _broadcast_font_regular
-
-
 ## 战区名 → 该战区的地图底图（按 MapData.areas 顺序对应 AREA_IMAGES）。
 func _broadcast_area_image(area_name: String) -> String:
 	var areas: Array = _source.read_view().get("areas", []) if _source != null else []
@@ -4342,16 +4328,6 @@ func _broadcast_area_image(area_name: String) -> String:
 		if str(areas[i].get("name", "")) == area_name:
 			return _area_image(i)
 	return ""
-
-
-## 播报玩家头像的圆形遮罩材质（复用 ui_mask 着色器，懒建共享）
-func _broadcast_avatar_mask() -> ShaderMaterial:
-	if _broadcast_avatar_mat == null:
-		_broadcast_avatar_mat = ShaderMaterial.new()
-		_broadcast_avatar_mat.shader = load("res://assets/shaders/ui_mask.gdshader")
-		_broadcast_avatar_mat.set_shader_parameter("shape", 1)
-		_broadcast_avatar_mat.set_shader_parameter("softness", 0.02)
-	return _broadcast_avatar_mat
 
 
 # --- 卡面渲染（明置 / 暗置 / 未激活遮罩） ---
