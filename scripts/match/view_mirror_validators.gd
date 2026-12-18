@@ -123,7 +123,7 @@ static func identity(value) -> bool:
 	return _types(value, {"name": TYPE_STRING, "image": TYPE_STRING, "visible": TYPE_BOOL, "concealed": TYPE_BOOL, "description": TYPE_STRING}) and (not value.has("zoom_kind") or value.zoom_kind is String) and value.visible and not value.concealed
 
 static func card(value, private_view: bool = false, history_private: bool = false) -> bool:
-	if not value is Dictionary or not _keys(value, ["id", "concealed", "visible", "revealed", "name", "image", "back_image", "kind", "cost", "power", "effects", "zoom_kind", "description", "modification_history"]):
+	if not value is Dictionary or not _keys(value, ["id", "concealed", "visible", "revealed", "name", "image", "back_image", "kind", "cost", "power", "effects", "zoom_kind", "description", "modification_history", "inactive"]):
 		return false
 	if value.is_empty():
 		return true
@@ -132,6 +132,8 @@ static func card(value, private_view: bool = false, history_private: bool = fals
 	if value.has("revealed") and not value.revealed is bool:
 		return false
 	if value.has("back_image") and not value.back_image is String:
+		return false
+	if value.has("inactive") and (not value.visible or not value.inactive is bool):
 		return false
 	if value.has("modification_history"):
 		if not private_view or not history_private or not value.visible or value.concealed:

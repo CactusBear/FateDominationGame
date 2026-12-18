@@ -74,8 +74,8 @@ const SPELL_BOX_STEP := 96.0
 ## 是战板唯一的遮罩视觉，改动时与卡牌浏览等处的暗置展示一起看。
 const CONCEAL_ICON := "assets/images/ui/icons/icon_eye_closed.png"
 const CONCEAL_COLOR := Color(0.32, 0.32, 0.36, 0.55)
-## 未激活遮罩：半透明深红，不带图标。语义是"这张卡还没生效"，与未公开是两回事，可以同时盖
-const INACTIVE_COLOR := Color(0.45, 0.06, 0.10, 0.45)
+## 未激活的附属牌缩略图显示灰框。
+const InactiveFrame = preload("res://scripts/game_scene/inactive_card_frame.gd")
 const RIVAL_SHIFT_SECONDS := 0.6
 const TURN_ENTRY_SECONDS := 0.5
 const TURN_READ_SECONDS := 0.45
@@ -2344,7 +2344,7 @@ func _layout_held_group(entries: Array, template: String, left: float, right: fl
 	for entry: Dictionary in entries:
 		var card = entry.card
 		var visual := _held_visual_data(card)
-		var key: Array = [entry.kind, visual.name, visual.image, visual.back_image, visual.concealed, visual.cost, visual.power]
+		var key: Array = [entry.kind, visual.name, visual.image, visual.back_image, visual.concealed, visual.cost, visual.power, InactiveFrame.inactive(card)]
 		var signature := JSON.stringify(key)
 		if not groups_by_key.has(signature):
 			groups_by_key[signature] = []
@@ -4339,14 +4339,12 @@ func _render_card_face(node: TextureRect, obj, owned: bool, fallback_type: Strin
 		var disclosed: bool = obj.get("visible", false)
 		node.texture = LoadHelper.load_texture(obj.get("image", "") if disclosed else obj.get("back_image", ""))
 		_sync_overlay(node, owned and show_conceal_mark and obj.get("concealed", true) and not disclosed, "ConcealOverlay", CONCEAL_COLOR, CONCEAL_ICON)
-		_sync_overlay(node, false, "InactiveOverlay", INACTIVE_COLOR)
 		bind_zoom_for_card(node, obj)
 		return
 	var concealed: bool = bool(concealed_override) if concealed_override != null else (obj is BaseCard and bool(obj.get("_is_concealed")))
 	if obj is BaseSkill and not bool(obj.get("_is_awakened")):
 		node.texture = LoadHelper.load_texture(LoadHelper.resolve_card_back("", "", "upgrade_skill"))
 		_sync_overlay(node, false, "ConcealOverlay", CONCEAL_COLOR)
-		_sync_overlay(node, false, "InactiveOverlay", INACTIVE_COLOR)
 		_disable_card_zoom(node)
 		return
 	#曾暴露的牌即使再被设为暗置也以牌面示人（与 MatchViewBuilder.card_face_visible 同口径）
@@ -4359,15 +4357,7 @@ func _render_card_face(node: TextureRect, obj, owned: bool, fallback_type: Strin
 	var img = obj.get("_card_img")
 	if img != null and str(img) != "" and LoadHelper.texture_exists(str(img)):
 		node.texture = LoadHelper.load_texture(str(img))
-	_sync_overlay(node, _is_card_inactive(obj), "InactiveOverlay", INACTIVE_COLOR)
 	bind_zoom_for_card(node, obj)
-
-
-func _is_card_inactive(obj) -> bool:
-	var buff = obj.get("_relate_buff")
-	if buff == null:
-		return false
-	return not bool(buff.get("_is_active"))
 
 
 func _sync_overlay(node: Control, show_overlay: bool, overlay_name: String, color: Color, icon_path := "") -> void:
@@ -4469,6 +4459,7 @@ func _close_card_desc() -> void:
 ## right_action 声明该展示位的右键语义："desc" 由这里弹出说明，"none" 表示右键已被调用方占用
 ## （如手牌/技能区的明置暗置），此时仍可右键放大卡图看说明。无图的展示位也能右键看说明。
 func _disable_card_zoom(node: Control) -> void:
+	InactiveFrame.sync(node, false)
 	node.set_meta("zoom_disabled", true)
 	for key in ["zoom_img", "zoom_obj", "zoom_title", "zoom_desc"]:
 		if node.has_meta(key):
@@ -4572,6 +4563,7 @@ func _bind_zoom_data(node: Control, obj, kind: String, image: String, concealed:
 	if kind not in LoadHelper.ZOOM_KINDS:
 		_disable_card_zoom(node)
 		return
+	InactiveFrame.sync(node, not concealed and InactiveFrame.inactive(obj))
 	# 同一展示槽重绑卡背/新卡面时，旧浮图不能继续保留先前的公开图片。
 	if node == _hover_zoom_source and str(node.get_meta("zoom_img", "")) != image:
 		_hide_event_zoom(false)
@@ -5077,6 +5069,8 @@ func _fill_card_row_from_list(row: Control, cards: Array, clickable: bool, owned
 		var card = entry.get("card") if entry is Dictionary else entry
 		_render_card_face(slot, card, owned)
 		if owned: bind_zoom_for_card(slot, card, "", "desc", true)
+		if not owned and card is Dictionary and card.get("revealed", false):
+			InactiveFrame.sync(slot, InactiveFrame.inactive(card))
 		row.add_child(slot)
 		var count: int = int(entry.get("count", 1)) if entry is Dictionary else 1
 		if count > 1:
@@ -5098,7 +5092,7 @@ func _group_repeated_cards(cards: Array) -> Array:
 					var existing = out[i].get("card")
 					if not existing is Dictionary or not existing.get("visible", false):
 						continue
-					var same: bool = true
+					var same := InactiveFrame.inactive(existing) == InactiveFrame.inactive(card)
 					for field in ["name", "image", "back_image", "concealed", "cost", "power", "description", "zoom_kind"]:
 						if existing.get(field) != card.get(field):
 							same = false
@@ -5113,7 +5107,8 @@ func _group_repeated_cards(cards: Array) -> Array:
 			continue
 		var found := -1
 		for i in range(out.size()):
-			if out[i].get("card", null)._name == card._name:
+			var other = out[i].card
+			if other._name == card._name and InactiveFrame.inactive(other) == InactiveFrame.inactive(card):
 				found = i
 				break
 		if found >= 0:

@@ -73,6 +73,8 @@ static func card_view(ids, card, own: bool, observer: int = -1, private_faces: b
 		var holders: Array = [card]
 		var related = card.get("_relate_buff")
 		if related != null:
+			if not related._is_active:
+				result["inactive"] = true
 			holders.append(related)
 		for holder in holders:
 			for effect in holder._effects:
