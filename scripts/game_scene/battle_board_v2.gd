@@ -1086,6 +1086,7 @@ func _bind_rival_order(actual_ids:Array, actor:int, current_round:int, bind_play
 	var order := 0
 	for id in ids:
 		order += 1
+		var order_text := "第%d位" % (actual_ids.find(id) + 1)
 		if id == _local_player_id:
 			var slot: Control = existing.get(id)
 			if slot == null:
@@ -1094,10 +1095,9 @@ func _bind_rival_order(actual_ids:Array, actor:int, current_round:int, bind_play
 				slot.set_meta("self_slot", true)
 			if slot.get_index() != order - 1:
 				_rivals.move_child(slot, order - 1)
-			# "我方"槽与对手卡共用同一份取数：只显示我方头像（头像在上、文字在下，由场景节点定义）
 			var self_player: Dictionary = _view_player_in(_source.read_view() if _source != null else {}, id)
 			_bind_avatar(slot.get_node("Avatar"), self_player.get("avatar", ""), "AvatarMana")
-			_set_text(slot, "Order/Label", str(actual_ids.find(id) + 1))
+			_set_text(slot, "Order/Label", order_text)
 			# 轮到自己时与其它玩家用同一套高亮；换人交接期间先不亮，等金框飞到再亮
 			_set_acting_highlight(slot, id == actor and id != _pending_rival_highlight_id)
 			continue
@@ -1112,7 +1112,7 @@ func _bind_rival_order(actual_ids:Array, actor:int, current_round:int, bind_play
 		if card.get_index() != order - 1:
 			_rivals.move_child(card, order - 1)
 		_set_acting_highlight(card, id == actor and id != _pending_rival_highlight_id)
-		_set_text(card, "Order/Label", str(actual_ids.find(id) + 1))
+		_set_text(card, "Order/Label", order_text)
 		bind_player.call(card, id)
 	_rival_order_snapshot = ids.duplicate()
 	# move_child 会让 HBoxContainer 在本次布局里立刻把卡片排到新顺序的位置，而动画的 _pin_cards_to

@@ -722,6 +722,18 @@ width = 8
 height = 512
 fill_to = Vector2(0, 1)
 
+[sub_resource type="StyleBoxFlat" id="TurnOrderPlate"]
+bg_color = Color(0.945, 0.824, 0.576, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.875, 0.588, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
 [sub_resource type="FontVariation" id="LatB2"]
 base_font = ExtResource("4_cinzelb")
 spacing_glyph = 2
@@ -4228,20 +4240,20 @@ flip_h = true
 flip_v = true
 
 [node name="Order" type="PanelContainer" parent="Templates/RivalCard" unique_id=1841559790]
-custom_minimum_size = Vector2(22, 22)
 layout_mode = 0
-offset_left = -1.0
-offset_top = -1.0
-offset_right = 21.0
-offset_bottom = 21.0
+offset_left = 106.0
+offset_top = 66.0
+offset_right = 176.0
+offset_bottom = 98.0
 mouse_filter = 2
-theme_type_variation = &"BadgeGold"
+theme_override_styles/panel = SubResource("TurnOrderPlate")
 
 [node name="Label" type="Label" parent="Templates/RivalCard/Order" unique_id=98593996]
 layout_mode = 2
-theme_type_variation = &"Ink"
-theme_override_fonts/font = SubResource("LatR0")
-theme_override_font_sizes/font_size = 12
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.094, 0.075, 0.102, 1)
+theme_override_fonts/font = SubResource("CnB1")
+theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -4401,20 +4413,20 @@ mouse_filter = 2
 theme_type_variation = &"Breath"
 
 [node name="Order" type="PanelContainer" parent="Templates/SelfSlot" unique_id=1868585665]
-custom_minimum_size = Vector2(22, 22)
 layout_mode = 0
-offset_left = -1.0
-offset_top = -1.0
-offset_right = 21.0
-offset_bottom = 21.0
+offset_left = 3.0
+offset_top = 5.0
+offset_right = 57.0
+offset_bottom = 37.0
 mouse_filter = 2
-theme_type_variation = &"BadgeGold"
+theme_override_styles/panel = SubResource("TurnOrderPlate")
 
 [node name="Label" type="Label" parent="Templates/SelfSlot/Order" unique_id=751820334]
 layout_mode = 2
-theme_type_variation = &"Ink"
-theme_override_fonts/font = SubResource("LatR0")
-theme_override_font_sizes/font_size = 12
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.094, 0.075, 0.102, 1)
+theme_override_fonts/font = SubResource("CnB1")
+theme_override_font_sizes/font_size = 15
 horizontal_alignment = 1
 vertical_alignment = 1
 
