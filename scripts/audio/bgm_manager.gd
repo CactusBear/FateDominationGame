@@ -166,11 +166,14 @@ func play_track(track_path: String, fade_seconds: float = -1.0) -> bool:
 
 ## 平滑淡出停止当前 BGM。
 func stop_bgm(fade_seconds: float = 0.8) -> void:
+	var had_slot := not _current_slot.is_empty() or not _current_track.is_empty()
 	_current_slot = ""
 	_current_track = ""
 	for ch in _channels:
-		if ch.playing:
+		if ch.playing and not (bool(ch.stop_on_zero) and float(ch.target_gain) <= MIN_GAIN):
 			_begin_fade(ch, 0.0, maxf(fade_seconds, 0.0), true)
+	if had_slot:
+		slot_changed.emit("", "")
 
 
 ## 瞬态压低 BGM 音量（供重大 SFX Stinger 联动）：多次叠加取更深压低与更长保持时间。
@@ -292,6 +295,9 @@ func _refresh_scene_bgm(force: bool) -> void:
 	elif match_key != 0 and match_key != _last_match_key:
 		_last_match_key = match_key
 		_locked_tracks.erase("battle")
+	if bool(resolved.get("fade_out", false)):
+		stop_bgm(_switch_fade_seconds)
+		return
 	var slot := str(resolved.get("slot", ""))
 	if slot.is_empty():
 		return

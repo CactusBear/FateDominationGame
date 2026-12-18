@@ -5,6 +5,7 @@ signal finished
 const GOLD := Color("f3d089")
 const INK := Color("061021")
 const REVEAL_SPEED := 0.5
+const INTRO := 0.70
 const OPEN := 0.60
 const EMPTY_HOLD := 0.80
 const SCORE_HOLD := 2.40
@@ -38,15 +39,19 @@ func play(strips: Control, select: Callable, previous: int, details: Dictionary,
 	add_child(skip)
 	skip.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT, PRESET_MODE_KEEP_SIZE, 44)
 	skip.pressed.connect(finished.emit)
-	if _strips.get_child_count() > 0:
-		_select.call(0)
+	_elapsed = -INTRO
 
 func _process(delta: float) -> void:
 	if is_queued_for_deletion(): return
 	if _index >= _strips.get_child_count():
 		finished.emit()
 		return
-	_elapsed += delta
+	if _elapsed < 0.0:
+		_elapsed += delta
+		if _elapsed < 0.0: return
+		_select.call(0)
+	else:
+		_elapsed += delta
 	if _elapsed < OPEN: return
 	if not _started:
 		_started = true

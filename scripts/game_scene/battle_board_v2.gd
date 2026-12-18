@@ -885,7 +885,16 @@ func _breathe(frame: Control) -> void:
 	_breathing.append(frame)
 
 
-## 席位模板（Seat / StripSeat 内的 Seat）：环色、空席数值或占位头像与角标
+func _bind_field_avatar(avatar: Control, player: Dictionary, style: String) -> void:
+	_bind_avatar(avatar, player.get("avatar", ""), style)
+	var gray: bool = player.get("buffs", []).any(func(b): return b.active and b.get("defeat", false))
+	avatar.get_node("Img").set_instance_shader_parameter("defeated", gray)
+
+func _bind_seat_avatar(avatar: Control, pid: int) -> void:
+	avatar.set_meta("seat_player", pid)
+	var player := _view_player_in(_source.read_view() if _source != null else {}, pid)
+	_bind_field_avatar(avatar, player, "AvatarMana" if pid == _local_player_id else "AvatarGold2")
+
 func _bind_seat(seat: Control, loc: Dictionary, with_label: bool) -> void:
 	var magic = loc.get("magic", 0)
 	var benefit = loc.get("benefit", 0)
@@ -903,14 +912,8 @@ func _bind_seat(seat: Control, loc: Dictionary, with_label: bool) -> void:
 	else:
 		var pid: int = int(occupants[0])
 		var avatar := seat.get_node("Avatar") as Control
-		avatar.set_meta("seat_player", pid)
 		avatar.show()
-		var view: Dictionary = _source.read_view() if _source != null else {}
-		var image := ""
-		for player in view.get("players", []):
-			if player.id == pid:
-				image = str(player.get("avatar", ""))
-		_bind_avatar(avatar, image, "AvatarMana" if pid == _local_player_id else "AvatarGold2")
+		_bind_seat_avatar(avatar, pid)
 		if is_mana or benefit > 0:
 			_bind_badge(seat.get_node("Badge"), "+" + BaseNumber.display_text(magic) if is_mana else BaseNumber.display_text(benefit), "BadgeMana" if is_mana else "BadgeGold")
 	if with_label:
@@ -1735,17 +1738,11 @@ func _bind_seat_rows(area: Dictionary, seats: Control) -> void:
 		var slot := seat_row.get_child(i) as Control
 		_bind_seat(slot.get_node("Seat"), loc, true)
 		slot.set_meta("compact", Vector2(13, 148 + locations.find(loc) * 64))
-	var view: Dictionary = _source.read_view() if _source != null else {}
 	for i in unseated.size():
 		var entry: Dictionary = unseated[i]
 		var loc: Dictionary = entry.loc
 		var seat := melee_row.get_child(i) as Control
-		var image := ""
-		for player in view.get("players", []):
-			if player.id == entry.pid:
-				image = str(player.get("avatar", ""))
-		seat.get_node("Avatar").set_meta("seat_player", entry.pid)
-		_bind_avatar(seat.get_node("Avatar"), image, "AvatarMana" if entry.pid == _local_player_id else "AvatarGold2")
+		_bind_seat_avatar(seat.get_node("Avatar"), entry.pid)
 		_set_text(seat, "Label", "混战区")
 		var slot: int = loc.players.find(entry.pid)
 		seat.set_meta("compact", Vector2(4 + (slot % 3) * 22, 148 + locations.find(loc) * 64 + (slot / 3) * 24))
@@ -5589,10 +5586,7 @@ func _bind_player_row(grp: Control, pid: int) -> void:
 		grp.set_meta("shown_at", Time.get_ticks_msec() / 1000.0)
 	grp.modulate.a = 1.0 if grp.has_meta("shown") else 0.0
 	var view: Dictionary = _source.read_view() if _source != null else {}
-	var player: Dictionary = {}
-	for candidate in view.get("players", []):
-		if candidate.id == pid:
-			player = candidate
+	var player := _view_player_in(view, pid)
 	var played: Array = player.get("played_cards", [])
 	var who := grp.get_node("Who") as Control
 	var expanded := bool(grp.get_meta("expanded", false))
@@ -5600,7 +5594,7 @@ func _bind_player_row(grp: Control, pid: int) -> void:
 	who.tooltip_text = "点击头像收起牌堆" if expanded else "点击牌堆或头像展开"
 	# 已启动的头像由卷轴自身裁切并随其移动，不在展开结束时重新显现。
 	var avatar := who.get_node("Avatar") as Control
-	_bind_avatar(avatar, str(player.get("avatar", "")), "AvatarMana" if pid == _local_player_id else "AvatarGold3")
+	_bind_field_avatar(avatar, player, "AvatarMana" if pid == _local_player_id else "AvatarGold3")
 	var head_img: String = str(player.get("avatar", ""))
 	if first_reveal:
 		avatar.set_meta("last_head", head_img)

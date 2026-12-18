@@ -5,6 +5,7 @@ extends RefCounted
 ##   slot: String      - 逻辑槽位名（opening / main_menu / selection / battle / climax / victory / eliminated / ""）
 ##   in_match: bool    - 当前是否处于对局/回看战板上下文中（用于控制多候选战斗曲的每局锁定）
 ##   match_key: int    - 当前对局上下文标识（新开局或回看切换存档时变化）
+##   fade_out: bool    - 为 true 时表示应平滑淡出当前 BGM（例如战斗结算动画期间）
 
 const SCENE_OPENING := "opening_background.tscn"
 const SCENE_MAIN_MENU := "main_menu.tscn"
@@ -85,16 +86,23 @@ static func _resolve_battle_board(board: Node, is_replay: bool) -> Dictionary:
 		match_key = session.get_instance_id()
 	elif not is_replay:
 		view = _fallback_offline_view()
+	# 播报包含地图动画和战报两段，只有前一段需要淡出对局曲。
+	if board.get("_broadcast_active"):
+		var report := bool(board.get("_broadcast_reveal_done"))
+		return {"slot": "victory" if report else "", "in_match": true,
+			"match_key": match_key, "fade_out": not report}
 	if view.is_empty():
 		return {
 			"slot": "main_menu" if is_replay else "battle",
 			"in_match": not is_replay,
 			"match_key": 0 if is_replay else match_key,
+			"fade_out": false,
 		}
 	return {
 		"slot": resolve_from_match_view(view, "battle"),
 		"in_match": true,
 		"match_key": match_key,
+		"fade_out": false,
 	}
 
 

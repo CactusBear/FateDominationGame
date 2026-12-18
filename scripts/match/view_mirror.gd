@@ -136,9 +136,9 @@ func accept(view: Dictionary) -> bool:
 			if not player.buffs is Array:
 				return reject("Buff 视图无效")
 			for buff in player.buffs:
-				if not buff is Dictionary or not _keys(buff, ["card", "active"]):
+				if not buff is Dictionary or not _keys(buff, ["card", "active", "defeat"]):
 					return reject("Buff 字段无效")
-				if not buff.active is bool or not _identity(buff.card):
+				if not buff.active is bool or not _identity(buff.card) or not buff.get("defeat", false) is bool:
 					return reject("Buff 内容无效")
 		if not own and not player.get("servant_released", false):
 			if (not player.servant.is_empty() and not (player.servant.has("present") and not player.servant.visible)) or not player.servant_skills.is_empty():

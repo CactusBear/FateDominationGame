@@ -286,7 +286,10 @@ func buff_views(source: Array, own: bool) -> Array:
 		if own:
 			# 与单人 BUFF 完整说明一致；只有所属方允许读取关联效果与层数。
 			detail["description"] = CardDescFormatter.token_desc(buff)
-		result.append({"card": detail, "active": bool(buff._is_active)})
+		var entry := {"card": detail, "active": bool(buff._is_active)}
+		if buff is DefeatBuff:
+			entry["defeat"] = true
+		result.append(entry)
 	return result
 
 ## E01 serial + 显式生命周期；构造失败拒绝整份 view，不消耗消息或补号。

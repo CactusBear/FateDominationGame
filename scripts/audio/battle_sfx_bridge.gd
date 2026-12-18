@@ -25,8 +25,8 @@ var _scroll_armed: bool = false
 var _last_area_index: int = -1
 var _last_selected_sig: String = ""
 var _last_toast_gen: int = 0
-var _was_broadcast_active: bool = false
-var _last_broadcast_batch_sounded: int = 0
+var _intro_batch := -1
+var _report_batch := -1
 var _was_effect_result_visible: bool = false
 var _last_prompt_sig: String = ""
 var _queued_sfx: Array[Dictionary] = []
@@ -235,14 +235,21 @@ func _poll_board_ui(initial: bool) -> void:
 		if not prompt_sig.is_empty() and was_empty:
 			_emit_match_sfx(SfxIds.UI_NOTIFY)
 
-	# 5. 全屏战斗结算战报大幕揭晓 -> RES-01 / RES-02（回放模式下已由 diff_views 即时触发，避免二次叠音）
-	var broadcast_active := bool(_board.get("_broadcast_active") if _board.get("_broadcast_active") != null else false)
-	if broadcast_active and not _was_broadcast_active and not initial and not _is_replay():
-		var batch_id := int(_board.get("_broadcast_batch_id") if _board.get("_broadcast_batch_id") != null else 0)
-		if batch_id == 0 or batch_id != _last_broadcast_batch_sounded:
-			_last_broadcast_batch_sounded = batch_id
-			_emit_match_sfx(Differ.resolve_battle_verdict(_prev_view))
-	_was_broadcast_active = broadcast_active
+	# 开场铃和战报分开触发，胜利由 BGM 播放，避免短曲叠加和压低音量。
+	if not _board.get("_broadcast_active"):
+		_intro_batch = -1
+		_report_batch = -1
+		return
+	var batch := int(_board.get("_broadcast_batch_id"))
+	if not _board.get("_broadcast_reveal_done"):
+		if batch != _intro_batch:
+			_intro_batch = batch
+			_emit_match_sfx(SfxIds.UI_NOTIFY)
+	elif batch != _report_batch:
+		_report_batch = batch
+		var verdict := Differ.resolve_battle_verdict(_prev_view)
+		if not initial and not _is_replay() and verdict != SfxIds.BATTLE_WIN:
+			_emit_match_sfx(verdict)
 
 
 func _bind_hand_slot_hovers() -> void:

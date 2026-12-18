@@ -17,6 +17,10 @@ const ROUTER = preload("res://scripts/system/operation_router.gd")
 const DEFEAT_BUFF_NAME:String = "defeat"
 
 
+func get_shown_name() -> String:
+	return "败北" if _shown_name.is_empty() else _shown_name
+
+
 func _init():
 	#BaseBuff._init只需要name和img；败北buff不需要图片
 	super(DEFEAT_BUFF_NAME, "")
