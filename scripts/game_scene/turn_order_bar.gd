@@ -12,6 +12,10 @@ static func apply_order(card: Control, order_num: int, acting: bool, is_self: bo
 	var badge := card.get_node_or_null("Order")
 	if badge == null:
 		return
+	# 标记有一部分位于卡片上沿之外，必须压在卡片内容与同层装饰之上。
+	badge.z_index = 20
+	badge.show_behind_parent = false
+	badge.visible = true
 	if badge.has_method("apply_state"):
 		badge.apply_state(order_num, acting, is_self)
 	else:

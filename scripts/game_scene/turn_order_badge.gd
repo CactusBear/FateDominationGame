@@ -12,6 +12,9 @@ var _line_color := OTHER_LINE
 var _text_color := OTHER_TEXT
 
 func apply_state(order_num: int, acting: bool, is_self: bool) -> void:
+	z_index = 20
+	show_behind_parent = false
+	visible = true
 	var label := get_node_or_null("Label") as Label
 	if label == null:
 		return
