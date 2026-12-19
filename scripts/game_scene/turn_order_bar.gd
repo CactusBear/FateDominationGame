@@ -28,7 +28,9 @@ static func apply_order(card: Control, order_num: int, acting: bool, is_self: bo
 		label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.add_theme_font_override("font", preload("res://assets/fonts/Cinzel-Bold.ttf"))
 		label.add_theme_font_size_override("font_size", 24)
+		label.add_theme_color_override("font_color", Color("d9c6a2"))
 		badge.add_child(label)
 		card.set_meta("turn_order_overlay", badge)
 		card.tree_exiting.connect(badge.queue_free, CONNECT_ONE_SHOT)
