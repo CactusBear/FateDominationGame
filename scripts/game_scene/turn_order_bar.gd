@@ -11,15 +11,18 @@ static func alive_ids(view: Dictionary) -> Array:
 	return ids
 
 static func apply_order(card: Control, order_num: int, acting: bool, is_self: bool) -> void:
-	var badge := card.get_node_or_null("Order") as Control
-	if badge == null:
+	card.clip_contents = false
+	var badge: Control = card.get_meta("turn_order_overlay") as Control if card.has_meta("turn_order_overlay") else null
+	if not is_instance_valid(badge):
 		badge = Badge.new()
-		badge.name = "Order"
-		badge.offset_right = card.size.x if card.size.x > 0.0 else (60.0 if is_self else 184.0)
-		badge.offset_top = -30.0
-		badge.offset_bottom = -1.0
+		badge.name = "OrderOverlay_%d" % int(card.get_instance_id())
+		badge.size = Vector2(60.0 if is_self else 184.0, 29.0)
+		badge.z_index = 500
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(badge)
+		var root := card.get_tree().current_scene as Control
+		if root == null:
+			root = card.get_parent().get_parent() as Control
+		root.add_child(badge)
 		var label := Label.new()
 		label.name = "Label"
 		label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -27,16 +30,13 @@ static func apply_order(card: Control, order_num: int, acting: bool, is_self: bo
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.add_theme_font_size_override("font_size", 24)
 		badge.add_child(label)
-	# 标记有一部分位于卡片上沿之外，必须压在卡片内容与同层装饰之上。
-	badge.z_index = 20
-	badge.show_behind_parent = false
-	badge.visible = true
-	if badge.has_method("apply_state"):
-		badge.apply_state(order_num, acting, is_self)
-	else:
-		var label := badge.get_node_or_null("Label") as Label
-		if label != null:
-			label.text = str(order_num)
+		card.set_meta("turn_order_overlay", badge)
+		card.tree_exiting.connect(badge.queue_free, CONNECT_ONE_SHOT)
+	var source_badge := card.get_node_or_null("Order") as Control
+	if source_badge != null:
+		source_badge.hide()
+	badge.follow(card)
+	badge.apply_state(order_num, acting, is_self)
 
 static func hover_style() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()

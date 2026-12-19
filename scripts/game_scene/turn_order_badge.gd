@@ -10,6 +10,21 @@ const OTHER_LINE := Color("544c43")
 
 var _line_color := OTHER_LINE
 var _text_color := OTHER_TEXT
+var _follow: Control
+
+func follow(card: Control) -> void:
+	_follow = card
+	set_process(true)
+	_sync_position()
+
+func _process(_delta: float) -> void:
+	_sync_position()
+
+func _sync_position() -> void:
+	if not is_instance_valid(_follow):
+		queue_free()
+		return
+	global_position = _follow.get_global_rect().position + Vector2(0.0, -30.0)
 
 func apply_state(order_num: int, acting: bool, is_self: bool) -> void:
 	z_index = 20
