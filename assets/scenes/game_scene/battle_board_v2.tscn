@@ -1095,6 +1095,8 @@ theme_type_variation = &"GhostButton"
 text = "日志"
 
 [node name="Rivals" type="HBoxContainer" parent="." unique_id=1922141861]
+z_index = 10
+clip_contents = false
 layout_mode = 0
 offset_left = 220.0
 offset_top = 78.0
@@ -4246,6 +4248,7 @@ layout_mode = 0
 offset_top = -30.0
 offset_right = 184.0
 offset_bottom = -1.0
+z_index = 100
 mouse_filter = 2
 
 [node name="Label" type="Label" parent="Templates/RivalCard/Order" unique_id=98593996]
@@ -4425,6 +4428,7 @@ layout_mode = 0
 offset_top = -30.0
 offset_right = 60.0
 offset_bottom = -1.0
+z_index = 100
 mouse_filter = 2
 
 [node name="Label" type="Label" parent="Templates/SelfSlot/Order" unique_id=751820334]
