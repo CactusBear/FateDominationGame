@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Badge = preload("res://scripts/game_scene/turn_order_badge.gd")
+
 ## 顶部顺位栏辅助：筛选在场玩家、更新上沿编号样式与悬停框。
 static func alive_ids(view: Dictionary) -> Array:
 	var ids: Array = []
@@ -9,9 +11,22 @@ static func alive_ids(view: Dictionary) -> Array:
 	return ids
 
 static func apply_order(card: Control, order_num: int, acting: bool, is_self: bool) -> void:
-	var badge := card.get_node_or_null("Order")
+	var badge := card.get_node_or_null("Order") as Control
 	if badge == null:
-		return
+		badge = Badge.new()
+		badge.name = "Order"
+		badge.offset_right = card.size.x if card.size.x > 0.0 else (60.0 if is_self else 184.0)
+		badge.offset_top = -30.0
+		badge.offset_bottom = -1.0
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(badge)
+		var label := Label.new()
+		label.name = "Label"
+		label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.add_theme_font_size_override("font_size", 24)
+		badge.add_child(label)
 	# 标记有一部分位于卡片上沿之外，必须压在卡片内容与同层装饰之上。
 	badge.z_index = 20
 	badge.show_behind_parent = false
