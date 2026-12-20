@@ -114,9 +114,10 @@ func restore() -> void:
 
 class Portrait extends Control:
 	var source: Control
+	var source_image: TextureRect
 	var original_alpha: float
 	var start: Vector2
-	var start_scale: float
+	var start_scale: Vector2
 	var caption: Label
 	var award: Label
 	var time: float
@@ -138,9 +139,7 @@ class Portrait extends Control:
 			face.position = -face.size * 0.5
 			add_child(face)
 		if source != null:
-			var local := get_global_transform().affine_inverse() * source.get_global_transform()
-			start = local * (source.size * 0.5)
-			start_scale = local.x.length() * source.size.x / 312.0
+			source_image = source.get_node("Img")
 			original_alpha = source.modulate.a
 			source.modulate.a = 0.0
 		caption = _label(font, title, 30, Vector2(420, 62))
@@ -173,9 +172,14 @@ class Portrait extends Control:
 		ring = smoothstep(0.06, 0.35, t) * back
 		var move := smoothstep(0.33, 0.88, t) * back
 		var final_scale := minf(1.0, step / 455)
-		if start_scale > 0.0:
+		# 卷轴与牌组可能仍在移动和缩放，起落点跟随实际贴图，排除头像边框。
+		if is_instance_valid(source_image) and source_image.is_inside_tree():
+			var local := (get_parent() as Control).get_global_transform().affine_inverse() * source_image.get_global_transform()
+			start = local * (source_image.size * 0.5)
+			start_scale = Vector2(local.x.length(), local.y.length()) * source_image.size / 312.0
+		if start_scale.x > 0.0:
 			position = start.lerp(target, move) - Vector2(0, 80 * sin(PI * move))
-			scale = Vector2.ONE * lerpf(start_scale, final_scale, move)
+			scale = start_scale.lerp(Vector2.ONE * final_scale, move)
 		else:
 			position = target
 			scale = Vector2.ONE * final_scale

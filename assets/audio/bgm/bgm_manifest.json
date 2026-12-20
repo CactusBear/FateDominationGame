@@ -37,7 +37,7 @@
 		"victory": {
 			"label": "胜利",
 			"tracks": [
-				"res://assets/audio/bgm/victory.ogg"
+				"res://assets/audio/bgm/victory_babylonia.mp3"
 			]
 		},
 		"eliminated": {

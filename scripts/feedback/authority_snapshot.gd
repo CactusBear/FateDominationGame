@@ -6,7 +6,7 @@ const RandomCheckpoint = preload('res://scripts/match/replay_random_checkpoint.g
 const EffectCheckpoint = preload('res://scripts/match/effect_checkpoint.gd')
 const Types = preload('res://scripts/system/effect_manager/types.gd')
 
-static func collect(session) -> Dictionary:
+static func collect(session, maintenance:Callable = Callable()) -> Dictionary:
 	var authority = session.match_authority if session != null else null
 	if authority == null or not authority.started or not SessionGeneration.validate_context(authority._context).ok:
 		return {'available':false, 'reason':'no_active_authority'}
@@ -22,7 +22,7 @@ static func collect(session) -> Dictionary:
 	roots.announcements = EffectManager.pending_announcements_snapshot()
 	var graph := Graph.new()
 	if not graph.ready(): return {'available':false, 'reason':'collection_identity_unavailable'}
-	var report := graph.capture(roots)
+	var report := graph.capture(roots,maintenance)
 	report.round = GameProgress.current_round
 	report.phase = graph.clean(str(GameProgress.get_current_phase().get('name', '')))
 	report.current_player_id = GameProgress.current_player_id
@@ -59,11 +59,12 @@ class Graph:
 		return sanitized[text]
 
 	## 先登记再展开，循环引用与深层嵌套都不会递归遍历。
-	func capture(source:Dictionary) -> Dictionary:
+	func capture(source:Dictionary, maintenance:Callable = Callable()) -> Dictionary:
 		var roots := {}
 		for key in source: roots[key] = encode(source[key])
 		var objects := []
 		while objects.size() < values.size():
+			if objects.size() % 256 == 0 and maintenance.is_valid(): maintenance.call()
 			objects.append(describe(values[objects.size()]))
 		return {'available':true, 'roots':roots, 'objects':objects, 'omitted_types':omitted_types}
 

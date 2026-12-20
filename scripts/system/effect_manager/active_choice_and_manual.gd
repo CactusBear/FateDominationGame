@@ -103,13 +103,14 @@ func submit_active_choice(effect:BaseEffect, should_activate:bool) -> bool:
 		if not paid_selection.is_empty(): rt.mod_option_rules.record_selection_usage(effect, paid_selection)
 		rt.pub["_pending_selection_choice"].erase(effect)
 		ActivateEffect.accept_registration(effect)
-		#主动发动即暴露：来源是牌的效果一旦发动成功，规则就要求向他人展示这张牌。
+		#主动发动成功后按效果声明决定是否暴露来源牌。
 		#这里是主动发动的唯一确认入口：手动效果（紫框/令咒）与阶段能力弹窗询问
 		#（drain_decision_queue 设 waiting_effect）都经它确认；在弹窗里选不发动不暴露。
 		#只是展示：不改明暗、不加威力（用户 2026-10-18 定），暗置牌发动后仍是暗置。
 		var active_source = effect.from.get_ref() if effect.from is WeakRef else effect.from
 		if active_source is BaseCard:
-			active_source.mark_revealed()
+			if effect._reveal_source_on_effect:
+				active_source.mark_revealed()
 			#使用卡牌（含发动【被动/XX阶段】等主动/可选能力）时，若牌面带【真名解放】等词条须同步结算；
 			#纯被动效果不经本入口确认，不视为使用卡牌（规则主参考：docs/rules/FAQ.md《使用卡牌与打出卡牌》）。
 			if not (active_source as BaseCard)._keywords.is_empty():

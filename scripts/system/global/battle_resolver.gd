@@ -121,17 +121,21 @@ func exec_result(active_player_ids:Array = [], area_battle_score:BaseNumber = Ba
 	if not _battle_is_current(result):
 		return [ResultState.COMMITTED_STOP, result]
 
-	#逐区域结算
-	for area:BaseMapArea in area_to_players.keys():
+	# 先固定全部战场的威力和胜者，避免先发的战果改变其他战场的排名加成。
+	for area:BaseMapArea in area_to_players:
 		if not _battle_is_current(result):
 			return [ResultState.COMMITTED_STOP, result]
-		var player_ids:Array = area_to_players[area]
-		if area._score_need_win:
-			if not _resolve_battle_area(area, player_ids, result):
+		if area._score_need_win and not ResolverOps.resolve_battle_area(self, area, area_to_players[area], result):
+			return [ResultState.COMMITTED_STOP, result]
+
+	for area:BaseMapArea in area_to_players:
+		if not _battle_is_current(result):
+			return [ResultState.COMMITTED_STOP, result]
+		if result["details_by_area"].has(area._area_name):
+			if not ResolverOps.apply_battle_result(self, area, result):
 				return [ResultState.COMMITTED_STOP, result]
-		else:
-			if not _resolve_non_battle_area(area, player_ids, result):
-				return [ResultState.COMMITTED_STOP, result]
+		elif not _resolve_non_battle_area(area, area_to_players[area], result):
+			return [ResultState.COMMITTED_STOP, result]
 	#胜负改写只对本回合这一次结算有效：没人参战、不比威力的战场上的声明也一并作废，不留到下一回合
 	for area:BaseMapArea in MapData.areas:
 		if not _battle_is_current(result):
@@ -264,11 +268,6 @@ func _register_event_effects(ids:Array, result:Dictionary) -> bool:
 						return false
 	return true
 
-
-#处理需要战斗胜利才能拿战果的战场
-
-func _resolve_battle_area(area:BaseMapArea, player_ids:Array, result:Dictionary) -> bool:
-	return ResolverOps.resolve_battle_area(self, area, player_ids, result)
 
 #把一场战斗的结果写进日志：参与者、胜者，以及开打时就已经出局的玩家（has_out 直接可筛）。
 #按参与者逐个记一条，效果用 actor 查就自动只拿到自己参与过的战斗

@@ -85,3 +85,5 @@ desktop.ini
 # Python 字节码缓存
 __pycache__/
 *.py[cod]
+
+规则.txt

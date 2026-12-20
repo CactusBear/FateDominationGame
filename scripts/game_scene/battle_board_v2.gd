@@ -42,6 +42,7 @@ const DRAWER_ROWS: Array = [
 ## 数值取自既有卡位模板，只作为"这一行还没量出高度"时的兜底
 const DRAWER_CARD_WIDTH := 82.0
 const DRAWER_CARD_HEIGHT := 116.0
+const DRAWER_CARD_MAX_HEIGHT := 180.0
 ## 重复牌（同名同图同状态）相邻的错位比例（相对卡宽）：所有重复展示处共用这一个紧度，与张数无关；
 ## 要比不同牌之间紧得多，但仍要露出足够的边，让玩家数得出每一张（0.08＝卡宽 110 时每张露出约 9 像素）
 const HELD_STACK_GAP_RATIO := 0.08
@@ -59,7 +60,7 @@ const CARD_FLIP_SECONDS := 0.26
 ## 在途飞牌的尺寸跟随速度（越大越快贴上目标尺寸）
 const FLY_RESIZE_SPEED := 14.0
 const REFRESH_INTERVAL := 0.5
-const TOAST_SECONDS := 1.6
+const TOAST_SECONDS := 3.0
 ## 长提示按字数延长显示：每个字多留的秒数与上限。短提示仍用 TOAST_SECONDS，不受影响
 const TOAST_SECONDS_PER_CHAR := 0.08
 const TOAST_SECONDS_MAX := 8.0
@@ -78,6 +79,8 @@ const CONCEAL_COLOR := Color(0.32, 0.32, 0.36, 0.55)
 const InactiveFrame = preload("res://scripts/game_scene/inactive_card_frame.gd")
 const TurnOrderBar = preload("res://scripts/game_scene/turn_order_bar.gd")
 const TextFit = preload("res://scripts/game_scene/text_fit.gd")
+const ModalLayout = preload("res://scripts/game_scene/modal_panel_layout.gd")
+const CardZoomInteraction = preload("res://scripts/game_scene/card_zoom_interaction.gd")
 const RIVAL_SHIFT_SECONDS := 0.6
 const TURN_ENTRY_SECONDS := 0.5
 const TURN_READ_SECONDS := 0.45
@@ -178,7 +181,10 @@ var _main_area_index: int = -1
 
 ## 当前放大卡图对应的展示位：鼠标移到卡图上时用它调出右键说明
 var _hover_zoom_source: Control = null
+var _zoom_locked: bool = false
+var _zoom_dismissed_id: int = 0
 var _zoom_hide_remaining := -1.0
+var _rival_hover_style: StyleBoxFlat = null
 ## 悬浮停留计时：记录当前停留的展示位与已累计时长
 var _zoom_hover_candidate_id := 0
 var _zoom_hover_elapsed := 0.0
@@ -211,7 +217,8 @@ var _hand_drawer_open := 0.0
 @onready var _board: Control = $Board
 @onready var _toast: Control = $Toast
 var _toast_hide_tween: Tween
-var _toast_generation: int = 0
+var _toast_queue: Array[String] = []
+var _toast_hovered := false
 ## 模块集中开关：以下功能默认关闭，需要打开时手动置 true
 var enable_old_features := false
 
@@ -308,6 +315,9 @@ const ZOOM_HOVER_DELAY_SECONDS := 1.0      ## 悬浮停留多久才弹放大图�
 
 
 func _ready() -> void:
+	_toast.mouse_entered.connect(_set_toast_hovered.bind(true))
+	_toast.mouse_exited.connect(_set_toast_hovered.bind(false))
+	$Toast/Content/Close.pressed.connect(_dismiss_toast)
 	_ops.get_node("EndButton").pressed.connect(_on_end_phase_pressed)
 	_bind_host_lifecycle()
 	_bind_board_return_controls()
@@ -409,6 +419,7 @@ func _open_game_log() -> void:
 	$LogBrowser/Panel/Entries.scroll_to_line(0)
 	$EventDiscardMenu.hide()
 	$LogBrowser.show()
+	_raise_modal($LogBrowser)
 
 
 func _default_area_index() -> int:
@@ -497,7 +508,7 @@ func _process(delta: float) -> void:
 		_update_fly_sizes(delta)
 		_update_held_cards(delta)
 		_update_power_badges()
-		_update_hover_zoom_keepalive(delta)
+		CardZoomInteraction.update_hover_zoom_keepalive(self, delta, ZOOM_HOVER_DELAY_SECONDS, ZOOM_KEEPALIVE_SECONDS)
 		_update_event_fan(delta, get_global_mouse_position())
 		_update_local_spell_box(delta)
 		_update_breathing()
@@ -630,7 +641,7 @@ func _bind_area_event_cards(row: Control, events: Array) -> void:
 		if concealed:
 			_disable_card_zoom(slot)
 		else:
-			bind_zoom_for_card(slot, event)
+			bind_zoom_for_card(slot, event, "", "desc", false, true)
 
 
 func _servant_class(id: int) -> String:
@@ -833,7 +844,7 @@ func _bind_spell_view_slot(slot: Control, card: Dictionary, owner: int = -1) -> 
 	bind_zoom_for_card(slot, card, "", "desc", owner == _local_player_id)
 	var effects := _manual_effects_of(card)
 	slot.set_meta("manual_effects", effects)
-	slot.modulate = Color.WHITE if not effects.is_empty() else Color(0.55, 0.55, 0.55)
+	slot.modulate = Color.WHITE
 	if not slot.has_meta("spell_view_bound"):
 		slot.set_meta("spell_view_bound", true)
 		for child in slot.find_children("*", "Control", true, false):
@@ -923,19 +934,42 @@ func _bind_seat(seat: Control, loc: Dictionary, with_label: bool) -> void:
 
 
 func _say(text: String) -> void:
-	_toast_generation += 1
-	if _toast_hide_tween != null and _toast_hide_tween.is_valid():
-		_toast_hide_tween.kill()
-	_set_text(_toast, "Label", text)
+	_toast_queue.append(text)
+	if _toast_hide_tween == null:
+		_show_next_toast()
+
+func _show_next_toast() -> void:
+	if _toast_queue.is_empty():
+		_toast.visible = false
+		_toast_hovered = false
+		_toast_hide_tween = null
+		return
+	var text: String = _toast_queue.pop_front()
+	_set_text(_toast, "Content/Label", text)
 	_toast.visible = true
 	_toast_hide_tween = _toast.create_tween()
 	_toast_hide_tween.tween_interval(minf(TOAST_SECONDS_MAX, maxf(TOAST_SECONDS, float(text.length()) * TOAST_SECONDS_PER_CHAR)))
-	_toast_hide_tween.tween_callback(_hide_toast.bind(_toast_generation))
+	_toast_hide_tween.tween_callback(_show_next_toast)
+	if _toast_hovered:
+		_toast_hide_tween.pause()
 
-func _hide_toast(generation: int) -> void:
-	if generation == _toast_generation:
-		_toast.visible = false
-		_toast_hide_tween = null
+func _set_toast_hovered(hovered: bool) -> void:
+	_toast_hovered = hovered
+	if _toast_hide_tween == null:
+		return
+	if hovered:
+		_toast_hide_tween.pause()
+	else:
+		_toast_hide_tween.play()
+
+func _dismiss_toast() -> void:
+	if _toast_hide_tween != null:
+		_toast_hide_tween.kill()
+	_show_next_toast()
+
+func clear_toasts() -> void:
+	_toast_queue.clear()
+	_dismiss_toast()
 
 
 ## ---------- 0 顶栏 ----------
@@ -1102,6 +1136,10 @@ func _bind_rival_order(actual_ids:Array, actor:int, current_round:int, bind_play
 				_rivals.move_child(slot, order - 1)
 			var self_player: Dictionary = _view_player_in(_source.read_view() if _source != null else {}, id)
 			_bind_avatar(slot.get_node("Avatar"), self_player.get("avatar", ""), "AvatarMana")
+			if network_session != null and not network_session.local_solo:
+				slot.get_node("Label").clip_text = true
+				slot.get_node("Label").text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+				TextFit.single_line(slot.get_node("Label"), self_player.get("player_name", "我方"), 13, 10)
 			var acting: bool = id == actor and id != _pending_rival_highlight_id
 			TurnOrderBar.apply_order(slot, order_num, acting, true)
 			_set_acting_highlight(slot, acting)
@@ -1111,9 +1149,12 @@ func _bind_rival_order(actual_ids:Array, actor:int, current_round:int, bind_play
 			card = _spawn("RivalCard", _rivals)
 			card.set_meta("turn_order_player_id", id)
 			card.mouse_filter = Control.MOUSE_FILTER_STOP
+			card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			for sub in card.find_children("*", "Control", true, false):
 				(sub as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 			card.gui_input.connect(_on_opponent_gui_input.bind(card))
+			card.mouse_entered.connect(_set_rival_hover.bind(card, true))
+			card.mouse_exited.connect(_set_rival_hover.bind(card, false))
 		if card.get_index() != order - 1:
 			_rivals.move_child(card, order - 1)
 		var acting: bool = id == actor and id != _pending_rival_highlight_id
@@ -1143,6 +1184,9 @@ func _bind_single_rival(card: Control, id: int) -> void:
 	_bind_avatar(card.get_node("Avatar"), player.get("avatar", ""))
 	TextFit.single_line(card.get_node_or_null("Name") as Label, str(player.get("master", {}).get("name", player.get("player_name", ""))), 15, 11)
 	_set_text(card, "Class", player.get("servant_class", ""))
+	if network_session != null and not network_session.local_solo:
+		TextFit.single_line(card.get_node("PlayerName"), player.player_name, 12, 10)
+		card.tooltip_text = player.player_name
 	var area_name := ""
 	for area in view.get("areas", []):
 		for location in area.get("locations", []):
@@ -1183,6 +1227,22 @@ func _set_acting_highlight(card: Control, acting: bool) -> void:
 		breath.visible = acting
 		if acting:
 			_breathe(breath)
+
+
+func _get_rival_hover_style() -> StyleBoxFlat:
+	if _rival_hover_style == null:
+		_rival_hover_style = TurnOrderBar.hover_style()
+	return _rival_hover_style
+
+
+func _set_rival_hover(card: Control, hovered: bool) -> void:
+	if card == null or not is_instance_valid(card) or bool(card.get_meta("self_slot", false)):
+		return
+	card.set_meta("rival_hovered", hovered)
+	if hovered:
+		card.add_theme_stylebox_override("panel", _get_rival_hover_style())
+	else:
+		card.remove_theme_stylebox_override("panel")
 
 
 ## 换人时独立飞行的金框覆盖层（懒创建，只描边不填充，不附着在任何玩家卡上）
@@ -1565,7 +1625,7 @@ func _bind_situation_and_piles() -> void:
 	_situation.get_node("Empty").visible = situ.is_empty()
 	if not situ.is_empty():
 		_bind_card(situ_card, situ.get("image", "") if situ.get("visible", false) and not situ.get("concealed", true) else situ.get("back_image", ""))
-		bind_zoom_for_card(situ_card, situ)
+		bind_zoom_for_card(situ_card, situ, "", "desc", false, true)
 	else:
 		_disable_card_zoom(situ_card)
 	_bind_pile(_piles.get_node("EventPile"), _back("event"), view.get("event_discard", []).size())
@@ -1843,6 +1903,8 @@ func _input(event: InputEvent) -> void:
 			_debug_console.toggle_panel()
 		get_viewport().set_input_as_handled()
 		return
+	if CardZoomInteraction.consume_locked_zoom_input(self, event):
+		return
 	if network_session != null:
 		if _network_presenter.browse_input(event):
 			return
@@ -1987,8 +2049,7 @@ func _bind_strips() -> void:
 		var ev_items := strip.get_node("EventIcons")
 		var events: Array = area.get("events", [])
 		_bind_area_event_cards(ev_items, events)
-		strip.get_node("Score").visible = area.has("score") and area.get("score", 0) != 0
-		_set_text(strip, "Score/Num", BaseNumber.display_text(area.get("score", 0)))
+		preload("res://scripts/game_scene/competition_score.gd").bind(strip.get_node("Score"), area.get("score", 0))
 		# 地图战区点击：战区本体接收 gui_input；命中后消费等待中的位置选择 / 部署 / 移动
 		if not strip.has_meta("area_idx"):
 			strip.set_meta("area_idx", i)
@@ -2227,7 +2288,7 @@ func _bind_self() -> void:
 	var me := _self.get_node("Me")
 	me.show()
 	_bind_avatar(me.get_node("Avatar"), player.get("avatar", ""))
-	_set_text(me, "PlayerName", str(player.get("player_name", "")))
+	TextFit.single_line(me.get_node("PlayerName"), str(player.get("player_name", "")), 12, 10)
 	TextFit.single_line(me.get_node_or_null("Name") as Label, str(player.get("master", {}).get("name", "")), 17, 11)
 
 
@@ -2319,7 +2380,8 @@ func _bind_hand() -> void:
 	_layout_held_group(master_entries, "ZoneCard", portrait_rect.end.x + HELD_GAP, _ops.get_node("PlayButton").get_global_rect().position.x - HELD_GAP, "zone")
 	# 手牌范围取御主卡宽度的 0.8 倍半径：1.5 倍会伸进两侧技能卡区域，0.5 倍又太窄、
 	# 会把牌间距压缩回几乎重合；手牌整组已在最上层，轻度重叠技能卡也能看清
-	_layout_held_group(right_entries, "HandCard", center - portrait_rect.size.x * 0.9, center + portrait_rect.size.x * 0.9, "hand")
+	var hand_half := maxf(portrait_rect.size.x * 0.9, 198.0)
+	_layout_held_group(right_entries, "HandCard", center - hand_half, center + hand_half, "hand")
 	_update_held_cards(0.0)
 
 
@@ -2346,10 +2408,9 @@ func _layout_held_group(entries: Array, template: String, left: float, right: fl
 		var matching: Array = groups_by_key[signature]
 		for i in range(matching.size()):
 			if not arranged.is_empty():
-				# 同组（同名同图同状态）之间只做轻微错位：0.16 会几乎完全重合，看不出是两张
-				gaps.append(card_size.x * HELD_STACK_GAP_RATIO if i > 0 else card_size.x)
+				gaps.append(card_size.x * HELD_STACK_GAP_RATIO if group == "zone" and i > 0 else card_size.x)
 			var item: Dictionary = matching[i].duplicate()
-			item["stack_count"] = matching.size() if i == 0 else 0
+			item["stack_count"] = matching.size() if group == "zone" and i == 0 else 0
 			arranged.append(item)
 	var available := maxf(card_size.x, right - left)
 	var natural_span := 0.0
@@ -2369,7 +2430,7 @@ func _layout_held_group(entries: Array, template: String, left: float, right: fl
 		var rest := Vector2(x, size.y - HELD_VISIBLE_HEIGHT if group == "hand" else size.y - card_size.y - HELD_GAP)
 		var angle := 0.0
 		if group == "hand" and fan_radius > 0.0:
-			# 用同一圆弧决定位置与倾角，重复牌的紧凑间距也能保持扇面连续。
+			# 用同一圆弧决定位置与倾角。
 			angle = asin(clampf((x - fan_center) / fan_radius, -1.0, 1.0))
 			rest.y += fan_radius * (1.0 - cos(angle))
 		# 收起的抽屉只露出牌的上一截：旋转支点取"可见部分的底边"，
@@ -3043,9 +3104,8 @@ func _held_effect_intent_selected(node: Control) -> bool:
 func _bind_hand_availability(node: Control, effects: Array, playable: bool, dim_unavailable: bool, locked: bool) -> void:
 	node.set_meta("manual_effects", effects)
 	node.set_meta("held_playable", playable)
-	var actionable := playable or not effects.is_empty()
 	var frame: Control = node.get_node("Frame")
-	frame.modulate = Color(0.55, 0.55, 0.55) if dim_unavailable and not actionable else Color.WHITE
+	frame.modulate = Color.WHITE
 	var input_available := _held_input_available()
 	var selected: bool = _read_group_preview().get("cards", []).has(_held_action_card_id(node.get_meta("card")))
 	_sync_held_affordance_frames(node, playable and input_available, not effects.is_empty() and input_available, selected)
@@ -3258,6 +3318,7 @@ var _pending_confirm_desc: String = ""
 var _confirm_alert_mode: bool = false
 ## 「可发动效果」提示：当前弹窗问的是哪条效果（0＝没有在问）；以及「该问谁、问过谁」的记账（纯数据小类）
 var _effect_prompt_id: int = 0
+var _checked_prompt_view: Array = []
 var _effect_prompt_queue = preload("res://scripts/game_scene/effect_prompt_queue.gd").new()
 var _should_end_after_confirm: bool = false
 
@@ -3475,10 +3536,12 @@ func _show_tactical_confirm(desc_str: String, is_alert: bool = false) -> void:
 
 func _on_tactical_confirm_execute() -> void:
 	if _effect_prompt_id > 0:
-		# 发动是否仍然合法由 _request_held_effect 判（与持有牌的发动入口同一处），这里不重复核对
+		# 没有卡位的效果也可从提示发动，提交前复核当前候选。
 		var id: int = _effect_prompt_id
+		var valid := _effect_prompt_still_valid()
 		_close_effect_prompt()
-		_request_held_effect({"id": id})
+		if valid and _held_input_available() and _source.read_pending().is_empty():
+			_submit_battle_command("activate", {"effect": id})
 		return
 	if _is_progress_blocked() or not _battle_command_input_available():
 		return
@@ -3516,15 +3579,14 @@ func _prompt_effects() -> Array:
 	var result: Array = []
 	if _source == null or not _battle_command_input_available():
 		return result
-	var spells: Array = _activation_effect_ids(true)
-	for effect in _source.read_actions().get("effects", []):
-		if effect is Dictionary and int(effect.get("id", 0)) > 0 and not spells.has(int(effect.id)):
-			result.append(effect)
-	return result
-
-func _effect_prompt_scene_key() -> Array:
-	var view: Dictionary = _source.read_view() if _source != null else {}
-	return [view.get("round", 0), view.get("phase", ""), view.get("game_over", false)]
+	var direct: Array = _activation_effect_ids(true)
+	for frame in _breathing:
+		if not is_instance_valid(frame) or frame.name != &"EffectBreath" or not frame.is_visible_in_tree():
+			continue
+		for action in frame.get_parent().get_meta("manual_effects", []):
+			if action is Dictionary:
+				direct.append(action.id)
+	return _effect_prompt_queue.candidates(_source.read_actions().get("effects", []), direct)
 
 ## 弹窗「发动」可用的前提：这条效果此刻仍在 actions 里（期间被别的效果用掉就静默关窗）
 func _effect_prompt_still_valid() -> bool:
@@ -3569,19 +3631,24 @@ func _hold_match_for_presentation(delta: float) -> void:
 	network_session.hold_match_advance(PRESENTATION_HOLD_OWNER, busy, limit)
 
 func _check_effect_prompt() -> void:
-	if _source == null or _is_progress_blocked() or not _end_command_attempt.is_empty():
+	if _source == null or _is_progress_blocked() or not _end_command_attempt.is_empty() or not _source.read_pending().is_empty():
 		return
-	_yield_effect_prompt_to_pending()
 	if _effect_prompt_id > 0:
 		if not _tactical_confirm.visible or not _effect_prompt_still_valid():
 			_close_effect_prompt()
 		return
-	if _tactical_confirm != null and _tactical_confirm.visible:
+	if _tactical_confirm.visible or not _held_input_available():
 		return
-	_effect_prompt_queue.sync_scene(_effect_prompt_scene_key())
+	var view: Dictionary = _source.read_view()
+	var revision := [_battle_command_epoch, view.get("observer"), view.get("seq")]
+	if revision == _checked_prompt_view or not _battle_command_input_available("activate"):
+		return
+	_effect_prompt_queue.sync_scene([view.get("round"), view.get("phase"), view.get("observer")])
 	var id: int = _effect_prompt_queue.next_to_ask(_prompt_effects())
 	if id > 0:
 		_open_effect_prompt(id)
+	else:
+		_checked_prompt_view = revision
 
 func _open_effect_prompt(id: int) -> void:
 	_effect_prompt_queue.mark_asked(id)
@@ -3724,17 +3791,13 @@ func _layout_mana_cost_preview(panel: Control) -> void:
 
 
 func _fit_confirmation_panel(panel: Control) -> void:
-	if not is_instance_valid(panel) or not panel.visible:
-		return
-	var box := panel.get_node("Box") as Control
-	panel.size.y = box.get_combined_minimum_size().y + box.offset_top - box.offset_bottom
-	panel.global_position = get_viewport_rect().get_center() - panel.size * 0.5
+	ModalLayout.fit_confirmation_panel(self, panel)
 
 
 func _open_confirmation_panel(panel: Control) -> void:
 	panel.show()
 	_fit_confirmation_panel(panel)
-	_fit_confirmation_panel.call_deferred(panel)
+	ModalLayout.schedule_confirmation_refit(self, panel)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_make_confirmation_children_passive(panel)
 	if not panel.has_meta("drag_enabled"):
@@ -3758,6 +3821,7 @@ func _on_confirmation_drag_input(event: InputEvent, panel: Control) -> void:
 		_raise_modal(panel)
 		panel.accept_event()
 	elif event is InputEventMouseMotion and _dragging_modal == panel:
+		panel.set_meta("_modal_dragged", true)
 		var target: Vector2 = panel.global_position + event.relative
 		var bounds := get_viewport_rect()
 		panel.global_position = Vector2(
@@ -3777,11 +3841,7 @@ func _raise_modal(panel: Control) -> void:
 		parent.move_child(panel, idx)
 
 
-## 引擎给本地玩家的提示消息（开局资源/规则拒绝等）通过 toast 形式逐条展示，
-## 不再用 _show_tactical_confirm 挡住卷轴。一次最多 N 条，剩下的留到下一帧继续
-const _EFFECT_MSG_TOAST_LIMIT := 1   ## 一次只显示一条：拼成一条长文本会把提示框撑成大面板挡住牌局
-const _EFFECT_MSG_TOAST_INTERVAL := 1.2
-
+## 引擎给本地玩家的提示消息（开局资源/规则拒绝等）通过 toast 形式逐条展示。
 func _flush_effect_messages() -> void:
 	if _local_player_id < 0:
 		return
@@ -3814,19 +3874,9 @@ func _flush_effect_messages() -> void:
 	_say_effect_batches(texts2)
 
 
-## 成批提示统一走这条：一次最多若干条 toast，剩余的插回队列下一拍继续。
-## 不再用模态弹窗——成批文本会盖住整个卷轴，玩家看不到牌局在发生什么
 func _say_effect_batches(texts: Array) -> void:
-	if texts.is_empty():
-		return
-	var batch: Array = texts.slice(0, _EFFECT_MSG_TOAST_LIMIT)
-	var leftover: Array = texts.slice(_EFFECT_MSG_TOAST_LIMIT)
-	_say("\n".join(batch))
-	if not leftover.is_empty():
-		if _effect_result_modal != null:
-			_effect_result_modal.visible = false
-		var t := get_tree().create_timer(_EFFECT_MSG_TOAST_INTERVAL, false)
-		t.timeout.connect(func() -> void: _say_effect_batches(leftover))
+	for text: String in texts:
+		_say(text)
 
 
 func _show_effect_result(text: String) -> void:
@@ -3838,6 +3888,7 @@ func _show_effect_result(text: String) -> void:
 	if _effect_modal != null:
 		_effect_modal.visible = false
 	_current_waiting_effect = null
+	ModalLayout.fit_effect_result_panel(self, _effect_result_modal)
 	_effect_result_modal.visible = true
 	_raise_modal(_effect_result_modal)
 
@@ -3864,8 +3915,7 @@ func _show_card_select_panel(pending: Dictionary) -> void:
 	for card in pending.get("cards", []):
 		if required_ids.has(_card_choice_id(card)) and not _card_select_picked.any(func(picked): return _card_choice_id(picked) == _card_choice_id(card)):
 			_card_select_picked.append(card)
-	var vp := get_viewport_rect().size
-	_card_select_panel.position = Vector2(maxf(0.0, (vp.x - 820.0) * 0.5), vp.y * 0.16)
+	ModalLayout.fit_card_select_panel(self, _card_select_panel)
 	var title := _card_select_panel.get_node_or_null("Box/Title") as Label
 	if title:
 		title.text = _select_card_title(pending)
@@ -4426,6 +4476,7 @@ func _hide_event_zoom(also_desc := true) -> void:
 	if _hover_zoom != null:
 		_hover_zoom.hide()
 	_hover_zoom_source = null
+	_zoom_locked = false
 	_zoom_hide_remaining = -1.0
 	_zoom_hover_candidate_id = 0
 	_zoom_hover_elapsed = 0.0
@@ -4448,6 +4499,7 @@ func _disable_card_zoom(node: Control) -> void:
 	_peek.forget(node)
 	InactiveFrame.sync(node, false)
 	node.set_meta("zoom_disabled", true)
+	node.set_meta("zoom_click_toggle", false)
 	for key in ["zoom_img", "zoom_obj", "zoom_title", "zoom_desc"]:
 		if node.has_meta(key):
 			node.remove_meta(key)
@@ -4460,15 +4512,35 @@ func _disable_card_zoom(node: Control) -> void:
 var _peek := preload("res://scripts/game_scene/revealed_card_peek.gd").new()
 var _card_view_hidden: Dictionary = {}
 var _card_view_observer: int = -2
+var _chosen_hand_faces: Array = []
 
-func _card_display_concealed(card) -> bool:
+func show_chosen_hand_faces(observer: int, ids: Array) -> void:
+	if observer != _local_player_id or observer < 0: return
+	_sync_card_view_observer()
+	for id in ids:
+		_card_view_hidden[id] = false
+		if not _chosen_hand_faces.has(id): _chosen_hand_faces.append(id)
+	if _network_presenter != null: _network_presenter._hand_dirty = true
+
+func retain_chosen_hand_faces(hand: Array) -> void:
+	if _chosen_hand_faces.is_empty(): return
+	for id in _chosen_hand_faces.duplicate():
+		if not hand.any(func(card): return card.id == id and card.get("visible", false)):
+			_card_view_hidden.erase(id)
+			_chosen_hand_faces.erase(id)
+
+func _sync_card_view_observer() -> void:
 	if _card_view_observer != _local_player_id:
 		_card_view_hidden.clear()
+		_chosen_hand_faces.clear()
 		_card_view_observer = _local_player_id
+
+func _card_display_concealed(card) -> bool:
+	_sync_card_view_observer()
 	var actual: bool = bool(card.get("concealed", true)) if card is Dictionary else (card is BaseCard and card._is_concealed)
 	return bool(_card_view_hidden.get(_held_action_card_id(card), actual))
 
-func bind_zoom_for_card(node: Control, obj, img_field: String = "", right_action: String = "desc", owned: bool = false) -> void:
+func bind_zoom_for_card(node: Control, obj, img_field: String = "", right_action: String = "desc", owned: bool = false, click_zoom: bool = false) -> void:
 	if node == null:
 		return
 	var peekable := _peek.track(self, node, obj, owned)
@@ -4478,7 +4550,7 @@ func bind_zoom_for_card(node: Control, obj, img_field: String = "", right_action
 			_disable_card_zoom(node)
 			return
 		var concealed: bool = _card_display_concealed(obj) if owned else obj.get("concealed", true) and not _peek.showing(obj)
-		_bind_zoom_data(node, obj, obj.get("zoom_kind", ""), obj.get("back_image", "") if concealed else obj.get("image", ""), concealed, obj.get("name", ""), obj.get("description", ""), right_action)
+		CardZoomInteraction.bind_zoom_data(self, node, obj, obj.get("zoom_kind", ""), obj.get("back_image", "") if concealed else obj.get("image", ""), concealed, obj.get("name", ""), obj.get("description", ""), right_action, click_zoom)
 		if owned or peekable: _apply_private_card_face(node)
 		return
 	var kind: String = obj.get_zoom_kind(img_field) if obj != null and obj.has_method("get_zoom_kind") else ""
@@ -4493,7 +4565,7 @@ func bind_zoom_for_card(node: Control, obj, img_field: String = "", right_action
 		desc = _build_card_desc(obj)
 	elif kind == LoadHelper.ZOOM_KIND_TOKEN and not concealed:
 		desc = CardDescText.token_desc(obj)
-	_bind_zoom_data(node, obj, kind, str(img) if has_img else "", concealed, _object_shown_name(obj), desc, right_action)
+	CardZoomInteraction.bind_zoom_data(self, node, obj, kind, str(img) if has_img else "", concealed, _object_shown_name(obj), desc, right_action, click_zoom)
 	if owned or peekable: _apply_private_card_face(node)
 
 ## 只覆盖已获授权的展示贴图；不更改规则对象、公开视图或效果状态。
@@ -4546,27 +4618,6 @@ func _on_native_modal_visibility_changed() -> void:
 	# zoom本身没有异步tween；不要添加另一套延时或吞掉关闭后的新地图点击。
 	_hide_event_zoom()
 
-func _bind_zoom_data(node: Control, obj, kind: String, image: String, concealed: bool, title: String, description: String, right_action: String) -> void:
-	if kind not in LoadHelper.ZOOM_KINDS:
-		_disable_card_zoom(node)
-		return
-	InactiveFrame.sync(node, not concealed and InactiveFrame.inactive(obj))
-	var replaced := node.has_meta("zoom_obj") and not _same_card(obj, node.get_meta("zoom_obj"))
-	if node == _hover_zoom_source and (node.get_meta("zoom_img", "") != image or replaced):
-		_hide_event_zoom()
-	node.set_meta("zoom_disabled", false)
-	node.set_meta("zoom_img", image)
-	node.set_meta("zoom_obj", obj)
-	node.set_meta("zoom_title", "" if concealed else title)
-	node.set_meta("zoom_desc", "" if concealed else description)
-	node.set_meta("zoom_right_action", right_action)
-	if (concealed or replaced) and _desc_source_id == node.get_instance_id():
-		_close_card_desc()
-	node.mouse_filter = Control.MOUSE_FILTER_STOP
-	if not node.has_meta("zoom_bound"):
-		node.set_meta("zoom_bound", true)
-		node.gui_input.connect(_on_zoom_target_gui_input.bind(node))
-
 func _zoom_hover_candidate() -> Control:
 	if _native_modal_visible():
 		return null
@@ -4611,53 +4662,20 @@ func _is_zoom_overlay(ctrl: Control) -> bool:
 ## ② 收起——源被刷新释放或被禁用时立即收，鼠标离开源卡、放大图与说明面板后按保活窗口收。
 ## 放大图与说明面板属于同一个「查看卡片」状态：鼠标落在源卡、放大图或说明面板上都保持，
 ## 三者全部离开后一起收起，说明不会在放大图消失后孤立残留在屏幕上。
-func _update_hover_zoom_keepalive(delta: float) -> void:
-	if _hover_zoom == null or _native_modal_visible():
-		return
-	if _hover_zoom.visible and (not is_instance_valid(_hover_zoom_source) or _hover_zoom_source.is_queued_for_deletion() \
-			or not _hover_zoom_source.is_visible_in_tree() or bool(_hover_zoom_source.get_meta("zoom_disabled", false))):
-		_hide_event_zoom(false)
-	var hovered := get_viewport().gui_get_hovered_control()
-	if _is_zoom_overlay(hovered):
-		_zoom_hide_remaining = -1.0
-		return
-	var candidate := _zoom_hover_candidate()
-	if candidate == null:
-		_zoom_hover_candidate_id = 0
-		_zoom_hover_elapsed = 0.0
-	elif _is_desc_only(candidate):
-		# 只给说明的展示位（buff 这类没有图）：悬浮稳定后直接显示说明，
-		# 不走放大图分支；鼠标停在展示位或说明面板上期间保持可见。
-		_zoom_hover_candidate_id = candidate.get_instance_id()
-		_zoom_hover_elapsed = ZOOM_HOVER_DELAY_SECONDS
-		_zoom_hide_remaining = -1.0
-		if not (_hover_desc.visible and _desc_source_id == candidate.get_instance_id()):
-			_show_desc_for(candidate)
-		return
-	else:
-		# 换到别的展示位要重新计时：扫过一排牌时不该依次弹出
-		if candidate.get_instance_id() != _zoom_hover_candidate_id:
-			_zoom_hover_candidate_id = candidate.get_instance_id()
-			_zoom_hover_elapsed = 0.0
-		_zoom_hover_elapsed += delta
-		if _zoom_hover_elapsed >= ZOOM_HOVER_DELAY_SECONDS:
-			# 同一张展示位被二次悬浮时也要重新打开（上次可能是被别处关掉的）
-			if not _hover_zoom.visible or _hover_zoom_source != candidate:
-				_show_zoom_for(candidate)
-			_zoom_hide_remaining = -1.0
-			return
-	if not _hover_zoom.visible and not (_hover_desc != null and _hover_desc.visible):
-		return
-	if _zoom_hide_remaining < 0.0:
-		_zoom_hide_remaining = ZOOM_KEEPALIVE_SECONDS
-	_zoom_hide_remaining -= delta
-	if _zoom_hide_remaining <= 0.0:
-		# 一并收说明：放大图消失后说明不该单独留着
-		_hide_event_zoom(true)
-
 func _on_zoom_target_gui_input(event: InputEvent, node: Control) -> void:
 	if node.get_meta("zoom_disabled", false):
 		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and bool(node.get_meta("zoom_click_toggle", false)):
+		if not bool(node.get_meta("played_card_slot", false)):
+			var strip_idx := _slot_strip_index(node)
+			if strip_idx >= 0 and strip_idx != _main_area_index:
+				_select_scroll(strip_idx)
+				node.accept_event()
+				return
+			if strip_idx < 0 or strip_idx == _main_area_index:
+				if CardZoomInteraction.toggle_click_zoom(self, node):
+					node.accept_event()
+					return
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
 		return
 	if node.get_meta("view_flip_owned", false):
@@ -4792,45 +4810,47 @@ func _update_drawer_visuals(opponent: Control) -> void:
 				area_name = area.name
 	_set_text(drawer, "VBox/ResourceVisuals/BattleMarker", area_name + (" · 交战" if player.is_battle else ""))
 	var rows: Array = _drawer_rows()
-	var size: Vector2 = _drawer_card_size(rows[0])
 	var identities: Control = rows[0].get_node("Scroll/CardsH")
 	for key in ["master", "servant"]:
 		var slot: TextureRect = identities.get_node("MasterCard" if key == "master" else "ServantCard")
-		slot.custom_minimum_size = size
-		slot.visible = not player[key].is_empty()
-		if slot.visible:
-			var card_image: String = player[key].get("image", "") if player[key].get("visible", false) and not player[key].get("concealed", true) else (_back("servant") if key == "servant" and player[key].get("placeholder_kind") == "servant" else "")
-			slot.texture = LoadHelper.load_texture(card_image)
-			if player[key].get("visible", false) and not player[key].get("concealed", true):
-				bind_zoom_for_card(slot, player[key])
-			else:
-				_disable_card_zoom(slot)
+		var identity: Dictionary = player[key]
+		var face_visible := bool(identity.get("visible", false)) and not bool(identity.get("concealed", true))
+		var placeholder_kind: String = str(identity.get("placeholder_kind", ""))
+		var show_servant_back: bool = key == "servant" and placeholder_kind == "servant"
+		slot.visible = not identity.is_empty()
+		if face_visible:
+			slot.texture = LoadHelper.load_texture(identity.get("image", ""))
+			bind_zoom_for_card(slot, identity)
 		else:
-			slot.texture = null
+			slot.texture = LoadHelper.load_texture(_back("servant")) if show_servant_back else null
 			_disable_card_zoom(slot)
 	rows[0].visible = identities.get_node("MasterCard").visible or identities.get_node("ServantCard").visible
 	var sources: Array = []
 	for entry in player.get("zone_hand_entries", []):
 		if entry is Dictionary and entry.get("card", {}).get("visible", false):
 			sources.append(entry.card)
-	for i in [1, 2]:
-		var cards: Array = player.played_cards if i == 1 else sources
-		rows[i].visible = not cards.is_empty()
-		_fill_card_row_from_list(_drawer_row_cards(rows[i]), cards, false, player.own, i == 2, size)
-	_set_text(rows[1], "Title", "%s 已打出牌 · 威力 %s" % [area_name, BaseNumber.display_text(player.total_power)])
-	_bind_power_hover(rows[1].get_node("Title"), pid)
-	_bind_drawer_buffs(rows[3], player.get("buffs", []))
-	var spell_row: Control = drawer.get_node("VBox/Sections/Row_CommandSpells")
 	var special_spells: Array = player.get("special_command_spells", [])
-	spell_row.visible = not special_spells.is_empty()
-	_fill_card_row_from_list(_drawer_row_cards(spell_row), special_spells, false, player.own, true, size)
-	drawer.get_node("VBox/Sections/Row_CommandSpells").visible = not special_spells.is_empty()
+	var spell_row: Control = drawer.get_node("VBox/Sections/Row_CommandSpells")
+	var removed: Array = player.get("out_of_game_cards", [])
 	var out_button: Button = drawer.get_node("VBox/BtnOutOfGame")
 	if not out_button.has_meta("base_text"):
 		out_button.set_meta("base_text", out_button.text)
-	var removed: Array = player.get("out_of_game_cards", [])
 	out_button.visible = not removed.is_empty()
 	out_button.text = "%s ×%d" % [str(out_button.get_meta("base_text")), removed.size()]
+	rows[1].visible = not player.played_cards.is_empty()
+	rows[2].visible = not sources.is_empty()
+	spell_row.visible = not special_spells.is_empty()
+	_bind_drawer_buffs(rows[3], player.get("buffs", []))
+	var size: Vector2 = _drawer_card_size(rows[0])
+	for key in ["master", "servant"]:
+		var slot: TextureRect = identities.get_node("MasterCard" if key == "master" else "ServantCard")
+		slot.custom_minimum_size = size
+	for i in [1, 2]:
+		var cards: Array = player.played_cards if i == 1 else sources
+		_fill_card_row_from_list(_drawer_row_cards(rows[i]), cards, false, player.own, i == 2, size)
+	_set_text(rows[1], "Title", "%s 已打出牌 · 威力 %s" % [area_name, BaseNumber.display_text(player.total_power)])
+	_bind_power_hover(rows[1].get_node("Title"), pid)
+	_fill_card_row_from_list(_drawer_row_cards(spell_row), special_spells, false, player.own, true, size)
 	_bind_power_hover(drawer.get_node("VBox/ResourceVisuals/Power"), pid)
 	var box: Control = drawer.get_node("VBox")
 	var insets: Vector4 = box.get_meta("layout_insets")
@@ -4875,7 +4895,7 @@ func _drawer_card_size(row: Control) -> Vector2:
 		var share := _drawer_row_share(_drawer_rows())
 		var title := row.get_node_or_null("Title") as Control
 		if share > 0.0:
-			height = maxf(1.0, floorf(share - (title.get_combined_minimum_size().y if title != null else 0.0) - row.get_theme_constant("separation")))
+			height = minf(DRAWER_CARD_MAX_HEIGHT, maxf(1.0, floorf(share - (title.get_combined_minimum_size().y if title != null else 0.0) - row.get_theme_constant("separation"))))
 	return Vector2(floorf(height * ratio), height)
 
 
@@ -5002,32 +5022,32 @@ func _bind_power_hover(label: Control, player_id: int, include_selected_preview:
 	if label.has_meta("power_hover_bound"):
 		return
 	label.set_meta("power_hover_bound", true)
-	label.mouse_entered.connect(func():
+	var refresh_power := func() -> bool:
 		var pid := int(label.get_meta("power_hover_player_id", -1))
 		if pid < 0 or (network_session == null and not GameData.player_data_library.has(pid)):
-			return
+			return false
 		var preview_power := 0
 		var preview_cards: Array = []
 		var preview_hidden: Array = []
-		if include_selected_preview and pid == _local_player_id:
+		if network_session == null and include_selected_preview and pid == _local_player_id:
 			preview_power = _selected_cards_power()
 			preview_cards = _selected_cards.duplicate()
 			preview_hidden = _selected_cards_hidden()
-		var lines: Array = _network_presenter.power_lines(_network_presenter.player_view(pid)) if network_session != null else GetPlayerTotalPower.breakdown_lines(pid, preview_power, preview_cards, preview_hidden)
+		var lines: Array = _network_presenter.power_lines(_network_presenter.player_view(pid), include_selected_preview) if network_session != null else GetPlayerTotalPower.breakdown_lines(pid, preview_power, preview_cards, preview_hidden)
 		_set_text(_power_tooltip, "VBox/Desc", "\n".join(lines) if not lines.is_empty() else "当前无威力")
-		var rect := label.get_global_rect()
-		var panel_size := _power_tooltip.size
-		var vp := get_viewport_rect().size
-		var px: float = rect.position.x - panel_size.x - 8.0
-		if px < 8.0:
-			px = rect.end.x + 8.0
-		px = clampf(px, 8.0, maxf(8.0, vp.x - panel_size.x - 8.0))
-		var py: float = clampf(rect.get_center().y - panel_size.y * 0.5, 8.0, maxf(8.0, vp.y - panel_size.y - 8.0))
-		_power_tooltip.global_position = Vector2(px, py)
+		ModalLayout.fit_power_tooltip(self, _power_tooltip, label)
+		return true
+	label.mouse_entered.connect(func():
+		if not refresh_power.call():
+			return
 		_power_tooltip.show()
 		_power_tooltip.get_parent().move_child(_power_tooltip, -1)
+		if include_selected_preview and _network_presenter != null and not _network_presenter.self_power_changed.is_connected(refresh_power):
+			_network_presenter.self_power_changed.connect(refresh_power)
 	)
 	label.mouse_exited.connect(func():
+		if include_selected_preview and _network_presenter != null and _network_presenter.self_power_changed.is_connected(refresh_power):
+			_network_presenter.self_power_changed.disconnect(refresh_power)
 		_power_tooltip.hide()
 	)
 
@@ -5641,7 +5661,7 @@ func _bind_played_cards_row(cards_row: Control, played: Array, pid: int, animate
 		if not (card is BaseCard or card is Dictionary):
 			_disable_card_zoom(slot)
 		else:
-			bind_zoom_for_card(slot, card, "", "desc", pid == _local_player_id)
+			bind_zoom_for_card(slot, card, "", "desc", pid == _local_player_id, true)
 		if animate:
 			_note_played_card_takeoff(slot, card, pid)
 
@@ -5661,42 +5681,14 @@ func _played_card_slot(cards_row: Control, card) -> Control:
 			return slot
 	var slot := _spawn("PlayedCard", cards_row)
 	slot.set_meta("card", card)
+	slot.set_meta("played_card_slot", true)
 	for child in slot.find_children("*", "Control", true, false):
 		child.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slot.mouse_filter = Control.MOUSE_FILTER_STOP
-	slot.gui_input.connect(_on_played_card_input.bind(slot))
+	slot.gui_input.connect(CardZoomInteraction.on_played_card_input.bind(self, slot))
 	# 与技能栏共用主动效果选择入口；可见性与卡顶位置由出牌绑定维护。
 	_bind_effect_button(slot)
 	return slot
-
-
-## 自己已打出的牌可通过真实卡位发动阶段能力；他人的牌与失效旧槽位只供查看。
-func _on_played_card_input(event: InputEvent, slot: Control) -> void:
-	var group := slot.get_parent().get_parent().get_parent() as Control
-	var direction := _wheel_direction(event)
-	if direction != 0:
-		_wheel_scroll(group.get_node("Cards") as ScrollContainer, direction)
-		slot.accept_event()
-		return
-	if not (event is InputEventMouseButton) or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
-		return
-	if not bool(group.get_meta("expanded", false)):
-		_set_group_spread(group, true)
-		slot.accept_event()
-		return
-	if not _held_input_available() or int(slot.get_meta("card_owner", -1)) != _local_player_id:
-		return
-	var card = _meta_or(slot, "card", null)
-	if network_session != null:
-		if _network_presenter.played_card_live(slot):
-			_on_held_effect_pressed(slot)
-			slot.accept_event()
-		return
-	card = _meta_or(slot, "card_object", null)
-	if not (_pl(_local_player_id).get("played_cards", []) as Array).has(card):
-		return
-	_on_held_effect_pressed(slot)
-	slot.accept_event()
 
 
 ## 返回槽位所属的战区卷轴（strip）节点；找不到（不在任何卷轴下）返回 null。

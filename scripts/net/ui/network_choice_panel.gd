@@ -7,13 +7,12 @@ var _sequence: int = 0
 var _submitted: bool = false
 var _submit_sequence: int = 0
 var _submitted_player_prompt: Dictionary = {}
+var _hand_choice: Dictionary = {}
 var _player_choice_generation: int = 0
 var _notification_inbox = preload("res://scripts/net/ui/notification_inbox.gd").new()
 var _observer: int = -2
 var _lock_active: bool = false
 var _notice_queue: Array = []
-var _notice_busy: bool = false
-var _notice_epoch: int = 0
 
 func _ready() -> void:
 	hide()
@@ -26,12 +25,12 @@ func bind_session(session) -> void:
 	_unbind()
 	_board = get_parent().get_parent() as Control
 	_session = session
+	_hand_choice.clear()
 	_submitted = false
 	_submit_sequence = 0
 	_submitted_player_prompt = {}
 	_notice_queue.clear()
-	_notice_busy = false
-	_notice_epoch += 1
+	_board.clear_toasts()
 	_prompt = {}
 	_notification_inbox.reset()
 	_observer = -2
@@ -51,14 +50,16 @@ func _refresh() -> void:
 	var view: Dictionary = _board._source.read_view() if _board._source != null else {}
 	var observer: int = view.get("observer", -1)
 	if observer != _observer:
+		_hand_choice.clear()
+		_board.retain_chosen_hand_faces([])
 		_notification_inbox.reset()
 		_notice_queue.clear()
-		_notice_busy = false
-		_notice_epoch += 1
-		_board._toast.hide()
+		_board.clear_toasts()
 		_observer = observer
 	var next: Dictionary = _board._source.read_pending() if _board._source != null else {}
 	_sequence = int(view.get("seq",0))
+	_board.retain_chosen_hand_faces(_own_hand(view))
+	_update_chosen_hand(view)
 	if not _card_prompt_same(_prompt, next):
 		_player_choice_generation += 1
 		_prompt = next.duplicate(true)
@@ -77,17 +78,10 @@ func _refresh() -> void:
 	_flush_notices()
 
 func _flush_notices() -> void:
-	if _board == null or _session == null or _notice_busy or _notice_queue.is_empty() or _board._is_paused(): return
+	if _board == null or _session == null or _notice_queue.is_empty() or _board._is_paused(): return
 	if _board._effect_modal.visible or _board._tactical_confirm.visible: return
-	_notice_busy = true
-	_board._say_effect_batches([_notice_queue.pop_front()])
-	var epoch: int = _notice_epoch
-	var owner: WeakRef = weakref(self)
-	var timer: SceneTreeTimer = get_tree().create_timer(_board._EFFECT_MSG_TOAST_INTERVAL,false)
-	timer.timeout.connect(func() -> void:
-		var current = owner.get_ref()
-		if current != null and current._notice_epoch == epoch: current._notice_busy = false
-	)
+	_board._say_effect_batches(_notice_queue)
+	_notice_queue.clear()
 
 func _hide_native() -> void:
 	for panel in [_board._effect_modal,_board._card_select_panel,_board._player_select_panel]:
@@ -171,21 +165,49 @@ func _allowed() -> bool:
 
 func _send(command: String, params: Dictionary) -> void:
 	if not _allowed(): return
+	if command == "card_choice":
+		var known := []
+		var hand := _card_ids(_own_hand(_board._source.read_view()))
+		for card in _prompt.get("card_views", []):
+			if not card.get("visible", false) or not params.cards.has(card.id): continue
+			if not hand.has(card.id) and not _prompt.required.has(card.id): known.append(card.id)
+		_hand_choice = {"ids":known, "seq":_sequence, "accepted":false}
 	_submitted = true
 	_submitted_player_prompt = _prompt.duplicate(true)
 	refresh_submission_availability()
 	var result: Error = _session.request("match_command",{"view_seq":_sequence,"command":command,"params":params},_register_submit)
 	if result != OK and _submitted:
+		_hand_choice.clear()
 		_submitted = false
 		_submitted_player_prompt = {}
 		refresh_submission_availability()
 		_board._say(error_string(result))
+
+func _own_hand(view: Dictionary) -> Array:
+	if view.get("observer", -1) != _observer or _observer < 0: return []
+	for player in view.get("players", []):
+		if player.id == _observer and player.get("own", false):
+			return player.hand_cards
+	return []
+
+# 回执与视图可先后到达。仅取提交后首份手牌，不能把未入手的选择留给日后抽牌。
+func _update_chosen_hand(view: Dictionary) -> void:
+	if _hand_choice.is_empty() or _sequence <= _hand_choice.seq: return
+	var hand := _own_hand(view)
+	var incoming := []
+	for card in hand:
+		if card.get("visible", false) and _hand_choice.ids.has(card.id): incoming.append(card.id)
+	_hand_choice.ids = incoming
+	if not _hand_choice.accepted: return
+	_hand_choice.clear()
+	if not incoming.is_empty(): _board.show_chosen_hand_faces(_observer, incoming)
 
 func _register_submit(sequence: int) -> void:
 	_submit_sequence = sequence
 
 func _rejected(sequence: int, reason: String) -> void:
 	if sequence <= 0 or not _submitted or sequence != _submit_sequence: return
+	_hand_choice.clear()
 	_submitted = false
 	_submit_sequence = 0
 	_submitted_player_prompt = {}
@@ -198,6 +220,9 @@ func _completed(sequence: int, ok: bool, reason: String) -> void:
 		_rejected(sequence, reason)
 		return
 	var completed: Dictionary = _submitted_player_prompt
+	if not _hand_choice.is_empty() and completed.get("kind") == "card_choice":
+		_hand_choice.accepted = true
+		_update_chosen_hand(_board._source.read_view())
 	_submitted = false
 	_submit_sequence = 0
 	_submitted_player_prompt = {}
@@ -208,6 +233,7 @@ func _completed(sequence: int, ok: bool, reason: String) -> void:
 		elif completed.get("kind") == "card_choice": _board._card_select_panel.hide()
 
 func _player_request_invalidated(_generation: int, _reason: String) -> void:
+	_hand_choice.clear()
 	_player_choice_generation += 1
 	if _submitted_player_prompt.is_empty(): return
 	_submitted = false

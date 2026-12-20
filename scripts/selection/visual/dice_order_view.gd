@@ -42,7 +42,8 @@ var _pending_config: Dictionary = {}
 
 @onready var camera: Camera3D = $TableView/World/Table/Camera
 @onready var status_label: Label = $Status
-@onready var roll_button: Button = $Actions/Roll
+@onready var roll_hint: Label = $Actions/RollHint
+@onready var roll_area: Control = $RollArea
 @onready var proceed_button: Button = $Actions/Proceed
 
 func _ready() -> void:
@@ -50,7 +51,7 @@ func _ready() -> void:
 	descriptors = parsed if parsed is Array else []
 	authority.roll_authorized.connect(_on_authorized)
 	authority.order_ready.connect(_on_order_ready)
-	roll_button.pressed.connect(_on_local_pressed)
+	roll_area.gui_input.connect(_on_roll_area_input)
 	proceed_button.pressed.connect(func():
 		if not _decided_order.is_empty():
 			proceed_requested.emit(_decided_order.duplicate())
@@ -79,13 +80,13 @@ func configure(player_entries: Array, options: Dictionary = {}) -> void:
 	proceed_button.text = str(options.get("proceed_text", "进入战局"))
 	proceed_button.visible = false
 	_decided_order.clear()
+	_set_roll_available(false)
 	_remote_started.clear()
 	_remote_targets.clear()
 	_remote_completed.clear()
 	_remote_order.clear()
 	if descriptors.is_empty() or entries.is_empty():
 		status_label.text = "骰子资源或玩家名单不可用"
-		roll_button.disabled = true
 		return
 	_pid_order.clear()
 	_max_radius = 1.15
@@ -94,6 +95,7 @@ func configure(player_entries: Array, options: Dictionary = {}) -> void:
 		var pid := int(entry.player_id)
 		_pid_order.append(pid)
 		var card: Control = CARD.instantiate()
+		card.hide()
 		$Players.add_child(card)
 		card.get_node("Name").text = str(entry.get("name", "玩家 %d" % (pid + 1)))
 		card.get_node("Result").text = "等待投掷"
@@ -144,7 +146,7 @@ func sync_remote_state(dice_state: Dictionary) -> void:
 	var order_list: Array = dice_state.get("order", [])
 	if not order_list.is_empty():
 		_remote_order = order_list.duplicate()
-	_refresh_remote_roll_button()
+	_refresh_remote_roll_availability()
 
 func _apply_player_color(card: Control, die_color: Color) -> void:
 	# 保持与骰子本体相同色相，适度提亮确保在深色底板上清晰易读。
@@ -174,7 +176,7 @@ func _begin_precompute() -> void:
 	var token := _precompute_token
 	plan_ready = false
 	trajectories.clear()
-	roll_button.disabled = true
+	_set_roll_available(false)
 	status_label.text = "正在准备 3D 骰盘…"
 	for pid in actors:
 		actors[pid].start_hidden_precompute(3.0)
@@ -205,18 +207,18 @@ func _mark_plan_ready() -> void:
 	trajectories = Layout.remap_all(trajectories, _pid_order, _table_targets, _max_radius)
 	plan_ready = true
 	if remote_mode:
-		status_label.text = "骰盘就绪 · 点击掷骰决定先后手（点数不重复）"
+		status_label.text = ""
 		for pid in _remote_started:
 			if actors.has(pid) and _remote_targets.has(pid) and not _remote_completed.has(pid):
 				_play_remote_actor(pid)
-		_refresh_remote_roll_button()
+		_refresh_remote_roll_availability()
 	else:
-		status_label.text = "骰盘就绪 · 点击掷骰决定先后手（刻字 0 计为 0）"
+		status_label.text = ""
 		var local_is_human := false
 		for entry in entries:
 			if int(entry.player_id) == local_player_id and not bool(entry.get("ai", false)):
 				local_is_human = true
-		roll_button.disabled = not local_is_human
+		_set_roll_available(local_is_human)
 		if ai_enabled:
 			_start_ai(authority.round_id)
 
@@ -229,10 +231,13 @@ func _start_ai(round_token: int) -> void:
 			return
 		authority.request_roll(int(entry.player_id), round_token)
 
-func _on_local_pressed() -> void:
-	if not plan_ready:
+func _on_roll_area_input(event: InputEvent) -> void:
+	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
 		return
-	roll_button.disabled = true
+	if not roll_hint.visible:
+		return
+	roll_area.accept_event()
+	_set_roll_available(false)
 	if remote_mode:
 		roll_intent_requested.emit(_remote_round, local_player_id)
 	else:
@@ -295,7 +300,7 @@ func _show_order(order: Array) -> void:
 		if cards.has(pid):
 			cards[pid].get_node("Result").text = "%d 点 · 第 %d 手" % [score, i + 1]
 			names.append(cards[pid].get_node("Name").text)
-	roll_button.visible = false
+	_set_roll_available(false)
 	if auto_proceed_seconds > 0.0:
 		status_label.text = "顺位已决定：" + " → ".join(names) + " · 即将进入御主选取…"
 		proceed_button.visible = false
@@ -311,11 +316,14 @@ func _show_order(order: Array) -> void:
 		proceed_button.visible = true
 		proceed_button.disabled = not can_proceed
 
-func _refresh_remote_roll_button() -> void:
+func _set_roll_available(available: bool) -> void:
+	roll_hint.visible = available
+	roll_area.mouse_filter = Control.MOUSE_FILTER_STOP if available else Control.MOUSE_FILTER_IGNORE
+
+func _refresh_remote_roll_availability() -> void:
 	var has_local := actors.has(local_player_id)
 	var already_started := _remote_started.has(local_player_id)
-	roll_button.visible = _decided_order.is_empty() and has_local
-	roll_button.disabled = not plan_ready or not has_local or already_started
+	_set_roll_available(_decided_order.is_empty() and plan_ready and has_local and not already_started)
 
 func _sort_by_values(values: Dictionary) -> Array:
 	var result: Array = values.keys()
@@ -339,4 +347,4 @@ func _process(_delta: float) -> void:
 		var point: Vector3 = actor.global_position if actor.visible else actor.table_target
 		var projected := camera.unproject_position(point) * scale_vec
 		cards[pid].position = projected - Vector2(120.0, 88.0)
-		cards[pid].visible = not actor.rolling
+		cards[pid].visible = _remote_completed.has(pid) if remote_mode else authority.completed.has(pid)

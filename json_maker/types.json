@@ -1289,6 +1289,13 @@
           "help": "勾上：时机一到就自动结算，不问玩家。不勾：会问玩家要不要发动。"
         },
         {
+          "key": "reveal_source_on_effect",
+          "shown": "发动时允许展示来源牌",
+          "control": "bool",
+          "default": true,
+          "help": "默认勾选。纯被动改变局面或主动效果确认发动时，按原规则展示来源牌。取消勾选后，此效果本身不会展示来源牌。打出牌、真名解放等独立规则仍照常。"
+        },
+        {
           "key": "is_residue",
           "shown": "回合结束后留在场上",
           "control": "bool",
@@ -1315,6 +1322,15 @@
           "control": "bool",
           "help": "勾上：不会自动询问，玩家在对应阶段点这张牌发动。",
           "default": false
+        },
+        {
+          "key": "activation_prompt",
+          "shown": "主动发动前是否询问",
+          "control": "choice",
+          "unset_label": "无法点牌发动时询问",
+          "choices": ["always", "never"],
+          "choice_labels": {"always": "总是询问", "never": "从不询问"},
+          "help": "只影响主动效果的提醒。能直接点牌发动时，默认不弹窗。选择从不询问后，请确保玩家有其他发动入口。"
         },
         {
           "key": "source_bound",

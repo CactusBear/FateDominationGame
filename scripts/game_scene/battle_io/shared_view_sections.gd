@@ -2,13 +2,14 @@ extends RefCounted
 
 ## 纯显示闭包：输入必须是当前 observer 的过滤 player 与已选定构成。
 ## 不读取 source/session/规则，不创建节点、动画或 zoom，也不扩大卡牌可见范围。
-static func render_self_power(stats: Control, player: Dictionary, breakdown: Dictionary, tooltip_enabled: bool = true) -> void:
+static func render_self_power(stats: Control, player: Dictionary, breakdown: Dictionary) -> void:
 	var power: Label = stats.get_node("PowerRow/Power")
+	# 战板统一用 PowerTooltip 显示悬浮明细。
+	power.tooltip_text = ""
 	var parts: Label = stats.get_node("PowerRow/BreakScroll/Break")
 	var scroll: Control = stats.get_node("PowerRow/BreakScroll")
 	if player.is_empty():
 		power.text = ""
-		power.tooltip_text = ""
 		parts.text = ""
 		scroll.hide()
 		return
@@ -21,8 +22,6 @@ static func render_self_power(stats: Control, player: Dictionary, breakdown: Dic
 			lines.append(pair[1] + " " + BaseNumber.display_text(breakdown[pair[0]]))
 	parts.text = " + ".join(lines)
 	scroll.visible = not lines.is_empty()
-	if tooltip_enabled:
-		power.tooltip_text = "\n".join(power_lines({"power_breakdown": breakdown}))
 
 ## 兼容抽屉/本人 tooltip 的既有项目顺序与小数显示口径。
 static func power_lines(player: Dictionary) -> Array[String]:

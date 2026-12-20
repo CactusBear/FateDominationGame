@@ -2220,6 +2220,8 @@ expand_mode = 1
 stretch_mode = 6
 
 [node name="PlayerName" type="Label" parent="Self/Me" unique_id=1720416935]
+clip_text = true
+text_overrun_behavior = 3
 layout_mode = 0
 offset_top = 66.0
 offset_right = 90.0
@@ -2283,9 +2285,9 @@ anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -110.0
-offset_top = -432.0
-offset_right = 110.0
+offset_left = -83.0
+offset_top = -358.0
+offset_right = 83.0
 offset_bottom = -132.0
 grow_horizontal = 2
 grow_vertical = 0
@@ -2293,8 +2295,8 @@ mouse_filter = 2
 
 [node name="Frame" type="Panel" parent="Master" unique_id=1277818270]
 layout_mode = 0
-offset_right = 220.0
-offset_bottom = 300.0
+offset_right = 166.0
+offset_bottom = 226.0
 mouse_filter = 2
 theme_type_variation = &"MasterFrame"
 theme_override_styles/panel = SubResource("MasterEmpty")
@@ -2316,19 +2318,19 @@ expand_mode = 1
 
 [node name="OvalFrame" type="TextureRect" parent="Master" unique_id=938104112]
 layout_mode = 0
-offset_left = -50.0
-offset_top = -50.0
-offset_right = 270.0
-offset_bottom = 350.0
+offset_left = -38.0
+offset_top = -38.0
+offset_right = 204.0
+offset_bottom = 264.0
 mouse_filter = 2
 texture = ExtResource("11_ovalframe")
 expand_mode = 1
 
 [node name="Latin" type="Label" parent="Master" unique_id=104565738]
 layout_mode = 0
-offset_top = 306.0
-offset_right = 220.0
-offset_bottom = 320.0
+offset_top = 232.0
+offset_right = 166.0
+offset_bottom = 246.0
 theme_type_variation = &"Gold"
 theme_override_fonts/font = SubResource("LatR4")
 theme_override_font_sizes/font_size = 10
@@ -2337,12 +2339,12 @@ horizontal_alignment = 1
 
 [node name="Name" type="Label" parent="Master" unique_id=762517992]
 layout_mode = 0
-offset_top = 320.0
-offset_right = 220.0
-offset_bottom = 344.0
+offset_top = 246.0
+offset_right = 166.0
+offset_bottom = 268.0
 theme_type_variation = &"Title"
 theme_override_fonts/font = SubResource("CnR4")
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 16
 horizontal_alignment = 1
 
 [node name="Ops" type="Panel" parent="." unique_id=1330080819]
@@ -2996,18 +2998,32 @@ offset_right = 320.0
 offset_bottom = -118.0
 grow_horizontal = 2
 grow_vertical = 0
-mouse_filter = 2
+mouse_filter = 1
 theme_type_variation = &"Toast"
 
-[node name="Label" type="Label" parent="Toast" unique_id=592057556]
+[node name="Content" type="HBoxContainer" parent="Toast"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Label" type="Label" parent="Toast/Content" unique_id=592057556]
 custom_minimum_size = Vector2(500, 0)
 layout_mode = 2
+size_flags_horizontal = 3
 theme_type_variation = &"Gold2"
 theme_override_fonts/font = SubResource("CnR4")
 theme_override_font_sizes/font_size = 16
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3
+
+[node name="Close" type="Button" parent="Toast/Content"]
+custom_minimum_size = Vector2(32, 32)
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "关闭提示"
+flat = true
+text = "×"
 
 [node name="EventDiscardMenu" type="PanelContainer" parent="." unique_id=1680324759]
 visible = false
@@ -3017,7 +3033,7 @@ offset_left = 1408.0
 offset_top = 216.0
 offset_right = 1628.0
 offset_bottom = 378.0
-theme_type_variation = &"GoldPanel"
+theme_override_styles/panel = SubResource("SB_Panel")
 
 [node name="Choices" type="VBoxContainer" parent="EventDiscardMenu" unique_id=261545214]
 layout_mode = 2
@@ -3061,11 +3077,18 @@ grow_vertical = 2
 color = Color(0.02, 0.03, 0.05, 0.8)
 
 [node name="Panel" type="Panel" parent="CardBrowser" unique_id=1223243193]
-layout_mode = 0
-offset_left = 360.0
-offset_top = 250.0
-offset_right = 1560.0
-offset_bottom = 830.0
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -600.0
+offset_top = -290.0
+offset_right = 600.0
+offset_bottom = 290.0
+grow_horizontal = 2
+grow_vertical = 2
 theme_type_variation = &"GoldPanel"
 
 [node name="Title" type="Label" parent="CardBrowser/Panel" unique_id=415749278]
@@ -3131,11 +3154,18 @@ grow_vertical = 2
 color = Color(0.02, 0.03, 0.05, 0.8)
 
 [node name="Panel" type="Panel" parent="LogBrowser" unique_id=1070926931]
-layout_mode = 0
-offset_left = 360.0
-offset_top = 160.0
-offset_right = 1560.0
-offset_bottom = 920.0
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -600.0
+offset_top = -380.0
+offset_right = 600.0
+offset_bottom = 380.0
+grow_horizontal = 2
+grow_vertical = 2
 theme_type_variation = &"GoldPanel"
 
 [node name="Title" type="Label" parent="LogBrowser/Panel" unique_id=1641007083]
@@ -3368,7 +3398,7 @@ z_index = 40
 custom_minimum_size = Vector2(252, 108)
 layout_mode = 0
 mouse_filter = 2
-theme_type_variation = &"GoldPanel"
+theme_override_styles/panel = SubResource("SB_Panel")
 
 [node name="Box" type="VBoxContainer" parent="ManaCostPreview" unique_id=1269685572]
 layout_mode = 2
@@ -3553,8 +3583,14 @@ theme_type_variation = &"Gold2"
 theme_override_font_sizes/font_size = 18
 autowrap_mode = 3
 
-[node name="OptionsRow" type="VBoxContainer" parent="ModalLayer/EffectChoice/Box" unique_id=1406995572]
+[node name="OptionsScroll" type="ScrollContainer" parent="ModalLayer/EffectChoice/Box"]
 layout_mode = 2
+size_flags_horizontal = 3
+horizontal_scroll_mode = 0
+
+[node name="OptionsRow" type="VBoxContainer" parent="ModalLayer/EffectChoice/Box/OptionsScroll" unique_id=1406995572]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
 [node name="ButtonsRow" type="HBoxContainer" parent="ModalLayer/EffectChoice/Box" unique_id=1009841970]
@@ -3708,24 +3744,37 @@ grow_vertical = 2
 
 [node name="Title" type="Label" parent="ModalLayer/PlayerSelect/Box" unique_id=9770473]
 layout_mode = 2
+size_flags_horizontal = 3
 theme_type_variation = &"Gold2"
 theme_override_font_sizes/font_size = 18
 text = "请选择目标"
+autowrap_mode = 3
 
-[node name="NameRow" type="HBoxContainer" parent="ModalLayer/PlayerSelect/Box" unique_id=337785287]
+[node name="NameRow" type="HFlowContainer" parent="ModalLayer/PlayerSelect/Box" unique_id=337785287]
 layout_mode = 2
-theme_override_constants/separation = 12
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 10
 
 [node name="ButtonsRow" type="HBoxContainer" parent="ModalLayer/PlayerSelect/Box"]
 layout_mode = 2
+theme_override_constants/separation = 12
 alignment = 2
 
 [node name="Confirm" type="Button" parent="ModalLayer/PlayerSelect/Box/ButtonsRow"]
+custom_minimum_size = Vector2(120, 44)
 layout_mode = 2
+theme_type_variation = &"GoldButtonV"
+theme_override_fonts/font = SubResource("CnR2")
+theme_override_font_sizes/font_size = 18
 text = "确认选择"
 
 [node name="Cancel" type="Button" parent="ModalLayer/PlayerSelect/Box/ButtonsRow"]
+custom_minimum_size = Vector2(120, 44)
 layout_mode = 2
+theme_type_variation = &"GhostButton"
+theme_override_fonts/font = SubResource("CnR2")
+theme_override_font_sizes/font_size = 18
 text = "取消"
 
 [node name="OpponentDrawer" type="Panel" parent="ModalLayer" unique_id=1064051215]
@@ -4249,6 +4298,7 @@ offset_top = -30.0
 offset_right = 184.0
 offset_bottom = -1.0
 z_index = 100
+show_behind_parent = false
 mouse_filter = 2
 
 [node name="Label" type="Label" parent="Templates/RivalCard/Order" unique_id=98593996]
@@ -4342,6 +4392,19 @@ offset_top = 62.0
 offset_right = 100.0
 offset_bottom = 104.0
 
+[node name="PlayerName" type="Label" parent="Templates/RivalCard"]
+layout_mode = 0
+offset_left = 105.0
+offset_top = 70.0
+offset_right = 177.0
+offset_bottom = 96.0
+clip_text = true
+text_overrun_behavior = 3
+theme_type_variation = &"Text"
+theme_override_fonts/font = SubResource("CnR1")
+theme_override_font_sizes/font_size = 12
+vertical_alignment = 1
+
 [node name="Stats" type="HBoxContainer" parent="Templates/RivalCard" unique_id=104650497]
 layout_mode = 0
 offset_left = 10.0
@@ -4429,6 +4492,7 @@ offset_top = -30.0
 offset_right = 60.0
 offset_bottom = -1.0
 z_index = 100
+show_behind_parent = false
 mouse_filter = 2
 
 [node name="Label" type="Label" parent="Templates/SelfSlot/Order" unique_id=751820334]

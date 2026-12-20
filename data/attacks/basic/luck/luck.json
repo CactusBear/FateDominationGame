@@ -19,15 +19,13 @@
 	"effects": [
 		{
 			"effect_name": "luck_ignore_defeat",
-			"shown_effect_name": "你本回合无视【直接败北】效果（如果在行动阶段就受到【直接败北】效果，则不能打出此卡。）",
+			"shown_effect_name": "战斗阶段：你本回合无视【直接败北】效果（如果在行动阶段就受到【直接败北】效果，则不能打出此卡。）",
 			"time_points": [
-				"self_played_card",
-				"self_card_revealed"
+				"self_battle_phase"
 			],
 			"priority": 0,
-			"is_pure_passive": true,
+			"is_pure_passive": false,
 			"is_residue": false,
-			"source_bound": true,
 			"need_activate": true,
 			"effect_numbers": [],
 			"funcs": [
@@ -35,24 +33,37 @@
 					"func_name": "remove_defeat",
 					"parameters": [],
 					"var_index": -1
-				}
-			]
-		},
-		{
-			"effect_name": "luck_ignore_defeat_this_round",
-			"shown_effect_name": "",
-			"time_points": [
-				"self_before_defeat"
-			],
-			"priority": 0,
-			"is_pure_passive": true,
-			"is_residue": false,
-			"need_activate": true,
-			"effect_numbers": [],
-			"funcs": [
+				},
 				{
-					"func_name": "cancel_pending_action",
-					"parameters": [],
+					"func_name": "schedule_effect_on_time_point",
+					"parameters": [
+						[
+							"self_before_defeat"
+						],
+						[
+							{
+								"func_name": "cancel_pending_action",
+								"parameters": [],
+								"var_index": -1
+							}
+						],
+						0,
+						false,
+						[
+							"day_end"
+						]
+					],
+					"var_index": 0
+				},
+				{
+					"func_name": "set_property",
+					"parameters": [
+						{
+							"self_var": 0
+						},
+						"_remove_after_trigger",
+						false
+					],
 					"var_index": -1
 				}
 			]

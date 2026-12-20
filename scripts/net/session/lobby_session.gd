@@ -7,6 +7,7 @@ const HostIdentityRequestCodec = preload("res://scripts/net/identity/host_identi
 const ContentEnvironmentScope = preload("res://scripts/system/global/content_environment.gd")
 const RestoreOps = preload("res://scripts/net/session/lobby_session_restore_ops.gd")
 const RecoveryLoader = preload("res://scripts/net/session/recovery_state_loader.gd")
+const LobbyMatchProjection = preload("res://scripts/net/session/lobby_match_projection.gd")
 const RECOVERY_SCHEMA_VERSION:int = 2
 const APPROVED_DATA_SNAPSHOT_VERSION:int = 1
 const MATCH_COMMAND_RESULT_VERSION:int = 1
@@ -2028,23 +2029,7 @@ func _disconnected_players() -> Array:
 	return players
 
 func _match_actions_base(peer: int) -> Dictionary:
-	var waiting:Array = _disconnected_players()
-	match_exit.synchronize(self)
-	var actions:Dictionary = match_authority.actions_for(peer) if waiting.is_empty() and not management_paused and not match_exit.blocked() else {}
-	actions["exit_vote"] = match_exit.projection(peer, peer == room.owner)
-	actions["management_paused"] = management_paused
-	var names:Array = []
-	for pid in waiting:
-		names.append(str(GameData.player_data_library[pid].get("player_name", "玩家")))
-	actions["connection_wait"] = {"paused":not waiting.is_empty(), "players":waiting, "names":names}
-	var status: Dictionary = EffectManager.runtime_guard_status()
-	# 只有当前房主收到异常效果归属，其他连接仅知道等待状态。
-	actions["guard"] = {"paused": status.paused, "can_continue": status.paused and peer == room.owner and not management_paused and not match_exit.blocked()}
-	if status.paused and peer == room.owner:
-		actions["guard"]["diagnostic"] = match_authority.guard_diagnostic()
-	if peer == room.owner and match_authority.recorder != null:
-		actions["recording"] = {"active":match_authority.recorder._recording, "error":match_authority.recorder.error}
-	return actions
+	return LobbyMatchProjection.base_actions(self, peer)
 
 func _bind_match() -> void:
 	_match_inbox.bind_local(match_authority.observer_for(1))
@@ -2057,10 +2042,17 @@ func _bind_match() -> void:
 func request_republish() -> void:
 	_publish_match()
 
+func _seat_name(pid:int, fallback:String) -> String:
+	return LobbyMatchProjection.seat_name(self, pid, fallback)
+
+func _bind_room_names(state:Dictionary) -> void:
+	LobbyMatchProjection.bind_room_names(self, state)
+
 func _publish_match() -> void:
 	if _restore_failed_closed or _restore_in_progress or _begin_in_progress: return
 	match_exit.synchronize(self)
 	var state: Dictionary = match_authority.view_for(1)
+	_bind_room_names(state)
 	var pending: Dictionary = match_authority.pending_for(1)
 	if not _match_inbox.accept_local_state(_map_assets(state, true) if data_revision > 0 else state, pending):
 		error = "权威待答视图无效，未发布"
@@ -2072,6 +2064,7 @@ func _publish_match() -> void:
 	for peer in _peers:
 		if room.members.has(peer):
 			state = match_authority.view_for(peer)
+			_bind_room_names(state)
 			pending = match_authority.pending_for(peer)
 			var sent: Error = _send(peer, {"kind": "match_view", "state": _map_assets(state, true) if data_revision > 0 else state, "pending": _map_assets(pending, true) if data_revision > 0 else pending, "actions": _match_actions_for(peer, int(state.get("seq", -1)), state)}, 1)
 			if sent != OK:

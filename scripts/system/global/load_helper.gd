@@ -3,6 +3,7 @@ extends RefCounted
 const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 const Assets = preload("res://scripts/system/global/load_helper_assets.gd")
 const Scripts = preload("res://scripts/system/global/load_helper_scripts.gd")
+const EffectLoadDefaults = preload("res://scripts/system/global/effect_load_defaults.gd")
 
 
 #卡牌 JSON 加载的共享工具类：数字解析、效果解析、func_name 转类名、卡背解析。
@@ -282,16 +283,7 @@ static func load_effects(effects:Array, from, source_context:Variant = null) -> 
 				return []
 		# 出生条目拍的是构造那一刻的默认值；下面这些字段是出生后才赋，赋完由 report_declared_fields 补报。
 		var born_before: Dictionary = effect.declared_field_values()
-		#强制结算与来源牌激活是独立条件；未声明时保持原有纯被动语义。
-		effect._need_activate = bool(eff.get("need_activate", not is_pure_passive))
-		effect._allow_while_concealed = bool(eff.get("allow_while_concealed", false))
-		effect._source_bound = bool(eff.get("source_bound", false))
-		effect._expire_time_points.assign(eff.get("expire_time_points", []) as Array)
-		effect._shown_name = eff.get("shown_effect_name", "")
-		effect._power_query.assign(eff.get("power_query", []).duplicate(true))
-		#time_points默认OR(命中任一即触发)；写 require_all_time_points:true 改为AND，
-		#要求列出的时点全部同时成立（如"高潮回合"且"自己的行动阶段"）
-		effect._time_points_require_all = eff.get("require_all_time_points", false)
+		EffectLoadDefaults.apply(effect, eff, is_pure_passive)
 		effect.from = from
 		effect.set_numbers(nums)
 		effect.set_using_numbers(nums)

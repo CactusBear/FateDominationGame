@@ -1,6 +1,7 @@
 extends RefCounted
 
 const SharedViewSections = preload("res://scripts/game_scene/battle_io/shared_view_sections.gd")
+const ConnectionWaitPresenter = preload("res://scripts/net/ui/connection_wait_presenter.gd")
 
 ## 仅消费会话过滤视图；不得查询 GameData、EffectManager 或执行规则。
 var board: Control
@@ -134,7 +135,12 @@ func player_view(pid: int) -> Dictionary:
 			return player
 	return {}
 
-func power_lines(player: Dictionary) -> Array[String]:
+signal self_power_changed
+var _self_breakdown: Dictionary = {}
+
+func power_lines(player: Dictionary, include_selected_preview: bool = false) -> Array[String]:
+	if include_selected_preview and not player.is_empty() and player.id == _mine.get("id", -1):
+		return SharedViewSections.power_lines({"power_breakdown": _self_breakdown})
 	return SharedViewSections.power_lines(player)
 
 func update_drawer(opponent: Control = null) -> void:
@@ -256,6 +262,9 @@ func _refresh_selection_feedback() -> void:
 	board._render_group_cost_preview(board._read_group_preview(), input_available())
 	var breakdown: Dictionary = preview.get("power_breakdown", {}) if valid else _mine.get("power_breakdown", {})
 	SharedViewSections.render_self_power(board.get_node("Self/Stats"), _mine, breakdown)
+	if _self_breakdown != breakdown:
+		_self_breakdown = breakdown.duplicate()
+		self_power_changed.emit()
 
 
 func _bind_action_hint(view: Dictionary, actor: Dictionary) -> void:
@@ -266,7 +275,8 @@ func _bind_action_hint(view: Dictionary, actor: Dictionary) -> void:
 		for location in area.locations:
 			if location.id == actor.get("location", -1):
 				area_name = area.name
-	var text: String = "对局已结束" if view.game_over else ("轮到你行动" if actor.get("id", -1) == view.observer else actor.get("master", {}).get("name", actor.get("player_name", "")) + " 正在行动")
+	var actor_name := str(actor.get("master", {}).get("name", actor.get("player_name", "玩家")))
+	var text: String = "对局已结束" if view.game_over else ("轮到你行动" if actor.get("id", -1) == view.observer else actor_name + " 正在行动")
 	if not view.game_over:
 		text += " · " + board._phase_cn(view.phase) + "阶段" + (" · " + area_name if not area_name.is_empty() else "")
 	board._set_text(hint, "Main", text)
@@ -281,23 +291,7 @@ func _selection_changed() -> void:
 
 
 func _refresh_connection_wait() -> void:
-	var waiting:Dictionary = session.read_actions().get("connection_wait", {})
-	var panel:Control = board.get_node("NetworkChoices/ConnectionWait")
-	var lost:bool = session.resume_connection_lost()
-	var management_paused:bool = session.read_actions().get("management_paused",false)
-	panel.visible = waiting.get("paused", false) or lost or management_paused or not session.lan_restore_result.is_empty()
-	var message:Label = panel.get_node("Margin/Row/Message")
-	message.text = "对局已暂停\n等待重新连接\n" + "、".join(PackedStringArray(waiting.get("names", [])))
-	if management_paused:
-		message.text = "管理员已暂停对局" + ("\n等待重新连接\n" + "、".join(PackedStringArray(waiting.get("names", []))) if waiting.get("paused",false) else "")
-	if lost:
-		message.text = "正在重新连接" if session.is_reconnecting() or session.transport.is_connecting() else "与房主连接中断"
-		if not session.error.is_empty(): message.text += "\n" + session.error
-	if not session.lan_restore_result.is_empty(): message.text = session.lan_restore_result
-	var button:Button = panel.get_node("Margin/Row/Reconnect")
-	button.visible = lost and session.reconnect_available()
-	button.disabled = not session.can_reconnect()
-	_refresh_inheritance_targets()
+	ConnectionWaitPresenter.refresh(self)
 
 ## 原身份与继承者分别选择；这里仅从公开房间视图取原身份标签。
 func _refresh_inheritance_targets() -> void:
@@ -538,7 +532,8 @@ func _bind_hand() -> void:
 	var center: float = portrait.get_center().x
 	board._layout_held_group(entries_by_zone.servant, "ZoneCard", board.get_node("Self").get_rect().end.x + board.HELD_GAP, portrait.position.x - board.HELD_GAP, "zone")
 	board._layout_held_group(entries_by_zone.master, "ZoneCard", portrait.end.x + board.HELD_GAP, board.get_node("Ops/PlayButton").get_global_rect().position.x - board.HELD_GAP, "zone")
-	board._layout_held_group(entries_by_zone.hand, "HandCard", center - portrait.size.x * 0.9, center + portrait.size.x * 0.9, "hand")
+	var hand_half: float = maxf(portrait.size.x * 0.9, 198.0)
+	board._layout_held_group(entries_by_zone.hand, "HandCard", center - hand_half, center + hand_half, "hand")
 	board._update_held_cards(0.0)
 
 func default_area_index() -> int:

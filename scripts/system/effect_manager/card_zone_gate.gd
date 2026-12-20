@@ -42,7 +42,7 @@ const UNPLACED_TRIGGER_POINTS := [
 ]
 
 
-# 识别独立规则/延迟/子选择载体：不归属卡牌自身 _effects 且为一次性临时效果，
+# 识别独立规则/延迟/子选择载体：不归属卡牌自身 _effects 的一次性或限时临时效果，
 # 例如 ScheduleEffectOnTimePoint（scheduled_effect）与 AskPlayerOption（空时点子选择）。
 # ActivateEffect 克隆的他方卡牌效果带有原效果名与时点，仍遵守原卡的牌区与状态门禁。
 static func is_detached_rule_effect(effect:BaseEffect, owner) -> bool:
@@ -53,7 +53,10 @@ static func is_detached_rule_effect(effect:BaseEffect, owner) -> bool:
 	var card:BaseHandCard = owner as BaseHandCard
 	if card._effects.has(effect):
 		return false
-	return effect._remove_after_trigger and (effect._name == "scheduled_effect" or effect._time_points.is_empty())
+	if effect._name == "scheduled_effect":
+		# 有到期时点的重复监听也独立于原牌，直到时点派发器将其注销。
+		return effect._remove_after_trigger or not effect._expire_time_points.is_empty()
+	return effect._remove_after_trigger and effect._time_points.is_empty()
 
 
 # 只读定位 BaseHandCard 的当前牌区，绝不调用创建式 get_player_data。

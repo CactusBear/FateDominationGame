@@ -24,7 +24,7 @@ var _seen_notice_ids: Dictionary = {}
 var _scroll_armed: bool = false
 var _last_area_index: int = -1
 var _last_selected_sig: String = ""
-var _last_toast_gen: int = 0
+var _last_toast_text: String = ""
 var _intro_batch := -1
 var _report_batch := -1
 var _was_effect_result_visible: bool = false
@@ -63,7 +63,7 @@ static func attach(board: Control, sfx_manager: Node) -> BattleSfxBridge:
 func _setup() -> void:
 	if _board == null or not is_instance_valid(_board):
 		return
-	_last_toast_gen = int(_board.get("_toast_generation") if _board.get("_toast_generation") != null else 0)
+	_last_toast_text = _read_visible_toast_text()
 	_bind_session_if_needed()
 	_poll_snapshot()
 	_poll_board_ui(true)
@@ -211,13 +211,11 @@ func _poll_board_ui(initial: bool) -> void:
 			_emit_ui_sfx(SfxIds.CARD_HOVER_SELECT)
 
 	# 3. 警告类 Toast 提示 -> UI-05
-	var toast_gen := int(_board.get("_toast_generation") if _board.get("_toast_generation") != null else 0)
-	if toast_gen != _last_toast_gen:
-		_last_toast_gen = toast_gen
-		if not initial:
-			var toast_label := _board.get_node_or_null("Toast/Label") as Label
-			if toast_label != null and Differ.is_warning_toast(toast_label.text):
-				_emit_ui_sfx(SfxIds.UI_ERROR_WARN)
+	var toast_text := _read_visible_toast_text()
+	if toast_text != _last_toast_text:
+		_last_toast_text = toast_text
+		if not initial and not toast_text.is_empty() and Differ.is_warning_toast(toast_text):
+			_emit_ui_sfx(SfxIds.UI_ERROR_WARN)
 
 	# 4. 主动能力结算弹窗 / 抉择窗口弹出 -> UI-06
 	var result_modal := _board.get_node_or_null("ModalLayer/EffectResult") as Control
@@ -235,7 +233,7 @@ func _poll_board_ui(initial: bool) -> void:
 		if not prompt_sig.is_empty() and was_empty:
 			_emit_match_sfx(SfxIds.UI_NOTIFY)
 
-	# 开场铃和战报分开触发，胜利由 BGM 播放，避免短曲叠加和压低音量。
+	# 地图动画播放开场铃，战报揭晓时每批只播一次本方胜负音效。
 	if not _board.get("_broadcast_active"):
 		_intro_batch = -1
 		_report_batch = -1
@@ -248,8 +246,18 @@ func _poll_board_ui(initial: bool) -> void:
 	elif batch != _report_batch:
 		_report_batch = batch
 		var verdict := Differ.resolve_battle_verdict(_prev_view)
-		if not initial and not _is_replay() and verdict != SfxIds.BATTLE_WIN:
+		if not initial and not _is_replay():
 			_emit_match_sfx(verdict)
+
+
+func _read_visible_toast_text() -> String:
+	var toast := _board.get_node_or_null("Toast") as Control
+	if toast == null or not toast.visible:
+		return ""
+	var toast_label := toast.get_node_or_null("Content/Label") as Label
+	if toast_label == null:
+		toast_label = toast.get_node_or_null("Label") as Label
+	return toast_label.text if toast_label != null else ""
 
 
 func _bind_hand_slot_hovers() -> void:

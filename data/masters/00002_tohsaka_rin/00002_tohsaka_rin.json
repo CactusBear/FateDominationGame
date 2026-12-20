@@ -242,7 +242,7 @@
 	},
 	{
 	  "effect_name": "placeholder_absolute_order_penalty",
-	  "shown_effect_name": "绝对服从的命令 - 若你以该令咒获得了魔力，战斗阶段结束后，你失去4点魔力",
+	  "shown_effect_name": "绝对服从的命令 - 第一回合，若你至少一次选择用令咒获得魔力，战斗阶段结束后失去4点魔力。无论选择几次，只扣一次。",
 	  "time_points": [
         "self_battle_phase_end"
 	  ],
@@ -414,6 +414,7 @@
 		"effects": [
 		  {
 			"effect_name": "jewel_sorcery_action",
+			"activation_prompt": "never",
 "is_manual": true,
 			"shown_effect_name": "行动阶段：选择一项本回合没有选择过的选项",
 			"time_points": [
@@ -785,6 +786,7 @@
 		  },
 		  {
 			"effect_name": "jewel_sorcery_climax",
+			"activation_prompt": "never",
 "is_manual": true,
 			"shown_effect_name": "高潮回合的行动阶段：可以选择相同的选项，每个选项至多3次，共计9次",
 			"time_points": [

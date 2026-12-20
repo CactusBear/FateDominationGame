@@ -28,24 +28,6 @@ static func resolve_battle_area(resolver, area:BaseMapArea, player_ids:Array, re
 	if str(override.get("mode", "")) == "losers_only":
 		effective_ids = excluded_ids
 
-	if effective_ids.is_empty() and override_winners.is_empty():
-		result["draw_areas"].append(area._area_name)
-		if not resolver._record_battle(area, player_ids, [], result):
-			return false
-		var event_score:int = 0
-		for event:BaseEvent in area._events:
-			if not resolver._battle_is_current(result):
-				return false
-			event_score += (event._score as BaseNumber).number
-		var competition_score:int = (area._score as BaseNumber).number if player_ids.size() >= 2 else 0
-		result["details_by_area"][area._area_name] = {
-			"players": player_ids.duplicate(), "effective_players": [],
-			"powers": {}, "winners": [], "is_draw": true, "highest_power": 0,
-			"event_score": event_score, "competition_score": competition_score,
-			"total_score": event_score + competition_score, "score_gained": {}
-		}
-		return true
-
 	var highest_power = null
 	var winners:Array = []
 	var powers:Dictionary = {}
@@ -71,11 +53,11 @@ static func resolve_battle_area(resolver, area:BaseMapArea, player_ids:Array, re
 					return false
 				if !winners.has(id):
 					winners.append(id)
-	if winners.is_empty():
+	var is_draw := winners.size() > 1
+	if is_draw:
 		result["draw_areas"].append(area._area_name)
-
-	if not resolver._record_battle(area, player_ids, winners, result, powers):
-		return false
+	if not winners.is_empty():
+		result["winners_by_area"][area._area_name] = winners.duplicate()
 
 	var total_score:int = 0
 	for event:BaseEvent in area._events:
@@ -86,17 +68,30 @@ static func resolve_battle_area(resolver, area:BaseMapArea, player_ids:Array, re
 	if has_opponent:
 		total_score += (area._score as BaseNumber).number
 
-	if winners.size() == 1:
-		var winner_id:int = winners[0]
-		var rep_id:int = GameDataManager.represented_id(winner_id)
-		if not resolver._award_score(total_score, rep_id, result):
-			return false
-		TimePointChecker.dynamic_time_point([TimePoints.BATTLE_WIN], rep_id, null, resolver._context)
-		if not resolver._battle_is_current(result):
-			return false
-		result["winners_by_area"][area._area_name] = [winner_id]
-	elif winners.size() > 1:
-		var split_score:int = ceili(float(total_score) / winners.size())
+	result["details_by_area"][area._area_name] = {
+		"players": player_ids.duplicate(),
+		"effective_players": effective_ids.duplicate(),
+		"powers": powers.duplicate(),
+		"winners": winners.duplicate(),
+		"is_draw": is_draw,
+		"highest_power": highest_power if highest_power != null else 0,
+		"event_score": total_score - ((area._score as BaseNumber).number if has_opponent else 0),
+		"competition_score": (area._score as BaseNumber).number if has_opponent else 0,
+		"total_score": total_score,
+		"score_gained": {}
+	}
+	return true
+
+
+# 所有区域已完成判胜，才允许奖励或时点改变玩家状态。
+static func apply_battle_result(resolver, area:BaseMapArea, result:Dictionary) -> bool:
+	var detail:Dictionary = result["details_by_area"][area._area_name]
+	var player_ids:Array = detail.players
+	var winners:Array = detail.winners
+	if not resolver._record_battle(area, player_ids, winners, result, detail.powers):
+		return false
+	if not winners.is_empty():
+		var split_score:int = ceili(float(detail.total_score) / winners.size())
 		for winner_id in winners:
 			if not resolver._battle_is_current(result):
 				return false
@@ -106,19 +101,6 @@ static func resolve_battle_area(resolver, area:BaseMapArea, player_ids:Array, re
 			TimePointChecker.dynamic_time_point([TimePoints.BATTLE_WIN], rep_id, null, resolver._context)
 			if not resolver._battle_is_current(result):
 				return false
-		result["winners_by_area"][area._area_name] = winners
-	result["details_by_area"][area._area_name] = {
-		"players": player_ids.duplicate(),
-		"effective_players": effective_ids.duplicate(),
-		"powers": powers.duplicate(),
-		"winners": winners.duplicate(),
-		"is_draw": winners.size() > 1,
-		"highest_power": highest_power if highest_power != null else 0,
-		"event_score": total_score - ((area._score as BaseNumber).number if has_opponent else 0),
-		"competition_score": (area._score as BaseNumber).number if has_opponent else 0,
-		"total_score": total_score,
-		"score_gained": {}
-	}
 
 	for id in player_ids:
 		if not resolver._battle_is_current(result):

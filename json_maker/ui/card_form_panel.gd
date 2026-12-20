@@ -332,9 +332,9 @@ func _choice_field(row:HBoxContainer, obj:Dictionary, key:String, field:Dictiona
 				items.append({"v": str(it.get("value", it.id)), "shown": str(it.shown) if str(it.shown) != "" else str(it.id)})
 	else:
 		for c in field.get("choices", []):
-			items.append({"v": str(c), "shown": _choice_shown(str(c))})
+			items.append({"v": str(c), "shown": field.get("choice_labels", {}).get(str(c), _choice_shown(str(c)))})
 	if not req:
-		menu.add_item("未设")
+		menu.add_item(str(field.get("unset_label", "未设")))
 		menu.set_item_metadata(0, "")
 	var cur = str(obj.get(key, ""))
 	var matched := (cur == "" and not req)

@@ -12,16 +12,21 @@ static func alive_ids(view: Dictionary) -> Array:
 
 static func apply_order(card: Control, order_num: int, acting: bool, is_self: bool) -> void:
 	card.clip_contents = false
-	var badge: Control = card.get_meta("turn_order_overlay") as Control if card.has_meta("turn_order_overlay") else null
-	if not is_instance_valid(badge):
+	var badge: Control = null
+	if card.has_meta("turn_order_overlay"):
+		var raw_badge: Variant = card.get_meta("turn_order_overlay")
+		if is_instance_valid(raw_badge) and raw_badge is Control:
+			badge = raw_badge
+	if badge == null:
 		badge = Badge.new()
 		badge.name = "OrderOverlay_%d" % int(card.get_instance_id())
 		badge.size = Vector2(60.0 if is_self else 184.0, 29.0)
 		badge.z_index = 500
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var root := card.get_tree().current_scene as Control
+		# 战板 _ready 期间 tree.current_scene 仍是即将 queue_free 的旧场景，必须挂在卡片所属战板下。
+		var root: Control = card.get_parent().get_parent() as Control if card.get_parent() != null else null
 		if root == null:
-			root = card.get_parent().get_parent() as Control
+			root = card.get_tree().current_scene as Control
 		root.add_child(badge)
 		var label := Label.new()
 		label.name = "Label"
@@ -33,7 +38,10 @@ static func apply_order(card: Control, order_num: int, acting: bool, is_self: bo
 		label.add_theme_color_override("font_color", Color("d9c6a2"))
 		badge.add_child(label)
 		card.set_meta("turn_order_overlay", badge)
-		card.tree_exiting.connect(badge.queue_free, CONNECT_ONE_SHOT)
+		var cleanup := func() -> void:
+			if is_instance_valid(badge):
+				badge.queue_free()
+		card.tree_exiting.connect(cleanup, CONNECT_ONE_SHOT)
 	var source_badge := card.get_node_or_null("Order") as Control
 	if source_badge != null:
 		source_badge.hide()

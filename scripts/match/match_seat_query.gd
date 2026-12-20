@@ -124,7 +124,7 @@ func actions(seat: int) -> Dictionary:
 	# required：该效果被「尚未满足的行动完成要求」指名（如必须使用令咒）。只有当前轮到本座位时才有意义
 	var required: Array = ActionRules.required_effects(seat) if GameProgress.current_player_id == seat else []
 	for effect in EffectManager.manual_activations(seat):
-		result.effects.append({"id": builder.ids.id_for(effect), "label": effect.get_shown_name(), "source_name": _effect_source_name(effect), "required": required.has(effect)})
+		result.effects.append({"id": builder.ids.id_for(effect), "label": effect.get_shown_name(), "source_name": _effect_source_name(effect), "required": required.has(effect), "activation_prompt": effect._activation_prompt})
 	for card in RegularPlay.candidates(seat):
 		var modes: Array = flip_modes(seat, card)
 		if not modes.is_empty():

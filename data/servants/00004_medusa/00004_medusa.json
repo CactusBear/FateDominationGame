@@ -2,7 +2,6 @@
   "servant_name": "medusa",
   "shown_servant_name": "美杜莎",
   "servant_class": "rider",
-  "header_img": "00004_medusa_header.png",
   "servant_card_img": "00004_medusa_cd.png",
   "effects": [],
   "specials": {
@@ -980,18 +979,10 @@
 								],
 								"var_index": 6
 							  },
-							  {
-								"func_name": "get_cards_by_attributes_fr_arr",
-								"parameters": [
-								  [
-                                    "magic"
-								  ],
-								  {
-									"self_var": 6
-								  }
-								],
-								"var_index": 2
-							  },
+							  {"func_name": "store_value", "parameters": [null], "var_index": 7},
+							  {"func_name": "log_field_values", "parameters": [{"actor": {"self_var": 7}, "tags": ["play", "add_to_attack"], "data": {"concealed": false}}, 0, "object"], "var_index": 8},
+							  {"func_name": "merge_arrays", "parameters": [{"self_var": 6}, {"self_var": 8}], "var_index": 9},
+							  {"func_name": "get_cards_by_attributes_fr_arr", "parameters": [["magic"], {"self_var": 9}], "var_index": 2},
 							  {
 								"func_name": "array_length",
 								"parameters": [

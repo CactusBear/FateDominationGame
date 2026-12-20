@@ -203,13 +203,15 @@ func _finish_effect(effect:BaseEffect, applied:bool, state_before:Dictionary, ru
 	if not rt.mod_execution_origin._accept_run_source(run): return false
 	# 手动发动即使没有产生即时数值变化，也要给玩家交代结算结果。
 	# applied 只表示执行了写入型函数，不表示玩家没有确认发动。
-	var changes:Array = RuleDiffFormatter.diff_rule_state(state_before, RuleDiffFormatter.capture_rule_state()) if not state_before.is_empty() else []
-	if applied or effect._is_manual:
+	var changes: Array = RuleDiffFormatter.diff_rule_state(state_before, RuleDiffFormatter.capture_rule_state()) if not state_before.is_empty() else []
+	var source = effect.from.get_ref() if effect.from is WeakRef else effect.from
+	var keep_source_hidden: bool = not effect._reveal_source_on_effect and source is BaseCard and not (source as BaseCard)._is_revealed
+	if (applied or effect._is_manual) and not keep_source_hidden:
 		if effect._is_manual or not run.get("standalone_message", false):
 			rt.mod_announcements._announce_effect(effect, changes if effect._is_manual else [])
 		if not rt.mod_execution_origin._accept_run_source(run): return false
 	#隐藏牌的纯「被动：」只在这次执行真的改变了规则局面时才展示（没变就不暴露、不推消息）
-	if not changes.is_empty():
+	if not changes.is_empty() and not keep_source_hidden:
 		rt.mod_matching_filter._show_changed_hidden_passive(effect)
 	#效果结算完：派发 effect_end（"受到他人能力影响后"类监听）。来源就是这条效果，
 	#监听者用 query_log 查最近一条 time_point 日志的 object 取到它

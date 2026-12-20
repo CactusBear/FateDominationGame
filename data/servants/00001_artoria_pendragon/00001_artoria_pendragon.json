@@ -2,7 +2,6 @@
 	"servant_name": "artoria_pendragon",
 	"shown_servant_name": "阿尔托莉雅·潘德拉贡",
 	"servant_class": "saber",
-	"header_img": "00001_artoria_pendragon_header.png",
 	"servant_card_img": "00001_artoria_pendragon_cd.png",
 	"effects": [],
 	"specials": {
@@ -275,6 +274,7 @@
 				"effects": [
 					{
 						"effect_name": "wind_barrier_cost",
+						"reveal_source_on_effect": false,
 						"shown_effect_name": "若你的真名隐藏，此牌的魔力消耗-2",
 						"time_points": [
 							"game_start",

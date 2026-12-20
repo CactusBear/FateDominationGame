@@ -102,6 +102,8 @@ static func write(object:Object, owner:String, name:String, value) -> bool:
 		"BaseEffect._time_points_require_all": object._time_points_require_all = value
 		"BaseEffect._funcs": object._funcs = value
 		"BaseEffect._is_pure_passive": object._is_pure_passive = value
+		"BaseEffect._reveal_source_on_effect": object._reveal_source_on_effect = value
+		"BaseEffect._activation_prompt": object._activation_prompt = value
 		"BaseEffect._source_bound": object._source_bound = value
 		"BaseEffect._expire_time_points": object._expire_time_points = value
 		"BaseEffect._need_activate": object._need_activate = value

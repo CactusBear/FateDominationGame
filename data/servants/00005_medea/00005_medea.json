@@ -2,7 +2,6 @@
   "servant_name": "medea",
   "shown_servant_name": "美狄亚",
   "servant_class": "caster",
-  "header_img": "00005_medea_header.png",
   "servant_card_img": "00005_medea_cd.png",
   "effects": [],
   "specials": {
@@ -28,6 +27,7 @@
         "effects": [
           {
             "effect_name": "base_construction_dynamic_cost",
+            "reveal_source_on_effect": false,
             "shown_effect_name": "此牌费用为X，X为16-（当前回合数×2）",
             "time_points": [
               "self_card_cost_calculated"
@@ -114,6 +114,7 @@
           },
 {
             "effect_name": "base_construction_round_cost",
+            "reveal_source_on_effect": false,
             "shown_effect_name": "",
             "time_points": ["day_start"],
             "priority": 0,

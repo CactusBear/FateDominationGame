@@ -16,7 +16,8 @@ func start(tree:SceneTree, session, folder:String, id:String, update:Callable) -
 		_finish('disconnected','已断线，未请求权威端')
 		return
 	_publish('pending','等待权威端')
-	timer = tree.create_timer(8.0,true,false,true)
+	# 权威端需读回校验复现副本并写完整快照，长局可能超过 8 秒。
+	timer = tree.create_timer(30.0,true,false,true)
 	timer.timeout.connect(_timeout)
 	session.feedback_result.connect(_result)
 	if session.request_feedback(id)!=OK and timer != null: _finish('unavailable','权威端请求未发出')

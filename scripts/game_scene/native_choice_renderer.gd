@@ -7,7 +7,8 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 	if board._effect_modal == null:
 		return
 	var desc_lbl := board._effect_modal.get_node_or_null("Box/Desc") as Label
-	var options_row := board._effect_modal.get_node_or_null("Box/OptionsRow") as VBoxContainer
+	var options_scroll := board._effect_modal.get_node_or_null("Box/OptionsScroll") as ScrollContainer
+	var options_row := _effect_options_row(board)
 	var btn_confirm := board._effect_modal.get_node_or_null("Box/ButtonsRow/BtnConfirm") as Button
 	var btn_cancel := board._effect_modal.get_node_or_null("Box/ButtonsRow/BtnCancel") as Button
 	if desc_lbl == null:
@@ -23,6 +24,9 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 	if has_options:
 		var is_multi: bool = bool(prompt.get("multi", false))
 		desc_lbl.text = _cost_line(ChoiceFormatter.active_choice_desc(prompt), prompt)
+		if options_scroll:
+			options_scroll.visible = true
+			options_scroll.scroll_vertical = 0
 		if options_row:
 			board._clear(options_row)
 			options_row.visible = true
@@ -38,9 +42,12 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 				if is_multi:
 					var row := HBoxContainer.new()
 					row.name = "OptRow_%d" % i
+					row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 					var cb := CheckBox.new()
 					cb.text = opt_name
 					cb.name = "Opt_%d" % i
+					cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					cb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 					cb.disabled = not available
 					cb.toggled.connect(func(_checked: bool) -> void: board._refresh_effect_confirm_state(options_row, btn_confirm))
 					row.add_child(cb)
@@ -51,8 +58,11 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 					# 单选带数量：选好数量再点确认，不是点了就走
 					var row := HBoxContainer.new()
 					row.name = "OptRow_%d" % i
+					row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 					var lbl := Label.new()
 					lbl.text = opt_name
+					lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 					row.add_child(lbl)
 					var spin: SpinBox = board._build_quantity_spinbox(opt["quantity_range"], i)
 					row.add_child(spin)
@@ -66,6 +76,8 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 					var opt_btn := Button.new()
 					opt_btn.text = opt_name
 					opt_btn.custom_minimum_size = Vector2(0, 38)
+					opt_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					opt_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 					opt_btn.disabled = not available
 					opt_btn.pressed.connect(pick.bind(i))
 					options_row.add_child(opt_btn)
@@ -74,6 +86,8 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 			btn_confirm.text = "确认发动"
 			board._refresh_effect_confirm_state(options_row, btn_confirm)
 	else:
+		if options_scroll:
+			options_scroll.visible = false
 		if options_row:
 			options_row.visible = false
 			board._clear(options_row)
@@ -84,10 +98,16 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 		desc_lbl.text = _cost_line(ChoiceFormatter.active_choice_desc(prompt), prompt)
 	board._open_confirmation_panel(board._effect_modal)
 
+static func _effect_options_row(board: Control) -> VBoxContainer:
+	var rows := board._effect_modal.get_node_or_null("Box/OptionsScroll/OptionsRow") as VBoxContainer
+	return rows if rows != null else board._effect_modal.get_node_or_null("Box/OptionsRow") as VBoxContainer
+
 ## 只将已声明可用的勾选项转为命令参数；count=一次勾选，不把quantity当次数。
 static func active_choices(board: Control, prompt: Dictionary) -> Array:
 	var choices: Array = []
-	var rows: Control = board._effect_modal.get_node("Box/OptionsRow")
+	var rows: Control = _effect_options_row(board)
+	if rows == null:
+		return choices
 	for i in prompt.options.size():
 		var option: Dictionary = prompt.options[i]
 		if not option.available or i >= rows.get_child_count(): continue
@@ -128,7 +148,8 @@ static func players(board: Control, prompt: Dictionary, names: Dictionary, submi
 	confirm.visible = not instant
 	confirm.disabled = prompt.min > 0
 	decline.visible = bool(prompt.allow_cancel)
-	decline.pressed.connect(cancel)
+	if cancel.is_valid():
+		decline.pressed.connect(cancel)
 	var selected: Array = []
 	for pid in prompt.players:
 		var button := Button.new()
@@ -145,11 +166,7 @@ static func players(board: Control, prompt: Dictionary, names: Dictionary, submi
 		)
 		row.add_child(button)
 	confirm.pressed.connect(func() -> void: submit.call(selected.duplicate()))
-	panel.show()
-	board._fit_confirmation_panel(panel)
-	var vp: Vector2 = board.get_viewport_rect().size
-	panel.position = Vector2(maxf(0.0,(vp.x-panel.size.x)*0.5),vp.y*0.2)
-	board._raise_modal(panel)
+	board._open_confirmation_panel(panel)
 
 static func choice_card(board: Control, slot: TextureRect, card) -> void:
 	if card is Dictionary and card.get("visible",false):

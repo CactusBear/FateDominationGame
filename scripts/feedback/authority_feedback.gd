@@ -58,11 +58,23 @@ func save(session,id:String,logger) -> bool:
 	var state := summary(session)
 	state.id = id
 	state.program = session.program_version()
-	state.reproduction = preload('reproduction.gd').capture(session.match_authority,target,id)
+	# 大局采集可能跨过 ENet 超时。只维护原生连接，不取业务包或重入规则。
+	var maintenance := Callable()
+	if session.dedicated:
+		var link = session.transport
+		var next := [0]
+		maintenance = func() -> bool:
+			var now := Time.get_ticks_msec()
+			if now >= next[0]:
+				next[0] = now + 100
+				link.keep_alive()
+			return true
+	state.reproduction = preload('reproduction.gd').capture(session.match_authority,target,id,maintenance)
 	if session.match_authority.started:
 		var snapshot = load('res://scripts/feedback/authority_snapshot.gd')
 		if snapshot == null: return false
-		state.match = snapshot.collect(session)
+		state.match = snapshot.collect(session,maintenance)
 		if not state.match is Dictionary or state.match.is_empty(): return false
 	var logged := Files.write(target.path_join('console.log'),logger.snapshot())
+	if maintenance.is_valid(): maintenance.call()
 	return Files.write(target.path_join('authority.json'),JSON.stringify(state)) and logged and state.get('match',{}).get('available',true)

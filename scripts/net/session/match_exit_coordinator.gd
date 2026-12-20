@@ -12,6 +12,7 @@ var phase:String = "idle"
 var purpose:String = "save_exit"
 var _leave_tag := ""
 var _leave_owner := -1
+var _keep_working_file := false
 var _discard_ready:bool = false
 var _discard_error:String = ""
 var reason:String = ""
@@ -102,15 +103,16 @@ func receive(s, member:int, kind:String, args:Dictionary) -> Dictionary:
 		if kind == "local_leave_unsaved" and (not s.local_solo or not s._host or member != s.room.owner or GameProgress.is_game_over):
 			return _reject("只有进行中的单机局可不保存离开")
 		if kind in ["match_discard_start","local_leave_unsaved"]:
-			# 只有房主能发起作废；本局记录器的文件身份未登记（原生组件缺失等）时如实拒绝，不退回普通删除。
+			# 无登记身份只能确认离开并保留文件，仍禁止直接作废。
 			if member != s.room.owner: return _reject("只有房主可以发起作废本局")
-			if not _discard_ready: return _reject("本局无法作废：" + str(s.match_authority.archive_claim.get("error", "存档身份未登记")))
+			if kind == "match_discard_start" and leave_tag.is_empty() and not _discard_ready: return _reject("本局无法作废：" + str(s.match_authority.archive_claim.get("error", "存档身份未登记")))
 		if s.match_authority._archive_pulse_running: return _reject("当前动作正在结算，请稍后重试")
 		vote = Vote.new()
 		if not vote.start(generation, actor, _bindings).get("ok",false): return _reject("无法发起保存退出投票")
 		_save_receipt.clear()
 		purpose = {"local_leave_unsaved":"leave_unsaved", "match_discard_start":"discard", "match_save_start":"save_continue", "match_exit_start":"save_exit"}[kind]
 		_leave_tag = leave_tag
+		_keep_working_file = not _discard_ready and (purpose == "leave_unsaved" or not leave_tag.is_empty())
 		_leave_owner = member if not leave_tag.is_empty() else -1
 		_voted_membership = _membership.duplicate(true)
 		reason = ""
@@ -142,10 +144,10 @@ func advance(s) -> bool:
 			reason = "对局状态已变化，没有删除存档"
 			s.match_authority.set_exit_vote_paused(false)
 			return true
-		var cleanup:Dictionary = DiscardExecutor.run(s.match_authority, true)
+		var cleanup:Dictionary = _close_unsaved(s.match_authority)
 		phase = "idle"
 		s.match_authority.set_exit_vote_paused(false)
-		DiscardExit.leave(s, cleanup.ok, "已离开，之前的存档保持不变" if cleanup.ok else str(cleanup.reason))
+		DiscardExit.leave(s, cleanup.ok, "已离开，之前的存档保持不变" if cleanup.ok and not _keep_working_file else str(cleanup.reason))
 		return false
 	if purpose == "discard":
 		# 收尾要把房间迁回大厅，须由在线房主执行；房主已离线则取消，不删任何文件、对局继续。
@@ -179,11 +181,16 @@ func advance(s) -> bool:
 	reason = "本局已保存，正在确认退出"
 	return true
 
+func _close_unsaved(authority) -> Dictionary:
+	if not _keep_working_file: return DiscardExecutor.run(authority, true)
+	var closed:bool = authority.close_archive()
+	return {"ok":closed, "reason":"已不保存离开，工作档保留。" if closed else "未确认记录器关闭，工作档未删除。"}
+
 ## 作废：关闭写入并按登记身份删除本局那一个文件，再由会话收尾（结束本局、回执给所有真人）。
 ## 成败都结束本局（记录器已关闭，对局无法继续录制）；失败原因如实随回执送出，不重试。
 ## 返回 false：收尾已自行发布，调用方不必再发布。
 func _discard(s) -> bool:
-	var result:Dictionary = DiscardExecutor.run(s.match_authority, not _leave_tag.is_empty())
+	var result:Dictionary = DiscardExecutor.run(s.match_authority) if _leave_tag.is_empty() else _close_unsaved(s.match_authority)
 	phase = "idle"
 	purpose = "save_exit"
 	reason = ""
@@ -206,6 +213,7 @@ func projection(member:int, can_diagnose:bool = false) -> Dictionary:
 		"can_start":_actors.has(member) and not blocked(), "purpose":purpose, "unsaved_leave":purpose == "discard" and not _leave_tag.is_empty(),
 		"show_discard":show_discard, "discard_error":_discard_error if show_discard else "",
 		"can_discard":show_discard and _discard_ready and not blocked(),
+		"can_leave_unsaved":show_discard and not blocked(),
 		"can_answer":phase == "pending" and _actors.has(member) and not agreed.has(actor),
 		"can_cancel":phase in ["pending", "ready"] and _actors.has(member),
 		"agreed":agreed.size(),"total":_bindings.size(),"saved":phase == "saved"}

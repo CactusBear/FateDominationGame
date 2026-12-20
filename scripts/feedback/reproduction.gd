@@ -6,17 +6,17 @@ const Points = preload('res://scripts/match/replay_pending_point.gd')
 const ARCHIVE = 'reproduction.fatesave'
 const MANIFEST = 'reproduction.json'
 
-static func capture(authority, directory:String, id:String) -> Dictionary:
+static func capture(authority, directory:String, id:String, maintenance:Callable = Callable()) -> Dictionary:
 	var report := {'schema':1,'id':id,'available':false,'reason':'当前没有录制中的对局'}
 	var recorder = authority.recorder
 	if authority.started and recorder != null and recorder.save != null:
 		var source:String = recorder.save.path
 		# 写入器逐帧刷新。只读，不调用会收尾系统步的 save_ready，不改变玩家工作档。
-		var parsed := MatchSaveFile.read(source)
-		var info := inspect_archive(parsed)
+		var parsed := MatchSaveFile.read(source,maintenance)
+		var info := inspect_archive(parsed,maintenance)
 		if info.ok:
 			var target := directory.path_join(ARCHIVE)
-			var why := publish(parsed,info.records,target)
+			var why := publish(parsed,info.records,target,maintenance)
 			if why.is_empty():
 				report.merge(info.index,true)
 				report.available = true
@@ -31,7 +31,7 @@ static func capture(authority, directory:String, id:String) -> Dictionary:
 		return {'available':false,'reason':'复现清单写入失败'}
 	return {'available':report.available,'reason':report.reason,'steps':report.get('steps',0)}
 
-static func inspect_archive(parsed:Dictionary) -> Dictionary:
+static func inspect_archive(parsed:Dictionary, maintenance:Callable = Callable()) -> Dictionary:
 	if not parsed.ok: return failure(parsed.error)
 	# 存档预检和写入的 _tick 会向当前对局报告审计故障，反馈不能触发该路径。
 	if not MatchReplay.Journal.audit_error.is_empty(): return failure('事务审计故障，未生成复现副本')
@@ -40,13 +40,15 @@ static func inspect_archive(parsed:Dictionary) -> Dictionary:
 	var refusal := reader._format_refusal(parsed.header)
 	if not refusal.is_empty(): return failure(refusal)
 	if not reader._valid_header(parsed.header): return failure('初始表装载存档头无效')
-	var preflight := reader._preflight(parsed.header,parsed.files,Callable())
+	var preflight := reader._preflight(parsed.header,parsed.files,maintenance)
 	if not preflight.ok: return failure(preflight.error)
 	# 只允许变化流，不复制联机身份、重连哈希或管理附录。
 	var records:Array = [parsed.header]+MatchReplay.change_records(parsed.records)
 	var points := Points.archive_points(records)
+	if maintenance.is_valid(): maintenance.call()
 	if not points.error.is_empty(): return failure(points.error)
 	var folded := Fold.fold(records)
+	if maintenance.is_valid(): maintenance.call()
 	var gap := '末帧不完整，只保留此前完整步骤。' if parsed.truncated else ''
 	if not folded.ok:
 		if not folded.has('complete_prefix') or folded.complete_prefix < 1: return failure(folded.error)
@@ -75,13 +77,13 @@ static func inspect_archive(parsed:Dictionary) -> Dictionary:
 		'format':parsed.header.format,'resume_candidate':reason.is_empty(),'resume_reason':reason}
 	return {'ok':true,'index':index,'records':records,'gap':gap,'points':points}
 
-static func publish(parsed:Dictionary, records:Array, target:String) -> String:
+static func publish(parsed:Dictionary, records:Array, target:String, maintenance:Callable = Callable()) -> String:
 	var part := target+'.part'
 	if not Files.allowed(target) or not Files.allowed(part) or FileAccess.file_exists(target) or FileAccess.file_exists(part):
 		return '复现目标不可用或已存在'
 	var writer := MatchReplay.new()
 	writer._loaded_files = parsed.files
-	if not writer._save_truncated(part,records,Callable()):
+	if not writer._save_truncated(part,records,maintenance):
 		if FileAccess.file_exists(part): DirAccess.remove_absolute(part)
 		return '副本写入或回读校验失败：'+writer.error
 	if DirAccess.rename_absolute(part,target)!=OK:

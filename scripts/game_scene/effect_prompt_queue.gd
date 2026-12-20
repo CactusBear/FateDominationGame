@@ -2,7 +2,7 @@ extends RefCounted
 
 ## 可发动效果的「该问哪条」队列：纯数据，不碰节点、不发命令、不判规则。
 ##
-## 调用方每帧给出「此刻能点着发动的效果」（编号＋是否被结束条件指名要求）和「去重场景」
+## 调用方在视图更新后给出可提醒的效果和去重场景
 ## （回合/阶段/玩家等任意可序列化的值），本类决定下一条该问谁，并记住哪些已经问过。
 ## 同一个场景下，一个效果只问一次（选了「稍后」不再追问）；场景一变（换回合、换阶段）已问过的记录自动作废，
 ## 令咒这类「每回合都要用」的效果下个场景会再次被问到。
@@ -12,6 +12,17 @@ extends RefCounted
 
 var _scene_key: Variant = null
 var _asked: Dictionary = {}
+
+func candidates(effects: Array, direct: Array) -> Array:
+	var result: Array = []
+	for effect in effects:
+		var id := _id_of(effect)
+		if id <= 0:
+			continue
+		var policy: String = effect.get("activation_prompt", "auto")
+		if policy == "always" or (policy != "never" and not direct.has(id)):
+			result.append(effect)
+	return result
 
 
 ## 场景换了就清空已问记录。返回是否发生了清空

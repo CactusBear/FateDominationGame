@@ -46,6 +46,8 @@ func clone_data(context):
 	cloned._runtime_context = _runtime_context
 	cloned._need_activate = _need_activate
 	cloned._allow_while_concealed = _allow_while_concealed
+	cloned._reveal_source_on_effect = _reveal_source_on_effect
+	cloned._activation_prompt = _activation_prompt
 	cloned._source_bound = _source_bound
 	cloned._expire_time_points.assign(_expire_time_points)
 	cloned._time_points_require_all = _time_points_require_all
@@ -98,6 +100,8 @@ var _time_points:Array: #[String]
 var _time_points_require_all:bool = false
 var _funcs:Array#[BaseFunc]
 var _is_pure_passive:bool = false
+var _reveal_source_on_effect: bool = true
+var _activation_prompt: String = "auto"
 # 只响应自身作为时点来源的效果，由卡牌数据声明；独立监听不设置此项。
 var _source_bound:bool = false
 # 未命中目标时点、但命中这里声明的任一时点时注销；空数组表示永久等待。

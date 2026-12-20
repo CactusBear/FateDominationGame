@@ -24,7 +24,7 @@ static func solve(board, bands: Array[Rect2], units: Array[Vector2], aspect: flo
 		var top := maxf(shared.position.y, band.position.y)
 		var bottom := minf(shared.end.y, band.end.y)
 		shared = Rect2(shared.position.x, top, band.end.x - shared.position.x, bottom - top)
-	if units.size() > 1 and shared.size.y > best_height * units.size():
+	if not units.is_empty() and shared.size.y > best_height * units.size():
 		var height: float = board._band_card_h(shared, units, 1, aspect)
 		if height > best_height:
 			best_height = height

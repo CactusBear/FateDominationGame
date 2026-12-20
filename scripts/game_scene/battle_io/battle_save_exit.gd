@@ -15,6 +15,14 @@ var _yes:Button
 var _no:Button
 var _cancel:Button
 var _dismiss:Button
+var _force_leave:Button
+var _force_prompt:ConfirmationDialog
+var _force_quit := false
+var _confirmed_target_quit := false
+const WAIT_LIMIT := 15.0
+var _waiting_for_vote := false
+var _wait_key := ""
+var _wait_seconds := 0.0
 var _leave_prompt:ConfirmationDialog
 var _skip_save:Button
 var _quit_after_vote := false
@@ -55,10 +63,6 @@ func _notification(what:int) -> void:
 		if board != null: _leave(board)
 		else: get_tree().quit()
 		return
-	var vote := _vote()
-	if _close_started or vote.get("paused", false) or str(vote.get("state", "")) in ["open", "saving"]:
-		_quit_after_vote = true
-		return
 	_ask_leave(true)
 
 func configure(board:Control, session, menu:Control) -> void:
@@ -86,7 +90,9 @@ func configure(board:Control, session, menu:Control) -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.add_child(center)
 	var panel := PanelContainer.new()
-	panel.theme_type_variation = &"GoldPanel"
+	var panel_sb := board.theme.get_stylebox("panel", "GoldPanel") if board.theme != null else null
+	if panel_sb != null:
+		panel.add_theme_stylebox_override("panel", panel_sb)
 	panel.custom_minimum_size = Vector2(560, 220)
 	center.add_child(panel)
 	var margin := MarginContainer.new()
@@ -107,6 +113,16 @@ func configure(board:Control, session, menu:Control) -> void:
 	_no = _button(buttons, "拒绝", _answer.bind(false))
 	_cancel = _button(buttons, "取消投票", _send_cancel)
 	_dismiss = _button(buttons, "知道了", _dismiss_notice)
+	_force_leave = _button(buttons, "强制离开", _offer_force_leave)
+	_force_prompt = ConfirmationDialog.new()
+	_overlay_layer.add_child(_force_prompt)
+	_force_prompt.cancel_button_text = "取消"
+	_force_prompt.confirmed.connect(_force_leave_now)
+	var wait_row := board.get_node_or_null("NetworkChoices/ConnectionWait/Margin/Row")
+	if wait_row != null:
+		var leave_button := _button(wait_row, "返回主菜单", _ask_leave.bind(false))
+		leave_button.name = "LeaveLocal"
+		leave_button.hide()
 	_start = _button(menu.get_node("Box"), "保存并退出", _send_start)
 	menu.get_node("Box").move_child(_start, 3)
 	_discard = _button(menu.get_node("Box"), "作废本局", _send_discard)
@@ -117,6 +133,7 @@ func configure(board:Control, session, menu:Control) -> void:
 	_menu_hint = menu.get_node("Box/Hint") as Label
 	_menu_hint.text = SAVE_HINT
 	_set_overlay_visible(false)
+	_force_leave.hide()
 	_leave_prompt = ConfirmationDialog.new()
 	_overlay_layer.add_child(_leave_prompt)
 	_leave_prompt.cancel_button_text = "继续游戏"
@@ -138,32 +155,52 @@ func _leave_request_completed(seq:int, ok:bool, reason:String) -> void:
 	if _leave_sequence <= 0 or _leave_sequence != seq: return
 	_leave_sequence = 0
 	if not ok:
-		_unsaved_leave_tag = ""
-		_quit_after_vote = false
-		_last_notice = reason
-		_dismissed = ""
+		_leave_failed(reason)
+
+func _leave_failed(reason:String) -> void:
+	_force_quit = _quit_after_vote
+	_leave_vote_id = ""
+	_waiting_for_vote = false
+	_leave_sequence = 0
+	_unsaved_leave_tag = ""
+	_quit_after_vote = false
+	_last_notice = reason if not reason.is_empty() else "离开请求失败"
+	_dismissed = ""
+	_force_leave.show()
+	_set_overlay_visible(true)
 
 func _leave_requests_invalidated(_generation:int, _reason:String) -> void:
+	if (_waiting_for_vote or not _leave_vote_id.is_empty()) and not _leaving:
+		_leave_failed("连接已变化，无法确认离开请求的结果。")
+		return
 	_unsaved_leave_tag = ""
 	_leave_sequence = 0
 	_quit_after_vote = false
 
 func _ask_leave(quit_app:bool) -> void:
 	var session = _session.get_ref()
-	if session == null or _close_started or _leaving: return
+	if _leaving or _force_prompt.visible or _leave_prompt.visible: return
+	if session == null or _lost(session):
+		_confirm_force(quit_app, "连接已中断，无法确认对局状态。")
+		return
 	if session.read_match().get("game_over", false):
 		_quit_after_vote = quit_app
 		_leave(_board.get_ref())
 		return
 	var vote := _vote()
-	if vote.get("paused", false): return
+	if _close_started or vote.get("paused", false) or _waiting_for_vote or _force_leave.visible:
+		_confirm_force(quit_app, "投票或保存结果尚未确认。")
+		return
 	_prompt_role = _leave_role(session)
 	_prompt_quit = quit_app
 	_leave_prompt.title = "退出游戏" if quit_app else "返回主菜单"
 	_skip_save.visible = _prompt_role != "guest"
-	_skip_save.disabled = not vote.get("can_discard", false)
+	_skip_save.disabled = not vote.get("can_leave_unsaved", vote.get("can_discard", false))
 	_skip_save.text = "发起不保存离开投票" if _prompt_role == "owner" else "不保存并离开"
 	_leave_prompt.get_ok_button().disabled = _prompt_role != "guest" and not vote.get("can_start", false)
+	if _leave_prompt.get_ok_button().disabled and _skip_save.disabled:
+		_confirm_force(quit_app, "当前无法发起离开请求。")
+		return
 	_leave_prompt.ok_button_text = "保存并离开"
 	match _prompt_role:
 		"guest":
@@ -174,14 +211,19 @@ func _ask_leave(quit_app:bool) -> void:
 			_leave_prompt.dialog_text = "是否保存当前进展？不保存将放弃本次工作档，之前保留的存档不变。两种操作都须全体参战玩家同意。"
 		"solo":
 			_leave_prompt.dialog_text = "要保存当前进度吗？不保存将放弃本次未保存的进展，之前的存档不会删除。"
-			_skip_save.disabled = not vote.get("can_discard",false)
-			if _skip_save.disabled: _leave_prompt.dialog_text += "\n当前不能安全清理工作档，可选择保存后离开。"
+	if _prompt_role != "guest" and not _skip_save.disabled and not vote.get("can_discard", false):
+		_leave_prompt.dialog_text = "不保存离开会保留工作档，但无法保证本次进展能续玩。此前保留的存档不变。"
+		if _prompt_role == "owner": _leave_prompt.dialog_text += "两种操作都须全体参战玩家同意。"
 	_leave_prompt.popup_centered()
 
 func _leave_choice(save:bool) -> void:
 	_leave_prompt.hide()
 	var session = _session.get_ref()
-	if session == null or _close_started or _leaving or session.read_match().get("game_over", false): return
+	if _close_started or _leaving: return
+	if session == null or _lost(session):
+		_confirm_force(_prompt_quit, "连接已中断。")
+		return
+	if session.read_match().get("game_over", false): return
 	var role := _leave_role(session)
 	var vote := _vote()
 	if role != _prompt_role or vote.get("paused", false): return
@@ -190,7 +232,9 @@ func _leave_choice(save:bool) -> void:
 			_quit_after_vote = _prompt_quit
 			_leave(_board.get_ref())
 		return
-	if not vote.get("can_start", false) or (not save and not vote.get("can_discard", false)): return
+	if not (vote.get("can_start", false) if save else vote.get("can_leave_unsaved", vote.get("can_discard", false))):
+		_confirm_force(_prompt_quit, "当前无法发起离开请求。")
+		return
 	_unsaved_leave_tag = ""
 	_vote_before_leave = str(vote.get("vote_id", ""))
 	_leave_vote_id = ""
@@ -207,7 +251,8 @@ func has_confirmed_unsaved_leave() -> bool:
 	if session == null or session.view.get("phase") != "lobby" or not session.read_match().is_empty(): return false
 	var report:Dictionary = session.read_discard_report()
 	var id:String = str(report.get("vote_id", ""))
-	return report.get("ok", false) and report.get("leave_tag") == _unsaved_leave_tag and not id.is_empty() and (_leave_vote_id.is_empty() or _leave_vote_id == id)
+	# 已回大厅且回执匹配即证明对局结束。ok 只表示工作档清理结果。
+	return report.get("ok") is bool and report.get("leave_tag") == _unsaved_leave_tag and not id.is_empty() and (_leave_vote_id.is_empty() or _leave_vote_id == id)
 
 func _set_overlay_visible(shown:bool) -> void:
 	visible = shown
@@ -222,6 +267,7 @@ func _button(parent:Node, text:String, callback:Callable) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.theme_type_variation = &"GoldButtonV"
+	button.add_theme_font_size_override("font_size", 18)
 	button.custom_minimum_size = Vector2(100, 44)
 	button.pressed.connect(callback)
 	parent.add_child(button)
@@ -232,7 +278,9 @@ func blocks_input() -> bool:
 
 func _send_start() -> void:
 	_quit_after_vote = false
-	_request("match_exit_start", {})
+	_vote_before_leave = str(_vote().get("vote_id", ""))
+	_leave_vote_id = ""
+	_request("match_exit_start", {}, true)
 
 func _send_discard() -> void:
 	_quit_after_vote = false
@@ -250,13 +298,19 @@ func _register_leave(seq:int) -> void:
 func _request(kind:String, args:Dictionary, leaving:bool = false) -> void:
 	var session = _session.get_ref()
 	if session == null: return
+	if leaving:
+		_waiting_for_vote = true
+		_wait_seconds = 0.0
+		_force_quit = _quit_after_vote
+		_last_notice = ""
 	var result:Error = session.request(kind, args, _register_leave if leaving else Callable())
 	if result != OK:
 		if leaving:
-			_leave_sequence = 0
-			_quit_after_vote = false
+			if _waiting_for_vote: _leave_failed("请求未发送：" + error_string(result))
+			return
 		_last_notice = "请求未发送：" + error_string(result)
 		_dismissed = ""
+		_set_overlay_visible(true)
 
 func _vote() -> Dictionary:
 	var session = _session.get_ref() if _session != null else null
@@ -264,27 +318,47 @@ func _vote() -> Dictionary:
 
 func _dismiss_notice() -> void:
 	var session = _session.get_ref() if _session != null else null
-	# 单机作废后没有大厅可回：确认提示即回主菜单；联机由大厅接管。
-	if session != null and session.local_solo and not session.read_discard_report().is_empty():
+	# 清理失败时先展示原因，确认后仍按请求回主菜单或退出应用。
+	if has_confirmed_unsaved_leave() or (session != null and session.local_solo and not session.read_discard_report().is_empty()):
 		var board = _board.get_ref()
 		if board != null: _leave(board)
 		return
 	_dismissed = str(_vote().get("vote_id", "")) + str(_vote().get("state", ""))
 	_last_notice = ""
 	_set_overlay_visible(false)
+	_force_leave.hide()
 
-func _process(_delta:float) -> void:
+func _lost(session) -> bool:
+	return not session.local_solo and not session._host and not session.match_connection_live()
+
+func _offer_force_leave() -> void:
+	_confirm_force(_force_quit, _label.text)
+
+func _confirm_force(quit_app:bool, reason:String) -> void:
+	_leave_prompt.hide()
+	_force_prompt.title = "强制退出游戏" if quit_app else "强制返回主菜单"
+	_force_prompt.ok_button_text = _force_prompt.title
+	_force_prompt.dialog_text = reason + "\n只离开本机，不代替其他玩家投票，未保存的进度可能丢失。\n若本机托管房间，其他玩家可能断线。"
+	_confirmed_target_quit = quit_app
+	_force_prompt.popup_centered()
+
+func _force_leave_now() -> void:
+	_quit_after_vote = _confirmed_target_quit
+	_leave(_board.get_ref())
+
+func _process(delta:float) -> void:
 	if _leaving or _session == null: return
 	var session = _session.get_ref()
 	var board = _board.get_ref()
 	if session == null or board == null: return
 	# 作废结束后权威不再发布战局动作；最终回执优先于最后一帧的 saving/paused。
-	if has_confirmed_unsaved_leave():
+	var discard_report:Dictionary = session.read_discard_report()
+	var confirmed_leave := has_confirmed_unsaved_leave()
+	if confirmed_leave and discard_report.ok:
 		_leave(board)
 		return
-	var discard_report:Dictionary = session.read_discard_report()
-	if session.local_solo and not discard_report.is_empty():
-		if not discard_report.get("ok", false): _quit_after_vote = false
+	if confirmed_leave or (session.local_solo and not discard_report.is_empty()):
+		_force_leave.hide()
 		_yes.hide()
 		_no.hide()
 		_cancel.hide()
@@ -294,18 +368,36 @@ func _process(_delta:float) -> void:
 		return
 	var vote:Dictionary = _vote()
 	var state:String = str(vote.get("state", "idle"))
-	if _quit_after_vote or not _unsaved_leave_tag.is_empty():
+	if _waiting_for_vote or not _leave_vote_id.is_empty():
 		var current_id := str(vote.get("vote_id", ""))
 		if not current_id.is_empty() and current_id != _vote_before_leave:
+			_waiting_for_vote = false
+			_leave_sequence = 0
 			if _leave_vote_id.is_empty(): _leave_vote_id = current_id
 			if current_id != _leave_vote_id or state in ["failed", "cancelled"]:
+				if state == "failed" and current_id == _leave_vote_id:
+					_leave_failed(str(vote.get("reason", "")))
 				_quit_after_vote = false
 				_unsaved_leave_tag = ""
+				_leave_vote_id = ""
 	var active:bool = vote.get("paused", false)
-	_start.disabled = not vote.get("can_start", false)
+	var waiting := active or _close_started or _waiting_for_vote
+	var key := str([vote.get("vote_id", ""), state, vote.get("agreed", 0)]) if waiting else ""
+	if key != _wait_key:
+		_wait_key = key
+		_wait_seconds = 0.0
+		if waiting:
+			if _waiting_for_vote or not _leave_vote_id.is_empty(): _force_quit = _quit_after_vote
+			elif _last_notice.is_empty(): _force_quit = false
+			if not _close_started: _last_notice = ""
+		elif _last_notice.is_empty(): _force_leave.hide()
+	if waiting:
+		_wait_seconds += delta
+		_force_leave.visible = _lost(session) or _wait_seconds >= WAIT_LIMIT
+	_start.disabled = _waiting_for_vote or not vote.get("can_start", false)
 	_save_only.disabled = _start.disabled
 	_discard.visible = vote.get("show_discard", vote.get("can_discard", false))
-	_discard.disabled = not vote.get("can_discard", false)
+	_discard.disabled = _waiting_for_vote or not vote.get("can_discard", false)
 	var discard_error:String = str(vote.get("discard_error", "")) if _discard.visible else ""
 	_menu_hint.text = SAVE_HINT if discard_error.is_empty() else "作废不可用：" + discard_error
 	for path in ["ModalLayer/PauseMenu/Box/BtnMainMenu", "ModalLayer/PauseMenu/Box/BtnQuit"]:
@@ -313,23 +405,27 @@ func _process(_delta:float) -> void:
 	_yes.visible = vote.get("can_answer", false)
 	_no.visible = _yes.visible
 	_cancel.visible = vote.get("can_cancel", false)
-	_dismiss.visible = not active and not _close_started
-	if state in ["pending", "ready"]:
+	_dismiss.visible = not waiting
+	if _waiting_for_vote and not active:
+		_label.text = "正在等待离开请求的结果…"
+	elif state in ["pending", "ready"]:
 		var ask:String = "是否作废本局？本局存档将被删除，不可恢复。" if vote.get("purpose", "") == "discard" else "是否保存并退出？"
 		if vote.get("unsaved_leave", false): ask = "房主希望不保存本次进展并离开。是否同意？之前保留的存档不会删除。"
 		if vote.get("purpose") == "leave_unsaved": ask = "不保存本次进展并离开"
 		if vote.get("purpose") == "save_continue": ask = "是否存档后继续对局？"
 		_label.text = "%s\n已同意 %d / %d 位玩家；对局已暂停。" % [ask, vote.get("agreed",0), vote.get("total",0)]
 	elif state == "saving":
-		_label.text = "正在清理未保留的进展…" if vote.get("purpose") == "leave_unsaved" else "正在保存本局…"
+		_label.text = "正在离开对局…" if vote.get("purpose") == "leave_unsaved" or vote.get("unsaved_leave", false) else "正在保存本局…"
 	elif state == "saved":
 		_label.text = "本局已保存，正在确认退出…"
 		_confirm_close(session, board, vote)
 	else:
 		_label.text = str(vote.get("reason", ""))
 	if not _last_notice.is_empty(): _label.text = _last_notice
+	if waiting and _force_leave.visible:
+		_label.text += "\n连接已中断。" if _lost(session) else "\n等待时间较长，可继续等待或强制离开本机。"
 	if not discard_report.is_empty(): _label.text = str(discard_report.reason)
-	_set_overlay_visible(active or _close_started or (not _label.text.is_empty() and (not discard_report.is_empty() or _dismissed != str(vote.get("vote_id", "")) + state)))
+	_set_overlay_visible(waiting or (not _label.text.is_empty() and (not discard_report.is_empty() or _dismissed != str(vote.get("vote_id", "")) + state)))
 
 func _confirm_close(session, board, vote:Dictionary) -> void:
 	if _attempted_vote == vote.vote_id and not _close_started: return

@@ -12,7 +12,7 @@ var error: String = ""
 ## settings：房间设置（至少 selection_mode；人数/AI 数缺省时按选人结果推出：容量＝玩家数、AI 数＝玩家数-1）。
 ## archive_root：空串使用单机存档目录；调用方可显式指定隔离目录。
 ## 成功返回已开局的会话，失败返回 null 并在 error 里写原因（会话已被关闭）。
-func open(rules, local_id: int, name: String, settings: Dictionary = {}, archive_root: String = ""):
+func open(rules, local_id: int, name: String, settings: Dictionary = {}, archive_root: String = "", broadcast_confirmation: bool = true):
 	error = ""
 	if rules == null or not rules.has_method("is_complete") or not rules.is_complete():
 		error = "选人尚未完成"
@@ -37,6 +37,10 @@ func open(rules, local_id: int, name: String, settings: Dictionary = {}, archive
 	session.archive_root = archive_root if not archive_root.is_empty() else preload("res://scripts/match/archive_locations.gd").LOCAL
 	if session.host_peer(host_peer, name, room_settings) != OK:
 		error = session.error
+		session.close()
+		return null
+	if broadcast_confirmation and not session.declare_broadcast_confirmation(true):
+		error = "播报确认能力声明失败"
 		session.close()
 		return null
 	var begun: Error = session.begin_local_match(rules, seats)
