@@ -1,35 +1,51 @@
 extends SceneTree
 
 func _initialize() -> void:
-	# Release builds strip assert(). Only an explicit success may pass CI.
-	quit(0 if check() else 1)
+	var ok := true
+	for probe in [check_network, check_storage, check_owner]:
+		print("START ",probe.get_method())
+		if probe.call() != true:
+			push_error("FAILED " + str(probe.get_method()))
+			ok = false
+		else: print("PASS ",probe.get_method())
+	if ok: print("MACOS_CLIENT_OK")
+	quit(0 if ok else 1)
 
-func check() -> bool:
+func check_network() -> bool:
 	var identity = ClassDB.instantiate("FateCollectionIdentity")
-	if not identity.is_supported(Engine.get_version_info().hash): return false
+	if not identity.is_supported(Engine.get_version_info().hash): return fail("ABI")
 	var rtc := WebRTCPeerConnection.new()
-	if rtc.initialize({}) != OK: return false
+	var result := rtc.initialize({})
 	rtc.close()
-	var root := OS.get_user_data_dir()
+	return result == OK or fail(error_string(result))
+
+func fail(reason:Variant) -> bool:
+	push_error(str(reason))
+	return false
+
+func check_storage() -> bool:
+	var root := OS.get_user_data_dir().trim_suffix("/")
 	var path := root.path_join("probe-%s.fatesave" % OS.get_process_id())
 	var writer := MatchSaveFile.new()
 	var bytes := "内测存档".repeat(75000).to_utf8_buffer()
-	if not writer.create(path, {"kind":"probe"}) or not writer.append_file("cards.json",bytes,262144): return false
+	if not writer.create(path, {"kind":"probe"}) or not writer.append_file("cards.json",bytes,262144): return fail(writer.error)
 	writer.close()
-	var parsed := MatchSaveFile.read(path)
-	if not parsed.ok or parsed.files.get("cards.json") != bytes: return false
 	var deletion := preload("res://scripts/io/archive_delete.gd").new()
 	var key := deletion.identify(root,path)
+	if key.is_empty(): return fail(deletion.error)
 	var lease := preload("res://scripts/io/archive_read_guard.gd").new()
-	if key.is_empty() or not lease.open_owned(root,path,key): return false
-	if deletion.delete_owned(root,path,key).ok: return false
+	if not lease.open_owned(root,path,key): return fail(lease.error)
+	var parsed := MatchSaveFile.read(path,Callable(),lease)
+	if not parsed.ok or parsed.files.get("cards.json") != bytes: return fail([parsed.error,lease.error])
+	if deletion.delete_owned(root,path,key).ok: return fail("deleted while pinned")
 	lease.close_read()
-	if not deletion.delete_owned(root,path,key).ok: return false
-	print("ARCHIVE_OK")
+	var receipt := deletion.delete_owned(root,path,key)
+	if not receipt.ok: return fail(receipt)
+	return not FileAccess.file_exists(path)
+
+func check_owner() -> bool:
 	var owner = ClassDB.instantiate("FateProcessOwner")
 	var child = owner.spawn(OS.get_executable_path(),PackedStringArray(["--headless","--quit-after","600"]))
-	if child.pid <= 0 or not owner.verify(child.token,child.pid): return false
-	if owner.terminate("wrong",child.pid) or not owner.terminate(child.token,child.pid): return false
-	if not owner.release(child.token,child.pid): return false
-	print("MACOS_CLIENT_OK")
-	return true
+	if child.pid <= 0 or not owner.verify(child.token,child.pid): return fail("spawn")
+	if owner.terminate("wrong",child.pid) or not owner.terminate(child.token,child.pid): return fail("terminate")
+	return owner.release(child.token,child.pid)
