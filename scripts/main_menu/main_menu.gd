@@ -18,6 +18,8 @@ const SOLO_ENTRIES: Array = [
 	{"en": "BACK", "cn": "返回", "back": true},
 ]
 const GAME_ENTRIES: Array = [
+	{"en": "TUTORIAL", "cn": "新手教程",
+	 "scene": "res://assets/scenes/main_menu/tutorial_selection.tscn"},
 	{"en": "SINGLE PLAYER", "cn": "单机游戏", "children": SOLO_ENTRIES},
 	{"en": "MULTIPLAYER", "cn": "联机大厅",
 	 "scene": "res://assets/scenes/main_menu/multiplayer_lobby.tscn"},

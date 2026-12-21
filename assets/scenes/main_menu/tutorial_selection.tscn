@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/scenes/main_menu/selection_screen.tscn" id="1"]
+
+[node name="TutorialSelection" instance=ExtResource("1")]
+tutorial = true

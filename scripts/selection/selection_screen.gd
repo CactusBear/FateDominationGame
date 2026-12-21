@@ -34,8 +34,16 @@ var _active_view: Node = null
 var _stage := "setup"
 var _entering_battle := false
 @export var roster_refresh_seconds := 1.0
+@export var tutorial := false
+const TUTORIAL_SEATS := 7
 
 func _ready() -> void:
+	if tutorial:
+		$SetupLayer/Card/Content/Header/Title.text = "新手教程 · 七人单机"
+		$SetupLayer/Card/Content/Header/Subtitle.text = "战斗比威力　夺杯看累计战果"
+		mode_picker.disabled = true
+		player_count.editable = false
+		begin_button.text = "开始教程 · 掷骰定顺位"
 	%Back.pressed.connect(_back)
 	%BackMenu.pressed.connect(_back)
 	%RestartSetup.pressed.connect(_return_to_setup)
@@ -122,6 +130,12 @@ func _mode_changed(index: int) -> void:
 		begin_button.disabled = true
 		return
 	var maximum: int = candidate.capacity(GameStart.get_masters_can_use(), GameStart.get_servants_can_use(), modes[index])
+	if tutorial:
+		player_count.max_value = TUTORIAL_SEATS
+		player_count.min_value = TUTORIAL_SEATS
+		begin_button.disabled = maximum < TUTORIAL_SEATS
+		status.text = "你将与 6 名电脑对战。掷骰后点选可用御主，确认后点击召唤。" if not begin_button.disabled else "教程需要 7 人，当前阵容仅支持 %d 人。请检查可用御主和从者。" % maximum
+		return
 	begin_button.disabled = maximum <= 0
 	player_count.min_value = 1
 	player_count.max_value = maxi(1, maximum)
@@ -323,6 +337,8 @@ func enter_battle() -> void:
 	board.network_session = local_session
 	tree.root.add_child(board)
 	tree.current_scene = board
+	if tutorial:
+		board.add_child(preload("res://scripts/game_scene/tutorial/guide.gd").new())
 	if is_instance_valid(overlay):
 		overlay.finish_and_fade(2)
 	queue_free()
