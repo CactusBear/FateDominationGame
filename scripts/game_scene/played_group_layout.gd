@@ -1,23 +1,32 @@
 extends RefCounted
 
-## 分栏时保留两边人数均衡；跨栏时只使用所有栏都没有遮挡的高度。
+## 单栏为整场，双栏为左侧辅助区和主区，旧三栏才要求左右均衡。
+static func _distributions(columns: int, total: int) -> Array:
+	if columns == 1: return [[total]]
+	var options := []
+	for left in range(total + 1):
+		if columns == 2:
+			options.append([left, total - left])
+			continue
+		for right in range(maxi(0, left - 1), mini(total - left, left + 1) + 1):
+			var middle := total - left - right
+			if total == 1 and middle != 1: continue
+			options.append([left, middle, right])
+	return options
+
 static func solve(board, bands: Array[Rect2], units: Array[Vector2], aspect: float) -> Dictionary:
 	var best_height := 0.0
 	var best_counts: Array[int] = []
-	for left in range(units.size() + 1):
-		for right in range(maxi(0, left - 1), mini(units.size() - left, left + 1) + 1):
-			var middle := units.size() - left - right
-			if units.size() == 1 and middle != 1: continue
-			var counts: Array[int] = [left, middle, right]
-			var start := 0
-			var height := INF
-			for i in bands.size():
-				if counts[i] > 0:
-					height = minf(height, board._band_card_h(bands[i], units.slice(start, start + counts[i]), 1, aspect))
-				start += counts[i]
-			if height > best_height:
-				best_height = height
-				best_counts = counts
+	for counts in _distributions(bands.size(), units.size()):
+		var start := 0
+		var height := INF
+		for i in bands.size():
+			if counts[i] > 0:
+				height = minf(height, board._band_card_h(bands[i], units.slice(start, start + counts[i]), 1, aspect))
+			start += counts[i]
+		if height > best_height:
+			best_height = height
+			best_counts.assign(counts)
 	var stacked := false
 	var shared := bands[0]
 	for band in bands:
@@ -28,7 +37,9 @@ static func solve(board, bands: Array[Rect2], units: Array[Vector2], aspect: flo
 		var height: float = board._band_card_h(shared, units, 1, aspect)
 		if height > best_height:
 			best_height = height
-			best_counts = [0, units.size(), 0]
+			best_counts.resize(bands.size())
+			best_counts.fill(0)
+			best_counts[mini(1, bands.size() - 1)] = units.size()
 			stacked = true
 	var placements: Array[Rect2] = []
 	var start := 0
