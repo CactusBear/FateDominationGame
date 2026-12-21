@@ -1,0 +1,22 @@
+from SCons.Script import ARGUMENTS, Default, Glob, SConscript
+import os
+
+cpp_dir = ARGUMENTS.get('godot_cpp_dir')
+if not cpp_dir:
+    raise RuntimeError('Specify godot_cpp_dir pointing to the approved godot-cpp API tree')
+if ARGUMENTS.get('precision', 'single') != 'single':
+    raise RuntimeError('FateArchiveReadGuard requires single precision')
+ARGUMENTS['precision'] = 'single'
+ARGUMENTS['disable_exceptions'] = 'false'
+env = SConscript(cpp_dir + '/SConstruct')
+env.Append(CPPPATH=['src'])
+if env['platform'] not in ('windows', 'macos'):
+    raise RuntimeError('Protected archive reading requires Windows or macOS')
+if env['platform'] == 'windows' and env.get('use_mingw', False):
+    env.Append(CPPDEFINES=[('_WIN32_WINNT', '0x0A000002')])
+    env.Append(LINKFLAGS=['-static-libgcc', '-static-libstdc++', '-static'])
+name = os.path.join(ARGUMENTS.get('output_dir', 'bin'),
+    'libfate_archive_read.' + env['platform'] + '.' + env['target'] + '.' + env['arch'] + env['SHLIBSUFFIX'])
+library = env.SharedLibrary(name, source=Glob('src/*.cpp'))
+env.NoCache(library)
+Default(library)

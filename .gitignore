@@ -1,0 +1,89 @@
+# Godot 4+ 自动生成的导入缓存与编辑器数据
+.godot/
+# 4.x 之前的旧缓存目录，防止从旧版本迁移时误提交
+.import/
+
+# 导出产物与导出配置。export_presets.cfg 可能含有签名密钥、发布路径等本地信息
+export.cfg
+export_presets.cfg
+/build/
+/builds/
+/export/
+*.exe
+*.pck
+*.zip
+*.apk
+*.aab
+*.ipa
+*.dmg
+*.app
+
+# Mono/C# 构建产物
+.mono/
+data_*/
+/mono_crash.*.json
+*.csproj.user
+[Oo]bj/
+[Bb]in/
+
+# GDExtension 热重载时生成的临时副本与本地 C++/SCons 编译中间产物。
+# 编辑器崩溃后残留的这类文件会占住写入位置，导致插件加载失败
+~*.dll
+*.TMP
+*~RF*.TMP
+.sconsign.dblite
+*.sconsign.dblite
+*.o
+*.os
+*.obj
+*.obj.import
+
+# 运行时生成的游戏数据缓存，由 load_game.gd 自动重建
+game_data/stored_jsons.dat
+
+# Claude Code / Hermes / agent 工具的本地脚手架与工作产物，与游戏无关
+.claude/
+.agent/
+skills/
+CLAUDE.md
+IDEA.md
+FSN角色制作任务清单.txt
+
+# 测试源码、临时探针与运行产物，不属于游戏发布内容
+/tests/
+/runtime_reports/
+/regression_out*/
+/*_result.json
+/*_test_result.json
+/result.json
+/*-output.json
+/debug_console_probe.txt
+
+# 本地工作报告、进度记录、备份与代理约定
+/reports/
+/backups/
+/bug-audit.md
+/hermesWarning.txt
+
+# 界面概念稿的验证探针、预览截图与临时备份；保留设计稿和素材
+/docs/**/_probe.py
+/docs/**/preview_*.png
+/docs/**/preview_*.png.import
+/docs/**/*.v1bak
+/docs/**/*.v2bak_*
+
+# 编辑器与系统杂项
+.vscode/
+.idea/
+*.swp
+*.tmp
+*.log
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Python 字节码缓存
+__pycache__/
+*.py[cod]
+
+规则.txt

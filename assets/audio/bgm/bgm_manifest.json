@@ -1,0 +1,50 @@
+{
+	"default_volume_db": -6.0,
+	"loop_fade_seconds": 2.5,
+	"switch_fade_seconds": 1.2,
+	"slots": {
+		"opening": {
+			"label": "开场",
+			"tracks": [
+				"res://assets/audio/bgm/opening.ogg"
+			]
+		},
+		"main_menu": {
+			"label": "开始界面",
+			"tracks": [
+				"res://assets/audio/bgm/main_menu.ogg"
+			]
+		},
+		"selection": {
+			"label": "选人",
+			"tracks": [
+				"res://assets/audio/bgm/selection.ogg"
+			]
+		},
+		"battle": {
+			"label": "进游戏",
+			"tracks": [
+				"res://assets/audio/bgm/battle_count_it_from_zero.ogg",
+				"res://assets/audio/bgm/battle_fate_to_zero.ogg"
+			]
+		},
+		"climax": {
+			"label": "高潮",
+			"tracks": [
+				"res://assets/audio/bgm/climax.ogg"
+			]
+		},
+		"victory": {
+			"label": "胜利",
+			"tracks": [
+				"res://assets/audio/bgm/victory_babylonia.mp3"
+			]
+		},
+		"eliminated": {
+			"label": "淘汰",
+			"tracks": [
+				"res://assets/audio/bgm/eliminated.ogg"
+			]
+		}
+	}
+}

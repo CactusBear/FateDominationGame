@@ -1,0 +1,268 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/selection/visual/master_select_view.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/scenes/selection_room/background.tscn" id="2"]
+[ext_resource type="Script" path="res://scripts/selection/visual/arc_rail.gd" id="3"]
+[ext_resource type="Shader" path="res://assets/scenes/selection_room/shaders/avatar.gdshader" id="4"]
+[ext_resource type="FontFile" path="res://assets/fonts/JiangChengJianRenHei.ttf" id="5"]
+
+[sub_resource type="Theme" id="Theme"]
+default_font = ExtResource("5")
+default_font_size = 24
+Label/colors/font_color = Color(0.85, 0.87, 0.85, 1)
+
+[sub_resource type="ShaderMaterial" id="AvatarMaterial"]
+resource_local_to_scene = true
+shader = ExtResource("4")
+shader_parameter/hover = 0.0
+shader_parameter/selected = 0.0
+shader_parameter/taken = 0.0
+shader_parameter/empty_slot = 0.0
+shader_parameter/ink = Color(0.055, 0.085, 0.105, 1)
+
+[sub_resource type="StyleBoxFlat" id="PageNormal"]
+bg_color = Color(0.025, 0.07, 0.09, 0.95)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.55, 0.78, 0.82, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_left = 6
+corner_radius_bottom_right = 6
+
+[sub_resource type="StyleBoxFlat" id="PageHover"]
+bg_color = Color(0.09, 0.18, 0.22, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.93, 0.81, 0.53, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_left = 6
+corner_radius_bottom_right = 6
+
+[sub_resource type="StyleBoxFlat" id="PageDisabled"]
+bg_color = Color(0.025, 0.05, 0.065, 0.92)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.35, 0.48, 0.5, 0.9)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_left = 6
+corner_radius_bottom_right = 6
+
+[sub_resource type="StyleBoxFlat" id="ConfirmNormal"]
+bg_color = Color(0.11, 0.15, 0.2, 0.95)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.86, 0.73, 0.44, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="ConfirmHover"]
+bg_color = Color(0.18, 0.22, 0.27, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.98, 0.88, 0.62, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[node name="MasterSelection" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("Theme")
+script = ExtResource("1")
+
+[node name="Stage" type="Control" parent="."]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+
+[node name="Background" parent="Stage" instance=ExtResource("2")]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+
+[node name="Title" type="Label" parent="Stage"]
+layout_mode = 0
+offset_left = 108.0
+offset_top = 60.0
+offset_right = 640.0
+offset_bottom = 112.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.92, 0.84, 0.64, 1)
+theme_override_font_sizes/font_size = 34
+text = "御主选取"
+
+[node name="Subtitle" type="Label" parent="Stage"]
+layout_mode = 0
+offset_left = 110.0
+offset_top = 116.0
+offset_right = 640.0
+offset_bottom = 144.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.63, 0.68, 0.69, 0.75)
+theme_override_font_sizes/font_size = 16
+text = "MASTER  /  SELECTION"
+
+[node name="ArcRail" type="Node2D" parent="Stage"]
+script = ExtResource("3")
+
+[node name="PreviousPortrait" type="TextureRect" parent="Stage"]
+layout_mode = 0
+offset_left = 740.0
+offset_top = 185.0
+offset_right = 1180.0
+offset_bottom = 735.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+modulate = Color(1, 1, 1, 0)
+
+[node name="Portrait" type="TextureRect" parent="Stage"]
+layout_mode = 0
+offset_left = 740.0
+offset_top = 185.0
+offset_right = 1180.0
+offset_bottom = 735.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="MasterName" type="Label" parent="Stage"]
+layout_mode = 0
+offset_left = 620.0
+offset_top = 752.0
+offset_right = 1300.0
+offset_bottom = 824.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.92, 0.83, 0.64, 1)
+theme_override_font_sizes/font_size = 46
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="NameRule" type="ColorRect" parent="Stage"]
+layout_mode = 0
+offset_left = 842.0
+offset_top = 836.0
+offset_right = 1078.0
+offset_bottom = 838.0
+mouse_filter = 2
+color = Color(0.7, 0.6, 0.39, 0.55)
+
+[node name="ConfirmButton" type="Button" parent="Stage"]
+layout_mode = 0
+offset_left = 760.0
+offset_top = 868.0
+offset_right = 1160.0
+offset_bottom = 934.0
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.95, 0.89, 0.72, 1)
+theme_override_colors/font_hover_color = Color(1, 0.96, 0.84, 1)
+theme_override_colors/font_disabled_color = Color(0.55, 0.62, 0.66, 0.85)
+theme_override_font_sizes/font_size = 28
+theme_override_styles/normal = SubResource("ConfirmNormal")
+theme_override_styles/hover = SubResource("ConfirmHover")
+theme_override_styles/pressed = SubResource("ConfirmHover")
+theme_override_styles/focus = SubResource("ConfirmHover")
+theme_override_styles/disabled = SubResource("PageDisabled")
+text = "确认选择"
+
+[node name="Avatars" type="Control" parent="Stage"]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+
+[node name="Hint" type="Label" parent="Stage"]
+layout_mode = 0
+offset_left = 1280.0
+offset_top = 956.0
+offset_right = 1840.0
+offset_bottom = 998.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.64, 0.71, 0.72, 0.88)
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 2
+text = "单击头像预览 · 双击或点击确认按钮锁定御主"
+
+[node name="PageControls" type="Control" parent="Stage"]
+layout_mode = 0
+offset_left = 660.0
+offset_top = 996.0
+offset_right = 1260.0
+offset_bottom = 1056.0
+mouse_filter = 1
+
+[node name="Previous" type="Button" parent="Stage/PageControls"]
+layout_mode = 0
+offset_right = 180.0
+offset_bottom = 54.0
+theme_override_colors/font_color = Color(0.88, 0.95, 0.96, 1)
+theme_override_colors/font_disabled_color = Color(0.57, 0.67, 0.69, 1)
+theme_override_font_sizes/font_size = 24
+theme_override_styles/normal = SubResource("PageNormal")
+theme_override_styles/hover = SubResource("PageHover")
+theme_override_styles/pressed = SubResource("PageHover")
+theme_override_styles/focus = SubResource("PageHover")
+theme_override_styles/disabled = SubResource("PageDisabled")
+text = "‹ 上一页"
+tooltip_text = "上一页"
+
+[node name="Page" type="Label" parent="Stage/PageControls"]
+layout_mode = 0
+offset_left = 190.0
+offset_top = 10.0
+offset_right = 410.0
+offset_bottom = 44.0
+theme_override_font_sizes/font_size = 22
+text = "第 1 / 1 页"
+horizontal_alignment = 1
+
+[node name="Next" type="Button" parent="Stage/PageControls"]
+layout_mode = 0
+offset_left = 420.0
+offset_right = 600.0
+offset_bottom = 54.0
+theme_override_colors/font_color = Color(0.88, 0.95, 0.96, 1)
+theme_override_colors/font_disabled_color = Color(0.57, 0.67, 0.69, 1)
+theme_override_font_sizes/font_size = 24
+theme_override_styles/normal = SubResource("PageNormal")
+theme_override_styles/hover = SubResource("PageHover")
+theme_override_styles/pressed = SubResource("PageHover")
+theme_override_styles/focus = SubResource("PageHover")
+theme_override_styles/disabled = SubResource("PageDisabled")
+text = "下一页 ›"
+tooltip_text = "下一页"
+
+[node name="Templates" type="Control" parent="Stage"]
+visible = false
+layout_mode = 0
+mouse_filter = 2
+
+[node name="Avatar" type="TextureButton" parent="Stage/Templates"]
+layout_mode = 0
+offset_right = 112.0
+offset_bottom = 112.0
+material = SubResource("AvatarMaterial")
+ignore_texture_size = true
+stretch_mode = 0
+mouse_default_cursor_shape = 2

@@ -1,0 +1,172 @@
+extends RefCounted
+
+const CardDescFormatter := preload("res://scripts/ui/text/card_desc_text.gd")
+
+
+static func number(value) -> float:
+	return float(value.number) if value is BaseNumber else 0.0
+
+
+static func choice_cards(ids, source: Array, observer: int) -> Array:
+	var data: Dictionary = GameData.player_data_library.get(observer, {})
+	var result: Array = []
+	for card in source:
+		if not card is BaseCard:
+			continue
+		result.append(card_view(ids, card, _choice_owned(data, card)))
+	return result
+
+
+static func _choice_owned(data: Dictionary, card: BaseCard) -> bool:
+	if _contains_choice_card(data, card): return true
+	var source = card
+	var seen: Array = []
+	while source is BaseObject and not seen.has(source):
+		if source == data.get("master") or source == data.get("servant"): return true
+		seen.append(source)
+		source = source.get_from()
+	return false
+
+
+static func _contains_choice_card(value, card: BaseCard) -> bool:
+	if value is BaseCard: return value == card
+	elif value is Array:
+		for item in value:
+			if _contains_choice_card(item, card): return true
+	elif value is Dictionary:
+		for item in value.values():
+			if _contains_choice_card(item, card): return true
+	return false
+
+
+static func cards(ids, source: Array, own: bool, observer: int = -1, private_faces: bool = false) -> Array:
+	var result: Array = []
+	for card in source:
+		if card is BaseCard:
+			result.append(card_view(ids, card, own, observer, private_faces))
+	return result
+
+
+static func card_view(ids, card, own: bool, observer: int = -1, private_faces: bool = false) -> Dictionary:
+	if card == null: return {}
+	var concealed: bool = card._is_concealed
+	var revealed: bool = bool(card.get("_is_revealed"))
+	var visible: bool = card_face_visible(card, own, publicly_identifiable(card)) and not (private_faces and not own)
+	if card is BaseSkill and not card._is_awakened:
+		visible = false
+	var result := {"id": ids.id_for(card), "concealed": concealed, "visible": visible, "revealed": revealed, "back_image": str(card._card_back_img)}
+	if visible:
+		result["name"] = card.get_shown_name()
+		result["zoom_kind"] = card.get_zoom_kind()
+		result["description"] = CardDescFormatter.card_desc(card) if own else public_description(card)
+		result["image"] = str(card._card_img)
+		result["kind"] = "skill" if card is BaseSkill else ("attack" if card is BaseAttack else "card")
+		result["cost"] = number(card.get("_cost"))
+		result["power"] = number(card.get("_power"))
+		if own and not concealed and observer >= 0 and card is BaseHandCard and CardZones.owner_of(card) == observer:
+			var history: Array[Dictionary] = []
+			for record in card.get_modification_details():
+				history.append({"type": record.type, "detail": record.detail})
+			if not history.is_empty():
+				result["modification_history"] = history
+		result["effects"] = []
+		var holders: Array = [card]
+		var related = card.get("_relate_buff")
+		if related != null:
+			if not related._is_active:
+				result["inactive"] = true
+			holders.append(related)
+		for holder in holders:
+			for effect in holder._effects:
+				if own and effect is BaseEffect:
+					result.effects.append(ids.id_for(effect))
+	return result
+
+
+static func servant_placeholder(servant) -> Dictionary:
+	if servant == null: return {}
+	return {"present": true, "visible": false, "concealed": true, "placeholder_kind": "servant"}
+
+
+static func identity(ids, object, image_field: String, own: bool = false) -> Dictionary:
+	if object == null: return {}
+	var view := {"name": object.get_shown_name(), "image": str(object.get(image_field)), "visible": true, "concealed": false, "zoom_kind": object.get_zoom_kind(image_field), "description": CardDescFormatter.card_desc(object) if own else public_description(object)}
+	if object is BaseMaster or object is BaseServant:
+		view["id"] = ids.id_for(object)
+		view["back_image"] = object._card_back_img
+	return view
+
+
+static func card_face_visible(card, own: bool, identifiable: bool = true) -> bool:
+	if card == null: return false
+	if own: return true
+	if bool(card.get("_is_revealed")): return true
+	if card is BaseSkill: return false
+	if bool(card.get("_is_concealed")): return false
+	return identifiable
+
+
+static func true_name_ever_released(player_id:int) -> bool:
+	var data:Dictionary = GameData.player_data_library.get(player_id, {})
+	var current:Dictionary = ServantCardRetirement.servant_chain_ids(data.get("servant"))
+	if current.is_empty(): return false
+	for entry in GameLog.query({"actor": player_id, "type": "true_name_release"}, null):
+		var recorded = entry.get("object")
+		if not recorded is BaseServant: continue
+		for held_id in ServantCardRetirement.servant_chain_ids(recorded):
+			if current.has(held_id): return true
+	return false
+
+
+static func publicly_identifiable(card) -> bool:
+	if card is BaseAttack: return true
+	var source = card
+	var seen: Array = []
+	var master_source: bool = false
+	while source is BaseObject and not seen.has(source):
+		seen.append(source)
+		for pid in GameData.player_data_library:
+			var data: Dictionary = GameData.player_data_library[pid]
+			if source == data.get("servant") or (card is BaseSkill and data.get("servant_skills", []).has(card)):
+				return true_name_ever_released(pid)
+			if source == data.get("master") or (card is BaseSkill and data.get("master_skills", []).has(card)):
+				master_source = true
+		source = source.get_from()
+	for object in seen:
+		if object is BaseServant: return false
+	return not card is BaseSkill or master_source
+
+
+static func public_description(object) -> String:
+	var lines: Array[String] = []
+	for field in ["_cost", "_power"]:
+		var value = object.get(field)
+		if value is BaseNumber:
+			lines.append("%s：%s" % ["魔力消耗" if field == "_cost" else "威力", BaseNumber.display_text(value.number)])
+	var attributes = object.get("_attributes")
+	if attributes is Array:
+		var labels: Array[String] = []
+		for attribute in attributes:
+			if attribute is String and Attributes.is_known_attribute(attribute):
+				labels.append(Attributes.get_shown_attribute(attribute))
+		if not labels.is_empty():
+			lines.append("属性：" + "、".join(labels))
+	var category = object.get("_category")
+	if category is String and CardDescFormatter.ATTACK_CATEGORY_LABELS.has(category):
+		lines.append("类别：" + str(CardDescFormatter.ATTACK_CATEGORY_LABELS[category]))
+	var notes = object.get("_shown_notes")
+	if notes is Array:
+		for note in notes:
+			if note is String and not note.is_empty(): lines.append(note)
+	var requirements = object.get("_play_requirements")
+	if requirements is Array:
+		for requirement in requirements:
+			if requirement is Dictionary and requirement.get("shown_note") is String and not requirement.shown_note.is_empty(): lines.append(requirement.shown_note)
+	var effects = object.get("_effects")
+	if effects is Array:
+		for effect in effects:
+			if not effect is BaseEffect: continue
+			if not effect._shown_name.is_empty(): lines.append(effect._shown_name)
+			for option in effect._options:
+				if option is Dictionary and option.get("shown_option_name") is String and not option.shown_option_name.is_empty(): lines.append(option.shown_option_name)
+	return "\n".join(lines)

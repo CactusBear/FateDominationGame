@@ -1,0 +1,158 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/selection/visual/dice_order_view.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/scenes/selection_room/background.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://assets/scenes/selection_room/dice_table.tscn" id="3"]
+[ext_resource type="FontFile" path="res://assets/fonts/JiangChengJianRenHei.ttf" id="4"]
+
+[sub_resource type="StyleBoxFlat" id="ButtonDisabled"]
+bg_color = Color(0.025, 0.045, 0.06, 0.82)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.32, 0.44, 0.48, 0.55)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="ProceedNormal"]
+bg_color = Color(0.11, 0.145, 0.195, 0.96)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.88, 0.75, 0.45, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="ProceedHover"]
+bg_color = Color(0.17, 0.215, 0.27, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.99, 0.9, 0.65, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="World3D" id="OwnDiceWorld"]
+
+[node name="DiceOrder" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Background" parent="." instance=ExtResource("2")]
+layout_mode = 1
+
+[node name="TableView" type="SubViewportContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+stretch = true
+
+[node name="World" type="SubViewport" parent="TableView"]
+world_3d = SubResource("OwnDiceWorld")
+transparent_bg = true
+handle_input_locally = false
+msaa_3d = 2
+size = Vector2i(1920, 1080)
+render_target_update_mode = 4
+
+[node name="Table" parent="TableView/World" instance=ExtResource("3")]
+
+[node name="Players" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Status" type="Label" parent="."]
+layout_mode = 1
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -520.0
+offset_top = 48.0
+offset_right = 520.0
+offset_bottom = 104.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.92, 0.85, 0.67, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 2
+theme_override_fonts/font = ExtResource("4")
+theme_override_font_sizes/font_size = 30
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Actions" type="HBoxContainer" parent="."]
+layout_mode = 1
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -260.0
+offset_top = -124.0
+offset_right = 260.0
+offset_bottom = -56.0
+mouse_filter = 2
+theme_override_constants/separation = 20
+alignment = 1
+
+[node name="RollHint" type="Label" parent="Actions"]
+visible = false
+custom_minimum_size = Vector2(240, 64)
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.92, 0.94, 0.95, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_constants/shadow_offset_y = 2
+theme_override_fonts/font = ExtResource("4")
+theme_override_font_sizes/font_size = 28
+text = "点击屏幕掷骰"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Proceed" type="Button" parent="Actions"]
+visible = false
+custom_minimum_size = Vector2(260, 64)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.96, 0.9, 0.73, 1)
+theme_override_colors/font_hover_color = Color(1, 0.97, 0.86, 1)
+theme_override_colors/font_disabled_color = Color(0.55, 0.63, 0.67, 0.85)
+theme_override_fonts/font = ExtResource("4")
+theme_override_font_sizes/font_size = 28
+theme_override_styles/normal = SubResource("ProceedNormal")
+theme_override_styles/hover = SubResource("ProceedHover")
+theme_override_styles/pressed = SubResource("ProceedHover")
+theme_override_styles/focus = SubResource("ProceedHover")
+theme_override_styles/disabled = SubResource("ButtonDisabled")
+text = "进入战局"
+
+[node name="RollArea" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+mouse_default_cursor_shape = 2

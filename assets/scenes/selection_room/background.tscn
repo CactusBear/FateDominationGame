@@ -1,0 +1,142 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/scenes/selection_room/assets/workshop_floor.png" id="1"]
+[ext_resource type="Texture2D" path="res://assets/scenes/selection_room/assets/summoning_circle_clean.png" id="2"]
+[ext_resource type="Shader" path="res://assets/scenes/selection_room/shaders/summoning.gdshader" id="3"]
+[ext_resource type="Script" path="res://scripts/selection/visual/summoning_background.gd" id="4"]
+[ext_resource type="Texture2D" path="res://assets/scenes/selection_room/assets/summoning_halo.png" id="5"]
+
+[sub_resource type="ShaderMaterial" id="Circle"]
+resource_local_to_scene = true
+shader = ExtResource("3")
+shader_parameter/circle_texture = ExtResource("2")
+shader_parameter/halo_texture = ExtResource("5")
+shader_parameter/content_scale = 1.18181818
+shader_parameter/angle = 0.0
+shader_parameter/visibility = 0.0
+shader_parameter/glow = 0.0
+shader_parameter/ink = Color(0.517647, 0.886275, 0.941176, 1)
+
+[sub_resource type="Animation" id="Reset"]
+resource_name = "RESET"
+length = 0.001
+
+[sub_resource type="Animation" id="Summon"]
+resource_name = "summon"
+length = 2.0
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Sigil:visible")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 2.0),
+"transitions": PackedFloat32Array(1, 1),
+"update": 1,
+"values": [true, true]
+}
+tracks/1/type = "bezier"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Sigil:material:shader_parameter/angle")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0, 1.4444444, 1.5833333, 2.0),
+"points": PackedFloat32Array(-3.1415925, 0, 0, 0.4814815, 0.99916095, -0.14410975, -0.4814815, -0.99916095, 0.0462963, 0.09607315, 0, -0.0462963, 0, 0.1388889, 0, 0, -0.1388889, 0, 0, 0),
+"handle_modes": PackedInt32Array(0, 0, 0, 0)
+}
+tracks/2/type = "value"
+tracks/2/imported = false
+tracks/2/enabled = true
+tracks/2/path = NodePath("Sigil:material:shader_parameter/visibility")
+tracks/2/interp = 1
+tracks/2/loop_wrap = true
+tracks/2/keys = {
+"times": PackedFloat32Array(0, 0.3611111, 0.75, 1.1666667, 1.5833333, 1.75),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [0.0, 0.65, 1.0, 1.0, 1.0, 1.0]
+}
+tracks/3/type = "value"
+tracks/3/imported = false
+tracks/3/enabled = true
+tracks/3/path = NodePath("Sigil:material:shader_parameter/glow")
+tracks/3/interp = 1
+tracks/3/loop_wrap = true
+tracks/3/keys = {
+"times": PackedFloat32Array(0, 0.3611111, 0.75, 0.9166667, 1.1944444, 1.5555556, 1.75),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [0.0, 0.2, 1.8, 2.4, 1.5, 0.15, 0.0]
+}
+
+[sub_resource type="Animation" id="Idle"]
+resource_name = "idle"
+length = 5.0
+loop_mode = 1
+tracks/0/type = "bezier"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Sigil:material:shader_parameter/glow")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 2.5, 5.0),
+"points": PackedFloat32Array(0, -0.8333333, 0, 0.8333333, 0, 0.85, -0.8333333, 0, 0.8333333, 0, 0, -0.8333333, 0, 0.8333333, 0),
+"handle_modes": PackedInt32Array(0, 0, 0)
+}
+
+[sub_resource type="AnimationLibrary" id="Library"]
+_data = {
+&"RESET": SubResource("Reset"),
+&"idle": SubResource("Idle"),
+&"summon": SubResource("Summon")
+}
+
+[node name="SummoningBackground" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("4")
+
+[node name="Floor" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("1")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Sigil" type="TextureRect" parent="."]
+layout_mode = 1
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -508.18182
+offset_top = -508.18182
+offset_right = 508.18182
+offset_bottom = 508.18182
+mouse_filter = 2
+material = SubResource("Circle")
+texture = ExtResource("2")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Opening" type="AnimationPlayer" parent="."]
+libraries = {
+&"": SubResource("Library")
+}
+autoplay = "summon"
+
+[connection signal="animation_finished" from="Opening" to="." method="_on_opening_animation_finished"]

@@ -1,0 +1,309 @@
+{
+	"master_name": "emiya_shirou",
+	"shown_master_name": "卫宫士郎",
+	"header_img": "00001_emiya_shirou_header.png",
+	"master_card_img": "00001_emiya_shirou_cd.png",
+	"command_spell_img": "00001_emiya_shirou_cs.png",
+	"effects": [
+		{
+			"effect_name": "inexperienced",
+			"shown_effect_name": "未熟 - 你的魔力初始值为2",
+			"time_points": [
+				"game_start"
+			],
+			"priority": 0,
+			"is_pure_passive": true,
+			"is_residue": false,
+			"effect_numbers": [
+				{
+					"number": 2,
+					"can_change": true,
+					"is_pure_number": true
+				}
+			],
+			"funcs": [
+				{
+					"func_name": "edit_magic",
+					"parameters": [
+						{
+							"number_index": 0
+						}
+					],
+					"var_index": -1
+				}
+			]
+		},
+		{
+			"effect_name": "projection_magic",
+			"shown_effect_name": "投影 - 将【干将·莫邪】加入你的技能区",
+			"time_points": [
+				"game_start"
+			],
+			"priority": 1,
+			"is_pure_passive": true,
+			"is_residue": false,
+			"effect_numbers": [],
+			"funcs": [
+				{
+					"func_name": "add_skill_to_skill_zone",
+					"parameters": [
+						"kanshou_and_bakuya"
+					],
+					"var_index": -1
+				}
+			]
+		},
+		{
+			"effect_name": "avalon",
+			"shown_effect_name": "远离尘世的理想乡 - 当你首次被淘汰时你将失去所有的魔力来继续游戏",
+			"time_points": [
+				"self_before_eliminate"
+			],
+			"priority": 0,
+			"is_pure_passive": true,
+			"is_residue": false,
+			"effect_numbers": [
+				{
+					"number": 0,
+					"can_change": true,
+					"is_pure_number": true
+				}
+			],
+			"funcs": [
+				{
+					"func_name": "cancel_pending_action",
+					"parameters": [],
+					"var_index": -1
+				},
+				{
+					"func_name": "edit_magic",
+					"parameters": [
+						{
+							"number_index": 0
+						}
+					],
+					"var_index": -1
+				}
+			],
+			"once_per_game": true
+		}
+	],
+	"specials": {
+		"SKILLS": [
+			{
+				"skill_name": "kanshou_and_bakuya",
+				"shown_skill_name": "干将·莫邪",
+				"skill_card_img": "00001_emiya_shirou_kanshou_and_bakuya.png",
+				"attributes": [
+					"strength",
+					"noble_phantasm"
+				],
+				"cost": {
+					"number": 1,
+					"can_change": true,
+					"is_pure_number": true
+				},
+				"power": {
+					"number": 5,
+					"can_change": true,
+					"is_pure_number": true
+				},
+				"ignore_limit": false,
+				"effects": [],
+				"zoom_kind": "card",
+				"play_requirements": [
+					{
+						"type": "min_magic",
+						"value": 8
+					},
+					{
+						"type": "extra_with_batch",
+						"attributes": [],
+						"count": 1
+					}
+				],
+				"need_extra_play": true,
+				"shown_notes": [
+					"你的魔力需要达到8点才能打出此牌",
+					"投影 - 此牌需追加打出"
+				]
+			}
+		],
+		"ATTACKS": [],
+		"BUFFS": []
+	},
+	"upgrade_skill": [
+		{
+			"skill_name": "caliburn",
+			"shown_skill_name": "必胜黄金之剑",
+			"skill_card_img": "00001_emiya_shirou_caliburn.png",
+			"attributes": [
+				"strength",
+				"noble_phantasm"
+			],
+			"cost": {
+				"number": 6,
+				"can_change": true,
+				"is_pure_number": true
+			},
+			"power": {
+				"number": 8,
+				"can_change": true,
+				"is_pure_number": true
+			},
+			"ignore_limit": false,
+			"effects": [
+				{
+					"effect_name": "passive",
+					"shown_effect_name": "被动 - 你的力量和敏捷属性的基本牌威力+2",
+					"time_points": [
+						"self_played_card"
+					],
+					"priority": 0,
+					"is_pure_passive": true,
+					"is_residue": false,
+					"effect_numbers": [
+						{
+							"number": 2,
+							"can_change": true,
+							"is_pure_number": true
+						}
+					],
+					"funcs": [
+ {
+  "func_name": "log_field_values",
+  "parameters": [
+   {
+    "type": "time_point",
+    "tags": "played_card",
+    "actor": -1
+   },
+   0,
+   "object",
+   1
+  ],
+  "var_index": 0
+ },
+ {
+  "func_name": "get_card_by_index_fr_arr",
+  "parameters": [
+   0,
+   {
+    "self_var": 0
+   }
+  ],
+  "var_index": 1
+ },
+ {
+  "func_name": "modify_attack_power_by_attribute",
+  "parameters": [
+   [
+    "strength",
+    "agility"
+   ],
+   {
+    "number_index": 0
+   },
+   -1,
+   {
+    "self_var": 1
+   },
+   null,
+   "basic"
+  ],
+  "var_index": -1
+ }
+]
+				},
+				{
+					"effect_name": "combat",
+					"shown_effect_name": "战斗阶段：此攻击在高潮回合威力+4",
+					"time_points": [
+						"self_battle_phase",
+						"self_climax"
+					],
+					"priority": 0,
+					"is_pure_passive": false,
+					"is_residue": false,
+					"effect_numbers": [
+						{
+							"number": 4,
+							"can_change": true,
+							"is_pure_number": true
+						}
+					],
+					"funcs": [],
+					"is_manual": true,
+					"need_activate": true,
+					"require_all_time_points": true,
+					"max_choices": 1,
+					"max_total_uses": 1,
+					"reset_counts_each_round": true,
+					"options": [
+						{
+							"shown_option_name": "战斗阶段：此攻击在高潮回合威力+4",
+							"funcs": [
+								{
+									"func_name": "get_eff_source_card",
+									"parameters": [],
+									"var_index": 0
+								},
+								{
+									"func_name": "modify_attack_power_by_attribute",
+									"parameters": [[], {"number_index": 0}, -1, {"self_var": 0}],
+									"var_index": -1
+								}
+							]
+						}
+					]
+				},
+				{
+					"effect_name": "upgrade_join_skill_zone",
+					"shown_effect_name": "将此牌加入你的技能区",
+					"time_points": [
+						"self_skill_awakened"
+					],
+					"priority": 0,
+					"is_pure_passive": true,
+					"is_residue": false,
+					"effect_numbers": [],
+					"funcs": [
+						{
+							"func_name": "get_eff_source_card",
+							"parameters": [],
+							"var_index": 0
+						},
+						{
+							"func_name": "add_skill_to_skill_zone",
+							"parameters": [
+								{
+									"self_var": 0
+								}
+							],
+							"var_index": -1
+						}
+					],
+					"need_activate": false,
+					"source_bound": true
+				}
+			],
+			"zoom_kind": "card",
+			"is_awakened": false,
+			"shown_notes": [
+				"此牌加入你的技能区"
+			]
+		}
+	],
+	"tags": [
+		{
+			"tag": "emiya_shirou",
+			"name_list": [
+				"emiya_shirou"
+			],
+			"type": "master_tag"
+		}
+	],
+	"header_img_zoom_kind": "avatar",
+	"master_card_img_zoom_kind": "card",
+	"command_spell_img_zoom_kind": "card"
+}
