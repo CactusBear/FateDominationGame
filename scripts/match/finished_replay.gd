@@ -15,7 +15,7 @@ static func publish(recorder, claim:Dictionary) -> Dictionary:
 	var lease := Guard.new()
 	if not claim.get("identity", "").is_empty():
 		if not Paths.same(source,claim.path) or not lease.open_owned(claim.root,source,claim.identity): return _failed("工作档身份已变化或正被使用")
-	var input := MatchSaveFile.read(source)
+	var input := MatchSaveFile.read(source,Callable(),lease)
 	if not input.ok or input.truncated or not input.incomplete.is_empty(): return _failed("终局记录不完整")
 	var header:Dictionary = input.header.duplicate(true)
 	header[MARKER] = true
@@ -43,9 +43,9 @@ static func publish(recorder, claim:Dictionary) -> Dictionary:
 	if flushed and not FileAccess.file_exists(dest) and DirAccess.rename_absolute(part,dest)==OK:
 		var published := Guard.new()
 		var pinned := not identity.is_empty() and published.open_owned(root,dest,identity)
-		var verified := MatchSaveFile.read(dest)
+		var verified := MatchSaveFile.read(dest,Callable(),published)
 		if verified.ok and not verified.truncated and verified.incomplete.is_empty() and verified.header==header and verified.files==input.files and verified.records==rows:
-			var may_clean := pinned and not lease.identity.is_empty()
+			var may_clean:bool = pinned and not claim.get("identity", "").is_empty() and lease.verify_read() and published.verify_read()
 			lease.close_read()
 			return {"ok":true,"path":dest,"may_clean":may_clean,"lease":published}
 		published.close_read()

@@ -48,7 +48,7 @@ static func remove_restored_source(claim:Dictionary) -> bool:
 	if not _registered(stamp): return false
 	var guard := Guard.new()
 	if not guard.open_owned(claim.root,claim.path,claim.identity): return false
-	var unchanged:bool = FileAccess.get_sha256(claim.path) == claim.sha256
+	var unchanged:bool = claim.sha256.length() == 64 and guard.sha256(claim.path) == claim.sha256
 	guard.close_read()
 	if not unchanged or not Owned.new().delete_owned(claim.root,claim.path,claim.identity).ok: return false
 	forget(claim)

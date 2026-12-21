@@ -130,8 +130,11 @@ static func copy_recovery_archive(worker, source:String, destination:String) -> 
 	if not copy_source_checked(worker, source) or not FileAccess.file_exists(source) or not RecoveryPaths.checked(worker._directory, destination, true) or DirAccess.dir_exists_absolute(destination) or FileAccess.file_exists(destination): return false
 	return copy_recovery_file(worker, source, destination, [1, 0]) and copy_source_checked(worker, source) and RecoveryPaths.checked(worker._directory, destination)
 
+const ArchiveGuard = preload("res://scripts/io/archive_read_guard.gd")
+
 static func copy_recovery_file(worker, original:String, target:String, budget:Array) -> bool:
-	var input := FileAccess.open(original, FileAccess.READ)
+	var lease := ArchiveGuard.new()
+	var input = lease.stream(original)
 	if input == null: return false
 	var length:int = input.get_length()
 	if length > worker.recovery_copy_max_file_bytes or length > worker.recovery_copy_max_bytes - budget[1]:
@@ -156,7 +159,7 @@ static func copy_recovery_file(worker, original:String, target:String, budget:Ar
 		output.store_buffer(bytes)
 		ok = output.get_error() == OK
 		copied += bytes.size()
-	ok = ok and input.get_length() == length
+	ok = ok and input.get_length() == length and ArchiveGuard.verified(input)
 	input.close()
 	output.flush()
 	ok = ok and output.get_error() == OK
@@ -164,16 +167,19 @@ static func copy_recovery_file(worker, original:String, target:String, budget:Ar
 	if not ok: return false
 	var digest:String = hash.finish().hex_encode()
 	# 独立重读源与目标，保持旧的双向 SHA256 校验；哈希阶段同样分块保活。
-	if recovery_file_digest(worker, original, length) != digest or recovery_file_digest(worker, target, length) != digest: return false
-	worker._copied_origin = preload("res://scripts/match/managed_archive_claim.gd").recognize(original,digest)
+	if recovery_file_digest(worker, original, length, lease) != digest or recovery_file_digest(worker, target, length) != digest: return false
+	var origin:Dictionary = preload("res://scripts/match/managed_archive_claim.gd").recognize(original,digest)
+	if OS.get_name() == "macOS" and not lease.verify_read(): return false
+	worker._copied_origin = origin
 	worker._origin_snapshot = target
 	budget[1] += length
 	return true
 
-static func recovery_file_digest(worker, path:String, length:int) -> String:
+static func recovery_file_digest(worker, path:String, length:int, lease = null) -> String:
 	maintain_copy_transport(worker)
 	if not RecoveryPaths.checked(worker._directory, path) and not copy_source_checked(worker, path): return ""
-	var input := FileAccess.open(path, FileAccess.READ)
+	if lease == null: lease = ArchiveGuard.new()
+	var input = lease.stream(path)
 	if input == null: return ""
 	var hash := HashingContext.new()
 	var ok:bool = input.get_length() == length and hash.start(HashingContext.HASH_SHA256) == OK
@@ -184,7 +190,7 @@ static func recovery_file_digest(worker, path:String, length:int) -> String:
 		var bytes:PackedByteArray = input.get_buffer(requested)
 		ok = bytes.size() == requested and input.get_error() == OK and hash.update(bytes) == OK
 		read += bytes.size()
-	ok = ok and input.get_length() == length
+	ok = ok and input.get_length() == length and ArchiveGuard.verified(input)
 	input.close()
 	if not ok or (not RecoveryPaths.checked(worker._directory, path) and not copy_source_checked(worker, path)): return ""
 	return hash.finish().hex_encode()

@@ -122,9 +122,9 @@ func _fail(reason:String) -> bool:
 	return false
 
 ## 取第一条指定类别的普通记录（存档头与文件块不算）；复用 read 的完整校验，不另写一套解析。找不到返回 ok=false。
-static func read_first(target:String, kind:String, maintenance:Callable = Callable()) -> Dictionary:
+static func read_first(target:String, kind:String, maintenance:Callable = Callable(), lease = null) -> Dictionary:
 	var result:Dictionary = {"ok":false, "error":"", "header":{}, "record":{}, "truncated":false}
-	var parsed:Dictionary = read(target, maintenance)
+	var parsed:Dictionary = read(target, maintenance, lease)
 	result.truncated = parsed.truncated
 	if not parsed.ok:
 		result.error = parsed.error
@@ -140,9 +140,9 @@ static func read_first(target:String, kind:String, maintenance:Callable = Callab
 
 ## 读回整个存档：存档头、文件表（逐份按存档头外的块内哈希核对）、普通记录，以及截断与未写完的文件。
 ## 截断只如实报告；是否接受截断档由调用方决定。
-static func read(target:String, maintenance:Callable = Callable()) -> Dictionary:
+static func read(target:String, maintenance:Callable = Callable(), lease = null) -> Dictionary:
 	var result:Dictionary = {"ok":false, "error":"", "header":{}, "files":{}, "records":[], "incomplete":[], "truncated":false, "error_index":-1}
-	var parsed:Dictionary = Journal.new().read_all(target, maintenance)
+	var parsed:Dictionary = Journal.new().read_all(target, maintenance, lease)
 	result.truncated = bool(parsed.get("truncated", false))
 	result.error_index = int(parsed.get("error_index", -1))
 	if not parsed.get("ok", false):

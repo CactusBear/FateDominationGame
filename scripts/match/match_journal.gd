@@ -308,9 +308,10 @@ func _resume_file(path:String, maintenance:Callable) -> bool:
 	_written_length = _file.get_length()
 	return true
 
-func read_all(path: String, maintenance:Callable = Callable()) -> Dictionary:
+func read_all(path: String, maintenance:Callable = Callable(), lease = null) -> Dictionary:
 	var result := {"ok": false, "records": [], "truncated": false, "error": "", "error_index": -1, "chain_head":PackedByteArray()}
-	var file := FileAccess.open(path, FileAccess.READ)
+	if lease == null: lease = preload("res://scripts/io/archive_read_guard.gd").new()
+	var file = lease.stream(path)
 	if file == null:
 		result.error = "无法读取存档"
 		return result
@@ -326,12 +327,15 @@ func read_all(path: String, maintenance:Callable = Callable()) -> Dictionary:
 		if file.get_length() - file.get_position() < 36:
 			result.truncated = true
 			break
-		var length := file.get_32()
+		var length:int = file.get_32()
 		if length <= 0 or length > MAX_FRAME_BYTES:
 			result.error = "记录长度无效"
 			result.error_index = index
 			return result
-		var digest := file.get_buffer(32)
+		var digest:PackedByteArray = file.get_buffer(32)
+		if digest.size() != 32:
+			result.error = "日志摘要读取失败"
+			return result
 		if file.get_length() - file.get_position() < length:
 			result.truncated = true
 			break
@@ -341,7 +345,7 @@ func read_all(path: String, maintenance:Callable = Callable()) -> Dictionary:
 		if not previous.is_empty(): context.update(previous)
 		while body.size() < length:
 			var amount:int = mini(256 * 1024, length - body.size())
-			var chunk := file.get_buffer(amount)
+			var chunk:PackedByteArray = file.get_buffer(amount)
 			if chunk.size() != amount or file.get_error() != OK:
 				result.error = "日志分块读取失败"
 				result.error_index = index
@@ -362,6 +366,10 @@ func read_all(path: String, maintenance:Callable = Callable()) -> Dictionary:
 			return result
 		result.records.append(frame.record)
 		previous = digest
+	if not preload("res://scripts/io/archive_read_guard.gd").verified(file):
+		result.error = "读取期间存档已变化"
+		result.records.clear()
+		return result
 	result.chain_head = previous
 	result.ok = not result.records.is_empty()
 	if not result.ok:

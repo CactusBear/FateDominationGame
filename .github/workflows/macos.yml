@@ -29,9 +29,10 @@ jobs:
       - name: Build both native extensions
         run: |
           python -m pip install scons==4.8.1
-          for module in server/native/fate_server_signals addons/fate_archive_read; do
-            (cd "$module" && scons platform=macos target=template_release arch=universal macos_deployment_target=12.0 godot_cpp_dir="$GITHUB_WORKSPACE/.sdk" build_profile=build_profile.json -j3)
-          done
+          # Separate generated headers and SCons dependency databases per module.
+          cp -R .sdk .archive-sdk
+          (cd server/native/fate_server_signals && scons platform=macos target=template_release arch=universal macos_deployment_target=12.0 godot_cpp_dir="$GITHUB_WORKSPACE/.sdk" build_profile=build_profile.json -j3)
+          (cd addons/fate_archive_read && scons platform=macos target=template_release arch=universal macos_deployment_target=12.0 godot_cpp_dir="$GITHUB_WORKSPACE/.archive-sdk" build_profile=build_profile.json -j3)
       - name: Install verified Godot 4.7.2 and macOS template
         working-directory: ${{ runner.temp }}
         run: |

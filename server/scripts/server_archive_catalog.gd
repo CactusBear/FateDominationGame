@@ -54,13 +54,13 @@ func _inspect(root:String, directory:String, expected_identity:String = "") -> D
 	if not root.is_absolute_path() or not Archive.safe_archive(directory) or not Paths.checked(root,directory): return {"ok":false,"code":"unsafe_archive"}
 	var lease = ReadGuard.new()
 	if not lease.open_read(root,directory,expected_identity): return {"ok":false,"code":"protected_read_refused"}
-	var inspected:Dictionary = Archive.inspect_metadata(directory)
+	var inspected:Dictionary = Archive.inspect_metadata(directory,lease)
 	var saved:Dictionary = inspected.saved
 	if saved.is_empty(): return {"ok":false,"code":"missing_metadata"}
 	if not Bindings.valid_state(saved,true) or not saved.get("bindings") is Dictionary or not saved.get("seat_kinds") is Dictionary or not Bindings.valid_counter(saved.room.get("owner")) or saved.room.owner <= 0: return {"ok":false,"code":"invalid_metadata"}
 	if not preload("res://scripts/net/session/recovery_seat_json.gd").decode(saved).get("ok",false): return {"ok":false,"code":"invalid_metadata"}
 	var owner_key:String = saved.member_identities.get(str(int(saved.room.owner)),"")
 	if owner_key.is_empty(): return {"ok":false,"code":"invalid_metadata"}
-	var archive_hash:String = FileAccess.get_sha256(directory)
+	var archive_hash:String = lease.sha256(directory)
 	if archive_hash.is_empty(): return {"ok":false,"code":"unreadable_archive"}
 	return {"ok":true,"owner_key":owner_key,"archive_hash":archive_hash,"identity":lease.identity,"lease":lease,"truncated":inspected.truncated}
