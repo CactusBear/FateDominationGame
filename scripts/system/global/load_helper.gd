@@ -12,8 +12,7 @@ const EffectLoadDefaults = preload("res://scripts/system/global/effect_load_defa
 #本类通过 class_name 复用来源服务；不读取 current_token，不新增 autoload。
 
 
-#卡数据根目录。编辑器使用项目内的 data/；导出后使用可执行文件同级的外部 data/。
-#data 不进入 pck，由导出插件复制到 exe 旁，玩家可以直接替换 JSON 与图片。
+# 编辑器读取工程 data，macOS 使用用户副本，其他导出包使用程序旁的 data。
 const DATA_DIR_NAME := "data"
 
 static func registered_script(key:Variant):
@@ -35,10 +34,11 @@ static func registered_callable_script(callback:Callable):
 static var session_data_dir: String = ""
 
 
-#外部文件的根目录：编辑器里是项目根 res://，导出后是可执行文件所在目录
 static func get_base_dir() -> String:
 	if OS.has_feature("editor"):
 		return "res://"
+	if OS.has_feature("macos"):
+		return preload("res://scripts/system/global/macos_card_data.gd").base_dir()
 	return OS.get_executable_path().get_base_dir()
 
 

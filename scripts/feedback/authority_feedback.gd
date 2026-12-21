@@ -14,6 +14,7 @@ static func enabled() -> bool:
 	var base := OS.get_executable_path().get_base_dir()
 	if OS.has_feature('editor') or OS.is_debug_build(): return true
 	if OS.has_feature('fate_server'): return FileAccess.file_exists(base.path_join(MARKER))
+	if OS.has_feature('macos'): return OS.has_feature('fate_playtest')
 	return DirAccess.dir_exists_absolute(base.path_join(TestIdentitySlot.ROOT_NAME))
 
 func bind_worker(session, root:String, instance_id:String) -> void:

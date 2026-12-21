@@ -5,3 +5,4 @@ reloadable = false
 
 [libraries]
 windows.x86_64 = "res://addons/fate_archive_read/bin/libfate_archive_read.windows.template_release.x86_64.dll"
+macos = "res://addons/fate_archive_read/bin/libfate_archive_read.macos.template_release.universal.dylib"

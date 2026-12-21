@@ -1,0 +1,53 @@
+name: macOS client playtest
+on:
+  push:
+    branches: [macos-client-playtest]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-playtest-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: godotengine/godot-cpp
+          ref: 714c9e2c165db2dcb7e6ea57e62a04204d3cfbfa
+          path: .sdk
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build both native extensions
+        run: |
+          python -m pip install scons==4.8.1
+          for module in server/native/fate_server_signals addons/fate_archive_read; do
+            (cd "$module" && scons platform=macos target=template_release arch=universal macos_deployment_target=12.0 godot_cpp_dir="$GITHUB_WORKSPACE/.sdk" build_profile=build_profile.json -j3)
+          done
+      - name: Install verified Godot 4.7.2 and macOS template
+        working-directory: ${{ runner.temp }}
+        run: |
+          url=https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable
+          curl -fsSL --retry 3 "${url}_macos.universal.zip" -o editor.zip
+          curl -fsSL --retry 3 "${url}_export_templates.tpz" -o export.tpz
+          echo 'c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e  editor.zip' | shasum -a 256 -c -
+          echo 'f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  export.tpz' | shasum -a 256 -c -
+          ditto -xk editor.zip .
+          unzip -j export.tpz templates/macos.zip -d "$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+      - name: Export, sign and validate the archived app
+        run: bash tools/macos/build.sh "$RUNNER_TEMP/Godot.app/Contents/MacOS/Godot" "$RUNNER_TEMP/FateBuild"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FateDomination-macOS-universal
+          path: ${{ runner.temp }}/FateBuild/FateDomination.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

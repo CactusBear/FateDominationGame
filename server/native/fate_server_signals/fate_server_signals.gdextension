@@ -6,3 +6,4 @@ reloadable = false
 [libraries]
 windows.x86_64 = "res://server/native/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll"
 linux.x86_64 = "res://server/native/fate_server_signals/bin/libfate_server_signals.linux.x86_64.so"
+macos = "res://server/native/fate_server_signals/bin/libfate_server_signals.macos.universal.dylib"

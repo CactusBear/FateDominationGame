@@ -6,7 +6,7 @@ var _mask: ShaderMaterial
 func font(bold: bool) -> Font:
 	if not _fonts.has(bold):
 		var face := SystemFont.new()
-		face.font_names = PackedStringArray(["Noto Serif SC", "Source Han Serif SC", "SimSun"])
+		face.font_names = PackedStringArray(["Noto Serif SC", "Source Han Serif SC", "SimSun", "Songti SC", "PingFang SC"])
 		if bold:
 			face.font_weight = 700
 		_fonts[bold] = face

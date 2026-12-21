@@ -2,11 +2,14 @@ extends RefCounted
 
 const Paths = preload('res://server/scripts/recovery_path_safety.gd')
 
+static func _base() -> String:
+	return OS.get_user_data_dir() if OS.has_feature('macos') else OS.get_executable_path().get_base_dir()
+
 static func client_root() -> String:
-	return OS.get_executable_path().get_base_dir().path_join('bug_reports')
+	return _base().path_join('bug_reports')
 
 static func private_root() -> String:
-	return OS.get_executable_path().get_base_dir().path_join('bug_reports_private')
+	return _base().path_join('bug_reports_private')
 
 static func worker_root(room:String, instance:String) -> String:
 	var absolute := Paths.absolute(room)
@@ -17,7 +20,7 @@ static func worker_root(room:String, instance:String) -> String:
 static func allowed(path:String) -> bool:
 	if path.begins_with('user://') or path.begins_with('res://'): return false
 	var absolute := Paths.absolute(path)
-	if absolute.is_empty() or absolute.to_lower().begins_with('c:/'): return false
+	if absolute.is_empty() or (OS.get_name() == 'Windows' and absolute.to_lower().begins_with('c:/')): return false
 	var drive := absolute.left(3) if OS.get_name() == 'Windows' else '/'
 	return Paths.checked(drive,absolute,true)
 
