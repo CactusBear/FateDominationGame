@@ -87,32 +87,46 @@ static func _report(card_name:String, detail:Dictionary, problem_sink:Callable) 
 #按属性+威力查找攻击卡（力量/迅捷/魔术）。基础牌优先于职阶牌，
 #与牌库引用"attribute:power"的原语义一致（如 magic:4 匹配基础高位魔术而非月之癌）。
 static func find_by_attribute_power(attribute:String, power:int, source_context:Variant = null, problem_sink:Callable = Callable()) -> BaseAttack:
-	for data:Dictionary in _attack_datas:
-		if data.get("category", "") != BaseAttack.CATEGORY_BASIC:
-			continue
-		if attribute in data["attributes"] and int(data["power"]["number"]) == power:
-			return _create_attack(data, source_context, problem_sink)
-	for data:Dictionary in _attack_datas:
-		if data.get("category", "") == BaseAttack.CATEGORY_BASIC:
-			continue
-		if attribute in data["attributes"] and int(data["power"]["number"]) == power:
-			return _create_attack(data, source_context, problem_sink)
-	return null
+	var data := _attribute_definition(_attack_datas, attribute, power)
+	return null if data.is_empty() else _create_attack(data, source_context, problem_sink)
+
+static func _attribute_definition(pool:Array, attribute:String, power:int) -> Dictionary:
+	for basic in [true, false]:
+		for data:Dictionary in pool:
+			if (data.get("category") == BaseAttack.CATEGORY_BASIC) != basic:
+				continue
+			var attrs:Variant = data.get("attributes")
+			var value:Variant = data.get("power")
+			if not attrs is Array or attribute not in attrs or not value is Dictionary:
+				continue
+			var number:Variant = value.get("number")
+			if (number is float or number is int or number is String) and int(number) == power:
+				return data
+	return {}
 
 
 #按内部名查找特殊攻击卡（如 surveil / luck / preparation）。找不到返回 null。
 static func find_special(attack_name:String, source_context:Variant = null, problem_sink:Callable = Callable()) -> BaseAttack:
-	for data:Dictionary in _attack_datas:
-		if data["attack_name"] == attack_name:
-			return _create_attack(data, source_context, problem_sink)
-	return null
+	var data := _named_definition(_attack_datas, attack_name)
+	return null if data.is_empty() else _create_attack(data, source_context, problem_sink)
+
+static func _named_definition(pool:Array, attack_name:String) -> Dictionary:
+	for data:Dictionary in pool:
+		if data.get("attack_name") == attack_name:
+			return data
+	return {}
 
 
 #解析牌库构成条目："attribute:power"（如 strength:2）或 "special:name"（如 special:surveil）。
 static func resolve(entry:String, source_context:Variant = null, problem_sink:Callable = Callable()) -> BaseAttack:
+	var data := resolve_definition(entry, _attack_datas)
+	return null if data.is_empty() else _create_attack(data, source_context, problem_sink)
+
+# 图鉴只查声明，不创建对局实例，也不修改已加载的攻击牌池。
+static func resolve_definition(entry:String, pool:Array) -> Dictionary:
 	var parts:Array = entry.split(":")
 	if parts.size() != 2:
-		return null
+		return {}
 	if parts[0] == "special":
-		return find_special(parts[1], source_context, problem_sink)
-	return find_by_attribute_power(parts[0], int(parts[1]), source_context, problem_sink)
+		return _named_definition(pool, parts[1])
+	return _attribute_definition(pool, parts[0], int(parts[1]))

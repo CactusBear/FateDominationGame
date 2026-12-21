@@ -4,16 +4,18 @@ const Catalog = preload("res://scripts/main_menu/database/catalog.gd")
 const GOLD := Color("f3d492")
 const PALE := Color("d3dbe8")
 const TABS := ["全部", "御主", "从者", "攻击牌", "技能牌", "升华技", "事件牌", "局势牌", "令咒", "附带物"]
-const TILE := Vector2(224, 316)
+const TILE := Vector2(198, 277)
 
 @onready var _search: LineEdit = $Search
-@onready var _grid: GridContainer = $Scroll/Cards
+@onready var _groups: VBoxContainer = $Scroll/Cards
 @onready var _preview = $Preview
 var _catalog := Catalog.new()
 var _kind := "全部"
 var _thumbnails := {}
 var _pending: Array[Dictionary] = []
 var _previous_focus: Control
+var _list_scroll := 0
+var _deck_open := false
 
 func _ready() -> void:
 	$Back.pressed.connect(_back)
@@ -66,24 +68,91 @@ func _select(kind: String) -> void:
 	_kind = kind
 	_refresh(_search.text)
 
-func _refresh(text: String) -> void:
+func _clear() -> void:
 	_pending.clear()
-	for child in _grid.get_children():
-		_grid.remove_child(child)
+	for child in _groups.get_children():
+		_groups.remove_child(child)
 		child.queue_free()
 	$Scroll.scroll_vertical = 0
-	var matches := _catalog.search(_kind, text)
-	$Count.text = "共 %d 张" % matches.size()
+
+func _refresh(text: String) -> void:
+	_clear()
+	var matches := _catalog.groups(_kind, text)
+	var total := 0
+	var row: HBoxContainer
+	for group in matches:
+		total += group.cards.size()
+		var character: Dictionary = group.character
+		if character.is_empty():
+			row = null
+			_section(_groups, "公共牌  /  " + group.kind, group.cards, 8)
+			continue
+		if row == null or row.get_child_count() == 2:
+			row = HBoxContainer.new()
+			row.add_theme_constant_override("separation", 48)
+			_groups.add_child(row)
+		_section(row, character.kind + "  /  " + character.title, group.cards, 4, character)
+	$Count.text = "共 %d 张" % total
 	if not _catalog.problems.is_empty():
 		$Count.text += "  ·  %d 项异常" % _catalog.problems.size()
 		$Count.tooltip_text = "无法读取\n" + "\n".join(_catalog.problems)
 	$Empty.visible = matches.is_empty()
-	for card in matches:
-		_add_tile(card)
+	_load_pending()
+
+func _section(parent: Container, title: String, entries: Array, columns: int, character := {}) -> void:
+	var section := VBoxContainer.new()
+	section.custom_minimum_size.x = 856 if columns == 4 else 1760
+	section.add_theme_constant_override("separation", 10)
+	parent.add_child(section)
+	var heading := HBoxContainer.new()
+	section.add_child(heading)
+	var label := Label.new()
+	label.text = title
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.add_theme_color_override("font_color", GOLD)
+	label.add_theme_font_size_override("font_size", 26)
+	heading.add_child(label)
+	if not character.is_empty():
+		var show_deck := Button.new()
+		show_deck.text = "查看牌组"
+		show_deck.custom_minimum_size = Vector2(148, 44)
+		style_button(show_deck)
+		show_deck.pressed.connect(_show_deck.bind(character))
+		heading.add_child(show_deck)
+	var grid := GridContainer.new()
+	grid.columns = columns
+	grid.add_theme_constant_override("h_separation", 21 if columns == 4 else 25)
+	grid.add_theme_constant_override("v_separation", 16)
+	section.add_child(grid)
+	for card in entries:
+		_add_tile(grid, card)
+
+func _show_deck(character: Dictionary) -> void:
+	_list_scroll = $Scroll.scroll_vertical
+	_deck_open = true
+	_clear()
+	$Search.hide()
+	$Tabs.hide()
+	$Rule.hide()
+	$Scroll.offset_top = 124
+	$Back.text = "返回列表"
+	$Back.grab_focus()
+	var deck := _catalog.deck(character)
+	_section(_groups, character.kind + "  /  " + character.title, deck.owned, 8)
+	if not deck.references.is_empty():
+		var copies := 0
+		for card in deck.references:
+			copies += int(card.get("copies", 1))
+		_section(_groups, "共用卡牌  /  %d 张" % copies, deck.references, 8)
+	$Count.hide()
+	_load_pending()
+
+func _load_pending() -> void:
 	_pending.reverse()
 	set_process(not _pending.is_empty())
 
-func _add_tile(card: Dictionary) -> void:
+func _add_tile(grid: GridContainer, card: Dictionary) -> void:
 	var tile := Button.new()
 	tile.custom_minimum_size = TILE + Vector2(0, 42)
 	tile.tooltip_text = card.title + " · " + card.kind
@@ -96,7 +165,7 @@ func _add_tile(card: Dictionary) -> void:
 	for state in ["hover", "pressed", "focus"]:
 		tile.add_theme_stylebox_override(state, frame)
 	tile.pressed.connect(_open.bind(card))
-	_grid.add_child(tile)
+	grid.add_child(tile)
 	var art := TextureRect.new()
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -110,7 +179,9 @@ func _add_tile(card: Dictionary) -> void:
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	caption.add_theme_font_size_override("font_size", 24)
-	caption.text = card.title
+	caption.text = card.kind + "总览" if card.kind in ["御主", "从者"] else card.title
+	if card.get("copies", 1) > 1:
+		caption.text += " ×%d" % card.copies
 	tile.add_child(caption)
 	if _thumbnails.has(card.image):
 		art.texture = _thumbnails[card.image]
@@ -164,6 +235,20 @@ func _close() -> void:
 		_previous_focus.grab_focus()
 
 func _back() -> void:
+	if _deck_open:
+		_deck_open = false
+		$Back.text = "返回主菜单"
+		$Search.show()
+		$Tabs.show()
+		$Rule.show()
+		$Count.show()
+		$Scroll.offset_top = 216
+		_refresh(_search.text)
+		# 子网格先排版，再由滚动容器更新范围，否则会被截到牌组页面的最大值。
+		await get_tree().process_frame
+		if not _deck_open:
+			$Scroll.scroll_vertical = _list_scroll
+		return
 	get_tree().change_scene_to_file("res://assets/scenes/main_menu/main_menu.tscn")
 
 func _input(event: InputEvent) -> void:

@@ -7,6 +7,7 @@ extends RefCounted
 
 #已加载的令咒池，{card_name : BaseCard}
 static var command_spells:Dictionary = {}
+const NORMAL_NAME := "normal_command_spell"
 
 
 static func load_all(problem_sink:Callable = Callable()) -> void:
@@ -20,7 +21,7 @@ static func get_command_spell(card_name:String) -> BaseCard:
 
 #常规令咒：各御主默认持有的通用令咒
 static func get_normal() -> BaseCard:
-	return get_command_spell("normal_command_spell")
+	return get_command_spell(NORMAL_NAME)
 
 
 #解析某名玩家的全部令咒：按声明顺序去重，第一个是主令咒、其余是特殊令咒；
@@ -52,6 +53,9 @@ static func _declared_command_spell_names(holder) -> Array:
 	var specials = holder.get("_specials")
 	if !(specials is Dictionary):
 		return []
+	return declared_names(specials)
+
+static func declared_names(specials:Dictionary) -> Array:
 	var declared = specials.get("COMMAND_SPELLS", null)
 	if declared is String:
 		return [declared] if declared != "" else []

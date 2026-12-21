@@ -104,10 +104,9 @@ offset_bottom = 1050.0
 horizontal_scroll_mode = 0
 follow_focus = true
 
-[node name="Cards" type="GridContainer" parent="Scroll"]
-columns = 7
-theme_override_constants/h_separation = 32
-theme_override_constants/v_separation = 30
+[node name="Cards" type="VBoxContainer" parent="Scroll"]
+custom_minimum_size = Vector2(1760, 0)
+theme_override_constants/separation = 28
 
 [node name="Empty" type="Label" parent="."]
 offset_left = 100.0

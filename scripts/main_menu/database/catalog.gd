@@ -21,10 +21,12 @@ const EMBEDDED := {
 
 var cards: Array[Dictionary] = []
 var problems: PackedStringArray = []
+var _characters := {}
 
 func scan(root: String) -> void:
 	cards.clear()
 	problems.clear()
+	_characters.clear()
 	for folder in ROOTS:
 		_scan_folder(root.path_join(folder), ROOTS[folder])
 
@@ -47,9 +49,10 @@ func _read(path: String, kind: String) -> void:
 		problems.append(path)
 		return
 	var data: Dictionary = parser.data
-	_add(path, kind, data)
-	if kind not in ["御主", "从者"]:
+	var root := _add(path, kind, data)
+	if kind not in ["御主", "从者"] or root.is_empty():
 		return
+	_characters[path] = root
 	for pointer in EMBEDDED:
 		var items: Variant = data
 		for key in pointer.split("/"):
@@ -72,21 +75,23 @@ static func display_name(data: Dictionary, internal_key: String, shown_key: Stri
 		return shown.strip_edges()
 	return str(data.get(internal_key, ""))
 
-func _add(path: String, kind: String, data: Dictionary, pointer := "", owner := {}) -> void:
+func _add(path: String, kind: String, data: Dictionary, pointer := "", owner := {}) -> Dictionary:
 	var fields: Array = FIELDS.get(kind, COMMON)
 	var internal := str(data.get(fields[0], ""))
 	var title := display_name(data, fields[0], fields[1])
 	if title.is_empty():
 		problems.append(path + pointer)
-		return
+		return {}
 	var image := str(data.get(fields[2], "")).replace("\\", "/")
 	if image.is_absolute_path() or ".." in image.split("/"):
 		image = ""
-	cards.append({
+	var card := {
 		"title": title, "internal": internal, "kind": kind, "data": data,
 		"owner": owner, "path": path, "pointer": pointer,
 		"image": path.get_base_dir().path_join(image) if image != "" else "",
-	})
+	}
+	cards.append(card)
+	return card
 
 static func objects(value: Variant) -> Array:
 	if not value is Array:
@@ -142,18 +147,60 @@ static func states(card: Dictionary) -> Array[Dictionary]:
 		result.append({"title": title, "effects": effect_lines(buff, character), "data": buff})
 	return result
 
-func search(kind: String, query: String) -> Array[Dictionary]:
-	var matches: Array[Dictionary] = []
+## 以来源文件区分同名角色，类别检索只展示命中的牌，但保留所属角色。
+func groups(kind: String, query: String) -> Array:
+	var matches := {}
 	query = query.strip_edges()
 	for card in cards:
-		if kind != "全部" and card.kind != kind:
+		var character: Dictionary = _characters.get(card.path, {})
+		if kind != "全部" and card.kind != kind and character.get("kind") != kind:
 			continue
 		if not query.is_empty():
-			var text := "\n".join([card.title, card.internal, owner_name(card.owner),
+			var text := "\n".join([card.title, card.internal, character.get("title", ""), character.get("internal", ""),
 				"\n".join(effect_lines(card.data))])
 			for state in states(card):
 				text += "\n" + state.title + "\n" + "\n".join(state.effects)
 			if text.findn(query) < 0:
 				continue
-		matches.append(card)
-	return matches
+		var key: String = card.kind if character.is_empty() else card.path
+		if not matches.has(key):
+			matches[key] = {"character": character, "cards": [], "kind": card.kind}
+		matches[key].cards.append(card)
+	return matches.values()
+
+# 共用牌仅为角色页面生成带张数的视图，不改变原始条目及其来源。
+func deck(character: Dictionary) -> Dictionary:
+	var owned := []
+	var attacks := []
+	var spells := {}
+	for card in cards:
+		if card.path == character.path:
+			owned.append(card)
+		elif card.owner.is_empty() and card.kind == "攻击牌":
+			attacks.append(card)
+		elif card.kind == "令咒":
+			spells[card.internal] = card
+	var specials: Variant = character.data.get("specials")
+	if not specials is Dictionary:
+		specials = {}
+	var pool := attacks.map(func(a): return a.data)
+	var references := {}
+	var entries: Variant = specials.get("ATTACKS")
+	if entries is Array:
+		for entry in entries:
+			if not entry is String:
+				continue
+			var definition := LoadAttack.resolve_definition(entry, pool)
+			if definition.is_empty():
+				continue
+			var source: Dictionary = attacks[pool.find(definition)]
+			if not references.has(source.path):
+				references[source.path] = source.merged({"copies": 0})
+			references[source.path].copies += 1
+	var names := LoadCommandSpell.declared_names(specials).filter(func(key): return spells.has(key))
+	if names.is_empty() and character.kind == "御主" and spells.has(LoadCommandSpell.NORMAL_NAME):
+		names.append(LoadCommandSpell.NORMAL_NAME)
+	for key in names:
+		var spell: Dictionary = spells[key]
+		references[spell.path] = spell
+	return {"owned": owned, "references": references.values()}
