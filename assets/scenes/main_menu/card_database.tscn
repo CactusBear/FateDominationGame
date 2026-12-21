@@ -5,10 +5,14 @@
 [ext_resource type="Font" path="res://assets/fonts/JiangChengJianRenHei.ttf" id="3"]
 [ext_resource type="Font" path="res://assets/fonts/BodoniModa-Variable.ttf" id="4"]
 [ext_resource type="Texture2D" path="res://assets/images/main_menu/command_sigil.svg" id="5"]
+[ext_resource type="Script" path="res://scripts/main_menu/database/details.gd" id="6"]
 
 [sub_resource type="Theme" id="Theme"]
 default_font = ExtResource("3")
 default_font_size = 24
+
+[sub_resource type="SystemFont" id="CodeFont"]
+font_names = PackedStringArray("Consolas", "Menlo", "DejaVu Sans Mono", "monospace")
 
 [node name="CardDatabase" type="Control"]
 anchors_preset = 15
@@ -49,7 +53,7 @@ text = "卡牌数据库"
 offset_left = 421.0
 offset_top = 60.0
 theme_override_fonts/font = ExtResource("4")
-theme_override_font_sizes/font_size = 21
+theme_override_font_sizes/font_size = 24
 theme_override_colors/font_color = Color(0.97, 0.82, 0.56, 1)
 text = "D A T A B A S E"
 
@@ -111,19 +115,20 @@ offset_top = 522.0
 offset_right = 1820.0
 offset_bottom = 619.0
 horizontal_alignment = 1
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 26
 text = "没有找到卡牌，请更换分类或搜索内容"
 
 [node name="Preview" type="ColorRect" parent="."]
+script = ExtResource("6")
 visible = false
 anchor_right = 1.0
 anchor_bottom = 1.0
-color = Color(0.01, 0.02, 0.05, 0.95)
+color = Color(0.022, 0.041, 0.086, 0.99)
 
 [node name="Art" type="TextureRect" parent="Preview"]
-offset_left = 450.0
+offset_left = 100.0
 offset_top = 55.0
-offset_right = 1470.0
+offset_right = 860.0
 offset_bottom = 1025.0
 expand_mode = 1
 stretch_mode = 5
@@ -134,6 +139,71 @@ anchor_bottom = 1.0
 horizontal_alignment = 1
 vertical_alignment = 1
 text = "暂无卡图"
+
+[node name="Kind" type="Label" parent="Preview"]
+offset_left = 940.0
+offset_top = 130.0
+offset_right = 1790.0
+offset_bottom = 174.0
+theme_override_colors/font_color = Color(0.95, 0.83, 0.56, 1)
+text_overrun_behavior = 3
+
+[node name="Heading" type="Label" parent="Preview"]
+offset_left = 937.0
+offset_top = 187.0
+offset_right = 1800.0
+offset_bottom = 259.0
+theme_override_font_sizes/font_size = 46
+text_overrun_behavior = 3
+
+[node name="Line" type="ColorRect" parent="Preview"]
+offset_left = 940.0
+offset_top = 291.0
+offset_right = 1790.0
+offset_bottom = 292.0
+color = Color(0.97, 0.82, 0.56, 0.5)
+
+[node name="Description" type="RichTextLabel" parent="Preview"]
+offset_left = 940.0
+offset_top = 326.0
+offset_right = 1790.0
+offset_bottom = 882.0
+theme_override_constants/line_separation = 9
+theme_override_font_sizes/normal_font_size = 26
+theme_override_colors/default_color = Color(0.9, 0.93, 0.98, 1)
+selection_enabled = true
+context_menu_enabled = true
+
+[node name="Source" type="Label" parent="Preview"]
+visible = false
+mouse_filter = 0
+offset_left = 940.0
+offset_top = 312.0
+offset_right = 1790.0
+offset_bottom = 384.0
+theme_override_font_sizes/font_size = 24
+theme_override_colors/font_color = Color(0.97, 0.82, 0.56, 1)
+autowrap_mode = 3
+max_lines_visible = 2
+
+[node name="Json" type="RichTextLabel" parent="Preview"]
+visible = false
+theme_override_fonts/normal_font = SubResource("CodeFont")
+offset_left = 940.0
+offset_top = 401.0
+offset_right = 1790.0
+offset_bottom = 891.0
+theme_override_font_sizes/normal_font_size = 24
+theme_override_constants/line_separation = 3
+selection_enabled = true
+context_menu_enabled = true
+
+[node name="Toggle" type="Button" parent="Preview"]
+offset_left = 940.0
+offset_top = 927.0
+offset_right = 1164.0
+offset_bottom = 987.0
+text = "展开 JSON"
 
 [node name="Close" type="Button" parent="Preview"]
 offset_left = 1690.0

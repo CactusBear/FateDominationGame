@@ -8,7 +8,7 @@ const TILE := Vector2(224, 316)
 
 @onready var _search: LineEdit = $Search
 @onready var _grid: GridContainer = $Scroll/Cards
-@onready var _preview: Control = $Preview
+@onready var _preview = $Preview
 var _catalog := Catalog.new()
 var _kind := "全部"
 var _thumbnails := {}
@@ -20,11 +20,12 @@ func _ready() -> void:
 	$Preview/Close.pressed.connect(_close)
 	style_button($Back)
 	style_button($Preview/Close)
-	var field := box(Color("101b30df"), Color("65728a"), 1)
+	style_button($Preview/Toggle)
+	var field := box(Color("101b30df"), Color("65728a"), 2)
 	field.content_margin_left = 22
 	field.content_margin_right = 18
 	_search.add_theme_stylebox_override("normal", field)
-	_search.add_theme_stylebox_override("focus", box(Color.TRANSPARENT, GOLD, 1))
+	_search.add_theme_stylebox_override("focus", box(Color.TRANSPARENT, GOLD, 2))
 	_search.add_theme_color_override("font_placeholder_color", Color("a8b7ce"))
 	_search.text_changed.connect(_refresh)
 	var group := ButtonGroup.new()
@@ -49,8 +50,8 @@ static func box(fill: Color, edge: Color, width: int) -> StyleBoxFlat:
 	return style
 
 static func style_button(button: Button, tab := false) -> void:
-	var normal := box(Color.TRANSPARENT, Color(GOLD, 0.55), 0 if tab else 1)
-	var active := box(Color(GOLD, 0.12), GOLD, 0 if tab else 1)
+	var normal := box(Color.TRANSPARENT, Color(GOLD, 0.55), 0 if tab else 2)
+	var active := box(Color(GOLD, 0.12), GOLD, 0 if tab else 2)
 	if tab:
 		active.border_width_bottom = 3
 	button.add_theme_stylebox_override("normal", normal)
@@ -108,7 +109,7 @@ func _add_tile(card: Dictionary) -> void:
 	caption.size = Vector2(TILE.x - 8, 38)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	caption.add_theme_font_size_override("font_size", 21)
+	caption.add_theme_font_size_override("font_size", 24)
 	caption.text = card.title
 	tile.add_child(caption)
 	if _thumbnails.has(card.image):
@@ -152,7 +153,7 @@ func _open(card: Dictionary) -> void:
 	var art: TextureRect = $Preview/Art
 	art.texture = _load_art(card.image, false)
 	$Preview/Art/Missing.visible = art.texture == null
-	_preview.show()
+	_preview.display(card)
 	$Preview/Close.grab_focus()
 
 func _close() -> void:

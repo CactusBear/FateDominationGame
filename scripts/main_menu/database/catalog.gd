@@ -66,14 +66,16 @@ func _read(path: String, kind: String) -> void:
 			else:
 				problems.append(path + location)
 
-static func _title(data: Dictionary, fields: Array) -> String:
-	var shown := str(data.get(fields[1], "")).strip_edges()
-	return shown if shown != "" else str(data.get(fields[0], ""))
+static func display_name(data: Dictionary, internal_key: String, shown_key: String) -> String:
+	var shown: Variant = data.get(shown_key)
+	if shown is String and not shown.strip_edges().is_empty():
+		return shown.strip_edges()
+	return str(data.get(internal_key, ""))
 
 func _add(path: String, kind: String, data: Dictionary, pointer := "", owner := {}) -> void:
 	var fields: Array = FIELDS.get(kind, COMMON)
 	var internal := str(data.get(fields[0], ""))
-	var title := _title(data, fields)
+	var title := display_name(data, fields[0], fields[1])
 	if title.is_empty():
 		problems.append(path + pointer)
 		return
@@ -92,19 +94,53 @@ static func objects(value: Variant) -> Array:
 	return value.filter(func(item): return item is Dictionary)
 
 static func owner_name(owner: Dictionary) -> String:
-	return _title(owner, FIELDS["御主" if owner.has("master_name") else "从者"])
+	var fields: Array = FIELDS["御主" if owner.has("master_name") else "从者"]
+	return display_name(owner, fields[0], fields[1])
 
-static func effect_lines(data: Dictionary) -> PackedStringArray:
+# 玩家可选的分支也可能嵌在操作参数中。只在当前效果内找，避免串入其他牌。
+static func _options(value: Variant, title: String, lines: PackedStringArray) -> void:
+	if value is Dictionary:
+		var text := str(value.get("shown_option_name", "")).strip_edges()
+		if text != "" and text != title:
+			lines.append("• " + text)
+		for key in value:
+			_options(value[key], title, lines)
+	elif value is Array:
+		for item in value:
+			_options(item, title, lines)
+
+static func effect_lines(data: Dictionary, owner := {}) -> PackedStringArray:
 	var lines: PackedStringArray = []
-	for effect in objects(data.get("effects")):
+	var effects := objects(data.get("effects"))
+	var related: Variant = data.get("related_effect_names")
+	if related is Array:
+		var seen := effects.map(func(e): return e.get("effect_name"))
+		for effect in objects(owner.get("effects")):
+			var key: Variant = effect.get("effect_name")
+			if key in related and key not in seen:
+				effects.append(effect)
+				seen.append(key)
+	for effect in effects:
 		var title := str(effect.get("shown_effect_name", "")).strip_edges()
 		if not title.is_empty():
 			lines.append(title)
-		for option in objects(effect.get("options")):
-			var text := str(option.get("shown_option_name", "")).strip_edges()
-			if text != "" and text != title:
-				lines.append("• " + text)
+		_options(effect, title, lines)
 	return lines
+
+# 角色展示自身全部状态，附带物仅展示显式绑定的状态。同名升华技不自动关联。
+static func states(card: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var character: Dictionary = card.data if card.owner.is_empty() else card.owner
+	var specials: Variant = character.get("specials")
+	if not specials is Dictionary:
+		return result
+	var binding := str(card.data.get("relate_buff", ""))
+	for buff in objects(specials.get("BUFFS")):
+		if not card.owner.is_empty() and (binding.is_empty() or buff.get("buff_name") != binding):
+			continue
+		var title := display_name(buff, "buff_name", "shown_buff_name")
+		result.append({"title": title, "effects": effect_lines(buff, character), "data": buff})
+	return result
 
 func search(kind: String, query: String) -> Array[Dictionary]:
 	var matches: Array[Dictionary] = []
@@ -115,6 +151,8 @@ func search(kind: String, query: String) -> Array[Dictionary]:
 		if not query.is_empty():
 			var text := "\n".join([card.title, card.internal, owner_name(card.owner),
 				"\n".join(effect_lines(card.data))])
+			for state in states(card):
+				text += "\n" + state.title + "\n" + "\n".join(state.effects)
 			if text.findn(query) < 0:
 				continue
 		matches.append(card)
