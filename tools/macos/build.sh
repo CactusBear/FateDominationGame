@@ -12,6 +12,7 @@ cp -R server/{native,scenes,scripts,config} "$project/server/"
 cp -R addons/{fate_archive_read,webrtc_native} "$project/addons/"
 sed -e '/^_mcp_game_helper=/d' -e '/^version_control\//d' -e '/^enabled=PackedStringArray("res:\/\/addons\/godot_ai/d' project.godot > "$project/project.godot"
 cp tools/macos/client.cfg "$project/export_presets.cfg"
+cp tools/macos/check.gd.txt "$out/check.gd"
 "$godot" --headless --path "$project" --import
 "$godot" --headless --path "$project" --export-release 'macOS Playtest' "$app"
 resources=$app/Contents/Resources
@@ -39,4 +40,6 @@ lipo "$exe" -verify_arch arm64 x86_64
 "$exe" --headless --quit-after 60 2>&1 | tee "$out/startup.log"
 if grep -E 'SCRIPT ERROR:|^ERROR:|GDExtension.*failed' "$out/startup.log"; then exit 1; fi
 test -s "$HOME/Library/Application Support/FateDomination/data/selection_modes.json"
+"$exe" --headless --script "$out/check.gd" --quit-after 600 2>&1 | tee "$out/probe.log"
+grep -q '^MACOS_CLIENT_OK' "$out/probe.log"
 codesign --verify --deep --strict "$app"

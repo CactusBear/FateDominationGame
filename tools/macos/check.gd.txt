@@ -1,0 +1,35 @@
+extends SceneTree
+
+func _initialize() -> void:
+	# Release builds strip assert(). Only an explicit success may pass CI.
+	quit(0 if check() else 1)
+
+func check() -> bool:
+	var identity = ClassDB.instantiate("FateCollectionIdentity")
+	if not identity.is_supported(Engine.get_version_info().hash): return false
+	var rtc := WebRTCPeerConnection.new()
+	if rtc.initialize({}) != OK: return false
+	rtc.close()
+	var root := OS.get_user_data_dir()
+	var path := root.path_join("probe-%s.fatesave" % OS.get_process_id())
+	var writer := MatchSaveFile.new()
+	var bytes := "内测存档".repeat(75000).to_utf8_buffer()
+	if not writer.create(path, {"kind":"probe"}) or not writer.append_file("cards.json",bytes,262144): return false
+	writer.close()
+	var parsed := MatchSaveFile.read(path)
+	if not parsed.ok or parsed.files.get("cards.json") != bytes: return false
+	var deletion := preload("res://scripts/io/archive_delete.gd").new()
+	var key := deletion.identify(root,path)
+	var lease := preload("res://scripts/io/archive_read_guard.gd").new()
+	if key.is_empty() or not lease.open_owned(root,path,key): return false
+	if deletion.delete_owned(root,path,key).ok: return false
+	lease.close_read()
+	if not deletion.delete_owned(root,path,key).ok: return false
+	print("ARCHIVE_OK")
+	var owner = ClassDB.instantiate("FateProcessOwner")
+	var child = owner.spawn(OS.get_executable_path(),PackedStringArray(["--headless","--quit-after","600"]))
+	if child.pid <= 0 or not owner.verify(child.token,child.pid): return false
+	if owner.terminate("wrong",child.pid) or not owner.terminate(child.token,child.pid): return false
+	if not owner.release(child.token,child.pid): return false
+	print("MACOS_CLIENT_OK")
+	return true
