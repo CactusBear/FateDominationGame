@@ -16,10 +16,15 @@ var _pending: Array[Dictionary] = []
 var _previous_focus: Control
 var _list_scroll := 0
 var _deck_open := false
+var _backs := {}
+var _preview_card: Dictionary
+var _preview_tile: TextureRect
 
 func _ready() -> void:
 	$Back.pressed.connect(_back)
 	$Preview/Close.pressed.connect(_close)
+	$Preview/Art.gui_input.connect(_preview_input)
+	$Preview/Art.tooltip_text = "右键翻面"
 	style_button($Back)
 	style_button($Preview/Close)
 	style_button($Preview/Toggle)
@@ -164,7 +169,7 @@ func _add_tile(grid: GridContainer, card: Dictionary) -> void:
 	var frame := box(Color(GOLD, 0.13), GOLD, 2)
 	for state in ["hover", "pressed", "focus"]:
 		tile.add_theme_stylebox_override(state, frame)
-	tile.pressed.connect(_open.bind(card))
+	tile.tooltip_text += "\n左键查看详情    右键翻面"
 	grid.add_child(tile)
 	var art := TextureRect.new()
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -173,6 +178,8 @@ func _add_tile(grid: GridContainer, card: Dictionary) -> void:
 	art.position = Vector2(4, 4)
 	art.size = TILE - Vector2(8, 8)
 	tile.add_child(art)
+	tile.pressed.connect(_open.bind(card, art))
+	tile.gui_input.connect(_tile_input.bind(card, art))
 	var caption := Label.new()
 	caption.position = Vector2(4, TILE.y)
 	caption.size = Vector2(TILE.x - 8, 38)
@@ -183,11 +190,12 @@ func _add_tile(grid: GridContainer, card: Dictionary) -> void:
 	if card.get("copies", 1) > 1:
 		caption.text += " ×%d" % card.copies
 	tile.add_child(caption)
-	if _thumbnails.has(card.image):
-		art.texture = _thumbnails[card.image]
+	var path := _face_path(card)
+	if _thumbnails.has(path):
+		art.texture = _thumbnails[path]
 	else:
 		tile.text = "载入中"
-		_pending.append({"path": card.image, "art": art})
+		_pending.append({"card": card, "art": art})
 
 # 分帧解码缩略图，只在点开时载入大图，离开场景即释放缩略图。
 func _process(_delta: float) -> void:
@@ -195,12 +203,47 @@ func _process(_delta: float) -> void:
 	while not _pending.is_empty() and Time.get_ticks_usec() < deadline:
 		var item: Dictionary = _pending.pop_back()
 		var art: TextureRect = item.art
-		var path: String = item.path
-		art.texture = _load_art(path, true)
-		if art.texture:
-			_thumbnails[path] = art.texture
-		art.get_parent().text = "暂无卡图" if art.texture == null else ""
+		if art.texture == null:
+			_update_tile(art, _face_path(item.card))
 	set_process(not _pending.is_empty())
+
+func _thumbnail(path: String) -> Texture2D:
+	if not _thumbnails.has(path):
+		var texture := _load_art(path, true)
+		if texture:
+			_thumbnails[path] = texture
+	return _thumbnails.get(path)
+
+func _update_tile(art: TextureRect, path: String) -> void:
+	art.texture = _thumbnail(path)
+	art.get_parent().text = "暂无卡图" if art.texture == null else ""
+
+func _card_key(card: Dictionary) -> String:
+	return card.path + "#" + card.pointer
+
+func _face_path(card: Dictionary) -> String:
+	return _backs.get(_card_key(card), card.image)
+
+func _preview_input(event: InputEvent) -> void:
+	_tile_input(event, _preview_card, _preview_tile)
+
+func _tile_input(event: InputEvent, card: Dictionary, art: TextureRect) -> void:
+	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_RIGHT or not event.pressed:
+		return
+	accept_event()
+	var key := _card_key(card)
+	if _backs.has(key):
+		_backs.erase(key)
+	else:
+		for back in Catalog.back_images(card):
+			if _thumbnail(back) != null:
+				_backs[key] = back
+				break
+		if not _backs.has(key):
+			return
+	_update_tile(art, _face_path(card))
+	if _preview.visible:
+		_update_preview_art(card)
 
 # 大图也从同一份外部数据读取，避免全局纹理缓存保留旧图。
 func _load_art(path: String, thumbnail: bool) -> Texture2D:
@@ -218,18 +261,25 @@ func _set_gallery_focus(enabled: bool) -> void:
 	for control in [$Back, _search, $Tabs, $Scroll]:
 		control.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED if enabled else Control.FOCUS_BEHAVIOR_DISABLED
 
-func _open(card: Dictionary) -> void:
+func _update_preview_art(card: Dictionary) -> void:
+	var art: TextureRect = $Preview/Art
+	art.texture = _load_art(_face_path(card), false)
+	$Preview/Art/Missing.visible = art.texture == null
+
+func _open(card: Dictionary, tile_art: TextureRect) -> void:
 	_previous_focus = get_viewport().gui_get_focus_owner()
 	_set_gallery_focus(false)
-	var art: TextureRect = $Preview/Art
-	art.texture = _load_art(card.image, false)
-	$Preview/Art/Missing.visible = art.texture == null
+	_preview_card = card
+	_preview_tile = tile_art
+	_update_preview_art(card)
 	_preview.display(card)
 	$Preview/Close.grab_focus()
 
 func _close() -> void:
 	_preview.hide()
 	$Preview/Art.texture = null
+	_preview_card = {}
+	_preview_tile = null
 	_set_gallery_focus(true)
 	if is_instance_valid(_previous_focus):
 		_previous_focus.grab_focus()

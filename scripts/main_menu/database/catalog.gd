@@ -14,6 +14,11 @@ const FIELDS := {
 	"附带物": ["thing_name", "shown_thing_name", "card_img"],
 }
 const COMMON := ["card_name", "shown_name", "card_img"]
+const BACK_TYPES := {
+	"御主": "master", "从者": "servant", "攻击牌": "attack", "技能牌": "skill",
+	"升华技": "upgrade_skill", "附带物": "skill", "令咒": "command_spell",
+	"事件牌": "event", "局势牌": "situation",
+}
 const EMBEDDED := {
 	"specials/SKILLS": "技能牌", "specials/ATTACKS": "攻击牌",
 	"upgrade_skill": "升华技", "other_master_things": "附带物",
@@ -75,6 +80,10 @@ static func display_name(data: Dictionary, internal_key: String, shown_key: Stri
 		return shown.strip_edges()
 	return str(data.get(internal_key, ""))
 
+static func _relative_image(value: Variant) -> String:
+	var image := str(value).replace("\\", "/")
+	return "" if image.is_absolute_path() or ".." in image.split("/") else image
+
 func _add(path: String, kind: String, data: Dictionary, pointer := "", owner := {}) -> Dictionary:
 	var fields: Array = FIELDS.get(kind, COMMON)
 	var internal := str(data.get(fields[0], ""))
@@ -82,9 +91,7 @@ func _add(path: String, kind: String, data: Dictionary, pointer := "", owner := 
 	if title.is_empty():
 		problems.append(path + pointer)
 		return {}
-	var image := str(data.get(fields[2], "")).replace("\\", "/")
-	if image.is_absolute_path() or ".." in image.split("/"):
-		image = ""
+	var image := _relative_image(data.get(fields[2], ""))
 	var card := {
 		"title": title, "internal": internal, "kind": kind, "data": data,
 		"owner": owner, "path": path, "pointer": pointer,
@@ -101,6 +108,22 @@ static func objects(value: Variant) -> Array:
 static func owner_name(owner: Dictionary) -> String:
 	var fields: Array = FIELDS["御主" if owner.has("master_name") else "从者"]
 	return display_name(owner, fields[0], fields[1])
+
+static func back_images(card: Dictionary) -> PackedStringArray:
+	var kind: String = BACK_TYPES.get(card.kind, "")
+	if kind == "situation" and card.data.get("is_climax", false):
+		kind = "climax_situation"
+	elif kind == "attack" and not card.owner.is_empty():
+		# 内嵌攻击牌沿用对局加载器的入牌堆判定，留在技能区的牌使用技能背。
+		var effects := objects(card.owner.get("effects")) if card.owner.has("master_name") else []
+		if not LoadHelper.is_card_inserted_to_deck(card.internal, effects):
+			kind = "skill"
+	var custom := _relative_image(card.data.get("card_back_img", ""))
+	var paths: PackedStringArray = []
+	if not custom.is_empty():
+		paths.append(LoadHelper.resolve_card_back(custom, card.path.get_base_dir(), kind))
+	paths.append(LoadHelper.resolve_card_back("", "", kind))
+	return paths
 
 # 玩家可选的分支也可能嵌在操作参数中。只在当前效果内找，避免串入其他牌。
 static func _options(value: Variant, title: String, lines: PackedStringArray) -> void:
