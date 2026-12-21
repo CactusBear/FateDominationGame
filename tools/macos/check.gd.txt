@@ -45,7 +45,9 @@ func check_storage() -> bool:
 
 func check_owner() -> bool:
 	var owner = ClassDB.instantiate("FateProcessOwner")
-	var child = owner.spawn(OS.get_executable_path(),PackedStringArray(["--headless","--quit-after","600"]))
+	var exe := OS.get_environment("FATE_CHECK_EXE")
+	if exe.is_empty(): return fail("missing client executable")
+	var child = owner.spawn(exe,PackedStringArray(["--headless","--quit-after","600"]))
 	if child.pid <= 0 or not owner.verify(child.token,child.pid): return fail("spawn")
 	if owner.terminate("wrong",child.pid) or not owner.terminate(child.token,child.pid): return fail("terminate")
 	return owner.release(child.token,child.pid)

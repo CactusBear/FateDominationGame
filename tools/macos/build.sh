@@ -52,6 +52,9 @@ lipo "$exe" -verify_arch arm64 x86_64
 "$exe" --headless --quit-after 60 2>&1 | tee "$out/startup.log"
 if grep -E 'SCRIPT ERROR:|^ERROR:|GDExtension.*failed' "$out/startup.log"; then exit 1; fi
 test -s "$HOME/Library/Application Support/FateDomination/data/selection_modes.json"
-"$exe" --headless --script "$out/check.gd" --quit-after 600 2>&1 | tee "$out/probe.log"
+# Official release templates can ignore --script. Run the external probe in
+# the matching engine, using the archived executable for worker supervision.
+cp -R "$app/Contents/Resources/data" "$project/data"
+FATE_CHECK_EXE="$exe" "$godot" --headless --path "$project" --script "$out/check.gd" --quit-after 600 2>&1 | tee "$out/probe.log"
 grep -q '^MACOS_CLIENT_OK' "$out/probe.log"
 codesign --verify --deep --strict "$app"
