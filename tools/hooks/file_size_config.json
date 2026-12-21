@@ -1,8 +1,0 @@
-{
-  "max_tokens": 5000,
-  "bytes_per_token": 4,
-  "skip_dir_prefixes": ["addons/", "assets/", "data/", "docs/", "reports/", "release/", "buildmanifest/", ".godot/"],
-  "skip_exact_paths": ["scripts/system/global/all_operations.gd", "json_maker/types.json"],
-  "skip_exact_paths_reason": "纯登记表：每新增一个 operation 就在表里加一行/一条，不含可按功能拆开的逻辑；拆开只会把一张表劈成几张，不是功能拆分（用户 2026-11-09 定）。",
-  "skip_name_patterns": ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.svg", "*.import", "*.uid", "*.dll", "*.so", "*.exe", "*.pck", "*.ogg", "*.wav", "*.mp3", "*.ttf", "*.otf", "*.zip", "*.wasm", "*.dat", "*.lock", "package-lock.json", "yarn.lock", "SHA256SUMS*", "*.tscn", "*.tres"]
-}

@@ -13,20 +13,28 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           repository: godotengine/godot-cpp
           ref: 714c9e2c165db2dcb7e6ea57e62a04204d3cfbfa
           path: .sdk
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - uses: actions/cache@v4
+        id: native
+        with:
+          path: |
+            server/native/fate_server_signals/bin/*.macos.*.dylib
+            addons/fate_archive_read/bin/*.macos.*.dylib
+          key: macos15-universal-714c9e2-${{ hashFiles('server/native/fate_server_signals/src/*', 'addons/fate_archive_read/src/*', '**/SConstruct', '**/build_profile.json') }}
       - name: Build both native extensions
+        if: steps.native.outputs.cache-hit != 'true'
         run: |
           python -m pip install scons==4.8.1
           # Separate generated headers and SCons dependency databases per module.
@@ -42,7 +50,9 @@ jobs:
           echo 'c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e  editor.zip' | shasum -a 256 -c -
           echo 'f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  export.tpz' | shasum -a 256 -c -
           ditto -xk editor.zip .
-          unzip -j export.tpz templates/macos.zip -d "$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+          templates="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+          mkdir -p "$templates"
+          unzip -j export.tpz templates/macos.zip -d "$templates"
       - name: Export, sign and validate the archived app
         run: bash tools/macos/build.sh "$RUNNER_TEMP/Godot.app/Contents/MacOS/Godot" "$RUNNER_TEMP/FateBuild"
       - uses: actions/upload-artifact@v4
