@@ -4,7 +4,6 @@
 [ext_resource type="Texture2D" path="res://assets/images/main_menu/bg_church.jpg" id="2"]
 [ext_resource type="Font" path="res://assets/fonts/JiangChengJianRenHei.ttf" id="3"]
 [ext_resource type="Font" path="res://assets/fonts/BodoniModa-Variable.ttf" id="4"]
-[ext_resource type="Texture2D" path="res://assets/images/main_menu/command_sigil.svg" id="5"]
 [ext_resource type="Script" path="res://scripts/main_menu/database/details.gd" id="6"]
 
 [sub_resource type="Theme" id="Theme"]
@@ -33,24 +32,15 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 color = Color(0.025, 0.048, 0.105, 0.86)
 
-[node name="Sigil" type="TextureRect" parent="."]
-offset_left = 74.0
-offset_top = 31.0
-offset_right = 147.0
-offset_bottom = 104.0
-texture = ExtResource("5")
-expand_mode = 1
-stretch_mode = 5
-
 [node name="Title" type="Label" parent="."]
-offset_left = 166.0
+offset_left = 80.0
 offset_top = 35.0
 theme_override_font_sizes/font_size = 46
 theme_override_colors/font_color = Color(1, 0.97, 0.89, 1)
 text = "卡牌数据库"
 
 [node name="English" type="Label" parent="."]
-offset_left = 421.0
+offset_left = 335.0
 offset_top = 60.0
 theme_override_fonts/font = ExtResource("4")
 theme_override_font_sizes/font_size = 24
