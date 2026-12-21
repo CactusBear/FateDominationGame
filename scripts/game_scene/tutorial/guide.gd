@@ -1,9 +1,10 @@
 extends PanelContainer
 
 const First = preload("res://scripts/game_scene/tutorial/first_round.gd")
+const Lessons = preload("res://scripts/game_scene/tutorial/match_lessons.gd")
 const GOLD := Color("f3d594")
 const INK := Color("09101eef")
-const OBSTRUCTIONS := ["HoverZoom", "HoverDesc", "LogBrowser", "CardBrowser", "ModalLayer/OpponentDrawer", "ModalLayer/PauseMenu", "ModalLayer/TacticalConfirm", "Board", "BattleBroadcast"]
+const OBSTRUCTIONS := ["HoverZoom", "HoverDesc", "LogBrowser", "CardBrowser", "ModalLayer/OpponentDrawer", "ModalLayer/PauseMenu"]
 const BASICS := [
 	["你与六名电脑争夺圣杯", "战斗比合计威力，夺杯看累计战果。准备补牌，前哨部署，行动出牌，战斗结算。每个阶段轮流行动。"],
 	First.LOOK,
@@ -11,7 +12,7 @@ const BASICS := [
 	["移动  /  出牌前决定", "一般沿工房 → 深山町 → 新都 → 侦察单向移动。点目标卷轴空白处核对总费用。常规移动会失去地利，交战时通常不能移动。"],
 	["出牌  /  留意牌的朝向", "左键选牌，再点撤下。右键点手牌翻面。通常一组两张，战场至少一张明置。暗置通常不付费、不计威力、不发动效果。"],
 	["查看  /  返回战场", "点头像看详情，滚轮浏览卡列。点局势牌锁定大图，点空白收起。Esc 先关看牌或日志，再按打开暂停菜单。"]
-]
+] + Lessons.REFERENCE
 
 var _board
 var _source
@@ -25,22 +26,30 @@ var _return := Button.new()
 var _page := -1
 var _live := First.LOOK
 var _queued := false
+var _digest_home: Vector2
 
 func _ready() -> void:
 	name = "Tutorial"
 	_board = get_parent()
 	_source = _board._source
+	_digest_home = _board.get_node("OpeningDigest").position
+	_board.get_node("OpeningDigest").item_rect_changed.connect(_fit_digest)
 	_build()
 	_source.changed.connect(_schedule)
 	_board._network_presenter.selection.changed.connect(_schedule)
-	for path in OBSTRUCTIONS:
+	for path in OBSTRUCTIONS + ["BattleBroadcast", "Board", "ModalLayer/TacticalConfirm"]:
 		_board.get_node(path).visibility_changed.connect(_schedule)
 	_refresh()
 
+## 摘要每次收到效果都会居中，战报和选择框打开时把它留在标题上方。
+func _fit_digest() -> void:
+	var digest: Control = _board.get_node("OpeningDigest")
+	var modal: bool = _board.get_node("BattleBroadcast").visible or _board.get_node("ModalLayer/TacticalConfirm").visible or not _source.read_pending().is_empty()
+	var target := Vector2(_digest_home.x, 12) if modal else _digest_home
+	if digest.position != target: digest.position = target
+
 func _build() -> void:
-	position = Vector2(308, 245)
-	z_index = 88
-	mouse_filter = MOUSE_FILTER_IGNORE
+	mouse_filter = MOUSE_FILTER_STOP
 	var style := StyleBoxFlat.new()
 	style.bg_color = INK
 	style.border_color = Color("bfa06b")
@@ -63,7 +72,9 @@ func _build() -> void:
 		label.add_theme_font_size_override("font_size", 21)
 		label.add_theme_color_override("font_color", GOLD if label == _title else Color("ece9e2"))
 	_title.size_flags_horizontal = SIZE_EXPAND_FILL
-	_title.clip_text = true
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_title.max_lines_visible = 2
+	_title.add_theme_font_size_override("font_size", 19)
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	top.add_child(_title)
 	_button(top, _fold, "收起", _toggle)
@@ -102,7 +113,9 @@ func _browse(step: int) -> void:
 
 func _render() -> void:
 	var item: Array = _live if _page < 0 else BASICS[_page]
-	_title.text = ("◆  " if _page < 0 else "%02d  " % (_page + 1)) + item[0]
+	_title.text = ("◆  " if _page < 0 else "%02d/%02d  " % [_page + 1, BASICS.size()]) + str(item[0]).replace("\n", " ")
+	tooltip_text = item[0]
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_body.text = item[1]
 	_previous.visible = _page > 0
 	_next.text = "翻阅教程" if _page < 0 else "下一页"
@@ -118,9 +131,7 @@ func _schedule() -> void:
 func _refresh() -> void:
 	_queued = false
 	if not is_inside_tree(): return
-	if not _source.read_pending().is_empty():
-		hide()
-		return
+	_fit_digest()
 	for path in OBSTRUCTIONS:
 		if _board.get_node(path).is_visible_in_tree():
 			hide()
@@ -128,8 +139,17 @@ func _refresh() -> void:
 	show()
 	var view: Dictionary = _source.read_view()
 	var actions: Dictionary = _source.read_actions()
+	var pending: Dictionary = _source.read_pending()
 	var group: Dictionary = _source.read_group_preview([], [])
-	_live = First.hint(view, actions, group)
-	if view.get("round", 0) <= 1 and view.get("phase", "") == "prepare" and actions.get("effects", []).is_empty():
-		_live = First.LOOK
+	var report: bool = _board.get_node("BattleBroadcast").visible
+	var confirm: bool = _board.get_node("ModalLayer/TacticalConfirm").visible
+	var side: bool = report or confirm or (not pending.is_empty() and pending.get("kind") != "location_choice")
+	# 1920 舞台中央留给效果摘要，右侧留出三条收起的卷轴。
+	var ranking: bool = _board.get_node("Board").visible
+	position = Vector2(22, 270) if side else (Vector2(215, 245) if ranking else Vector2(1292, 245))
+	_body.custom_minimum_size.x = 380 if side or ranking else 308
+	z_index = 125 if report else 88
+	_live = Lessons.hint(view, actions, pending, group)
+	if confirm and pending.is_empty() and not view.get("game_over", false):
+		_live = Lessons.PROMPT if _board._effect_prompt_id > 0 else ["先核对再确认", "阅读中央提示。移动时检查消耗，确认部署后通常会自动结束本次行动。"]
 	_render()

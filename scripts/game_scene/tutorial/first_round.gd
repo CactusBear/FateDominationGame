@@ -23,9 +23,9 @@ static func hint(view: Dictionary, actions: Dictionary, group: Dictionary) -> Ar
 		if group.get("submitted", false) or group.get("waiting", false):
 			return ["核对出牌中", "等预览更新后再操作。提交前左键再点选中的牌可以撤下。"]
 		if count > 0:
-			var title := "暂选 %d 张  ·  暗置 %d 张" % [count, group.hidden.count(true)]
+			var title := "已选%d张 · 暗置%d张" % [count, group.hidden.count(true)]
 			if preview.get("can_submit", false):
-				return [title, "消耗 %s 魔力，剩余 %s。核对明暗和预估威力后，点右下「出牌」整组提交。左键再点可撤下。" % [preview.mana_cost, preview.remaining_magic]]
+				return [title, "消耗 %s 魔力，剩余 %s。核对明暗和预估威力后，点右下「出牌」整组提交。左键再点可撤下。" % [String.num(preview.mana_cost), String.num(preview.remaining_magic)]]
 			if preview.get("candidates", []).is_empty():
 				return [title, "这组还不能出。再点已选牌撤下，检查费用、张数和明暗。战场通常至少要有一张明置牌。"]
 			return [title, "继续左键选牌，通常一起出两张。右键点手牌翻面，暗置通常不花魔力、不计威力、也不触发牌面效果。"]
