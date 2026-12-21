@@ -10,7 +10,19 @@ app=$out/FateDomination.app
 cp -R assets scripts json_maker icon.svg icon.svg.import "$project/"
 cp -R server/{native,scenes,scripts,config} "$project/server/"
 cp -R addons/{fate_archive_read,webrtc_native} "$project/addons/"
+# WebRTC ships a flat framework with a .dylib executable. Use the library
+# directly so codesign validates an ordinary Mach-O on both architectures.
+rtc=$project/addons/webrtc_native
+for mode in debug release; do
+  base="libwebrtc_native.macos.template_${mode}.universal"
+  cp "$rtc/lib/$base.framework/$base.dylib" "$rtc/lib/$base.dylib"
+done
+sed -i '' '/^macos\./s/\.framework"/.dylib"/' "$rtc/webrtc_native.gdextension"
 sed -e '/^_mcp_game_helper=/d' -e '/^version_control\//d' -e '/^enabled=PackedStringArray("res:\/\/addons\/godot_ai/d' project.godot > "$project/project.godot"
+sed -i '' '/^\[rendering\]$/a\
+textures/vram_compression/import_s3tc_bptc=true\
+textures/vram_compression/import_etc2_astc=true
+' "$project/project.godot"
 cp tools/macos/client.cfg "$project/export_presets.cfg"
 cp tools/macos/check.gd.txt "$out/check.gd"
 "$godot" --headless --path "$project" --import
