@@ -1,0 +1,143 @@
+[gd_scene format=3 uid="uid://brc2jaobfcwlk"]
+
+[ext_resource type="Script" path="res://scripts/main_menu/database/gallery.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/images/main_menu/bg_church.jpg" id="2"]
+[ext_resource type="Font" path="res://assets/fonts/JiangChengJianRenHei.ttf" id="3"]
+[ext_resource type="Font" path="res://assets/fonts/BodoniModa-Variable.ttf" id="4"]
+[ext_resource type="Texture2D" path="res://assets/images/main_menu/command_sigil.svg" id="5"]
+
+[sub_resource type="Theme" id="Theme"]
+default_font = ExtResource("3")
+default_font_size = 24
+
+[node name="CardDatabase" type="Control"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = SubResource("Theme")
+script = ExtResource("1")
+
+[node name="Backdrop" type="TextureRect" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+texture = ExtResource("2")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Shade" type="ColorRect" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.025, 0.048, 0.105, 0.86)
+
+[node name="Sigil" type="TextureRect" parent="."]
+offset_left = 74.0
+offset_top = 31.0
+offset_right = 147.0
+offset_bottom = 104.0
+texture = ExtResource("5")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="."]
+offset_left = 166.0
+offset_top = 35.0
+theme_override_font_sizes/font_size = 46
+theme_override_colors/font_color = Color(1, 0.97, 0.89, 1)
+text = "卡牌数据库"
+
+[node name="English" type="Label" parent="."]
+offset_left = 421.0
+offset_top = 60.0
+theme_override_fonts/font = ExtResource("4")
+theme_override_font_sizes/font_size = 21
+theme_override_colors/font_color = Color(0.97, 0.82, 0.56, 1)
+text = "D A T A B A S E"
+
+[node name="Search" type="LineEdit" parent="."]
+offset_left = 1010.0
+offset_top = 40.0
+offset_right = 1595.0
+offset_bottom = 99.0
+placeholder_text = "搜索牌名、效果或所属角色"
+clear_button_enabled = true
+max_length = 120
+
+[node name="Back" type="Button" parent="."]
+offset_left = 1640.0
+offset_top = 40.0
+offset_right = 1840.0
+offset_bottom = 99.0
+text = "返回主菜单"
+
+[node name="Rule" type="ColorRect" parent="."]
+offset_left = 80.0
+offset_top = 190.0
+offset_right = 1840.0
+offset_bottom = 191.0
+color = Color(0.97, 0.82, 0.56, 0.4)
+
+[node name="Tabs" type="HBoxContainer" parent="."]
+offset_left = 80.0
+offset_top = 124.0
+offset_right = 1500.0
+offset_bottom = 191.0
+theme_override_constants/separation = 14
+
+[node name="Count" type="Label" parent="."]
+mouse_filter = 0
+offset_left = 1500.0
+offset_top = 130.0
+offset_right = 1840.0
+offset_bottom = 185.0
+horizontal_alignment = 2
+theme_override_colors/font_color = Color(0.97, 0.82, 0.56, 1)
+
+[node name="Scroll" type="ScrollContainer" parent="."]
+offset_left = 80.0
+offset_top = 216.0
+offset_right = 1876.0
+offset_bottom = 1050.0
+horizontal_scroll_mode = 0
+follow_focus = true
+
+[node name="Cards" type="GridContainer" parent="Scroll"]
+columns = 7
+theme_override_constants/h_separation = 32
+theme_override_constants/v_separation = 30
+
+[node name="Empty" type="Label" parent="."]
+offset_left = 100.0
+offset_top = 522.0
+offset_right = 1820.0
+offset_bottom = 619.0
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 30
+text = "没有找到卡牌，请更换分类或搜索内容"
+
+[node name="Preview" type="ColorRect" parent="."]
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.01, 0.02, 0.05, 0.95)
+
+[node name="Art" type="TextureRect" parent="Preview"]
+offset_left = 450.0
+offset_top = 55.0
+offset_right = 1470.0
+offset_bottom = 1025.0
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Missing" type="Label" parent="Preview/Art"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+horizontal_alignment = 1
+vertical_alignment = 1
+text = "暂无卡图"
+
+[node name="Close" type="Button" parent="Preview"]
+offset_left = 1690.0
+offset_top = 40.0
+offset_right = 1840.0
+offset_bottom = 99.0
+text = "关闭"

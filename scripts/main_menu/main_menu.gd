@@ -30,7 +30,8 @@ const ENTRIES: Array = [
 	 "children": GAME_ENTRIES},
 	{"en": "CARD EDITOR", "cn": "编辑器",
 	 "scene": "res://json_maker/json_maker.tscn"},
-	{"en": "DATABASE", "cn": "数据库", "planned": true},
+	{"en": "DATABASE", "cn": "数据库",
+	 "scene": "res://assets/scenes/main_menu/card_database.tscn"},
 	{"en": "SETTINGS", "cn": "设置", "open_settings": true},
 	{"en": "QUIT", "cn": "退出游戏", "quit": true},
 ]

@@ -1,0 +1,121 @@
+extends RefCounted
+
+## 只读取定义。对局加载器会创建效果、更新全局模板并写缓存，不在这里调用。
+const ROOTS := {
+	"masters": "御主", "servants": "从者", "attacks": "攻击牌",
+	"events": "事件牌", "situations": "局势牌", "command_spells": "令咒",
+}
+const FIELDS := {
+	"御主": ["master_name", "shown_master_name", "master_card_img"],
+	"从者": ["servant_name", "shown_servant_name", "servant_card_img"],
+	"攻击牌": ["attack_name", "shown_attack_name", "attack_card_img"],
+	"技能牌": ["skill_name", "shown_skill_name", "skill_card_img"],
+	"升华技": ["skill_name", "shown_skill_name", "skill_card_img"],
+	"附带物": ["thing_name", "shown_thing_name", "card_img"],
+}
+const COMMON := ["card_name", "shown_name", "card_img"]
+const EMBEDDED := {
+	"specials/SKILLS": "技能牌", "specials/ATTACKS": "攻击牌",
+	"upgrade_skill": "升华技", "other_master_things": "附带物",
+}
+
+var cards: Array[Dictionary] = []
+var problems: PackedStringArray = []
+
+func scan(root: String) -> void:
+	cards.clear()
+	problems.clear()
+	for folder in ROOTS:
+		_scan_folder(root.path_join(folder), ROOTS[folder])
+
+func _scan_folder(path: String, kind: String) -> void:
+	var folder := DirAccess.open(path)
+	if folder == null:
+		problems.append(path)
+		return
+	for file in folder.get_files():
+		if file.get_extension().to_lower() == "json":
+			_read(path.path_join(file), kind)
+	for child in folder.get_directories():
+		if not folder.is_link(child):
+			_scan_folder(path.path_join(child), kind)
+
+func _read(path: String, kind: String) -> void:
+	var file := FileAccess.open(path, FileAccess.READ)
+	var parser := JSON.new()
+	if file == null or parser.parse(file.get_as_text()) != OK or not parser.data is Dictionary:
+		problems.append(path)
+		return
+	var data: Dictionary = parser.data
+	_add(path, kind, data)
+	if kind not in ["御主", "从者"]:
+		return
+	for pointer in EMBEDDED:
+		var items: Variant = data
+		for key in pointer.split("/"):
+			items = items.get(key) if items is Dictionary else null
+		if not items is Array:
+			continue
+		for index in items.size():
+			# 牌组内的字符串是对已有模板的引用，不产生新定义。
+			if items[index] is String and pointer == "specials/ATTACKS":
+				continue
+			var location := "/%s/%d" % [pointer, index]
+			if items[index] is Dictionary:
+				_add(path, EMBEDDED[pointer], items[index], location, data)
+			else:
+				problems.append(path + location)
+
+static func _title(data: Dictionary, fields: Array) -> String:
+	var shown := str(data.get(fields[1], "")).strip_edges()
+	return shown if shown != "" else str(data.get(fields[0], ""))
+
+func _add(path: String, kind: String, data: Dictionary, pointer := "", owner := {}) -> void:
+	var fields: Array = FIELDS.get(kind, COMMON)
+	var internal := str(data.get(fields[0], ""))
+	var title := _title(data, fields)
+	if title.is_empty():
+		problems.append(path + pointer)
+		return
+	var image := str(data.get(fields[2], "")).replace("\\", "/")
+	if image.is_absolute_path() or ".." in image.split("/"):
+		image = ""
+	cards.append({
+		"title": title, "internal": internal, "kind": kind, "data": data,
+		"owner": owner, "path": path, "pointer": pointer,
+		"image": path.get_base_dir().path_join(image) if image != "" else "",
+	})
+
+static func objects(value: Variant) -> Array:
+	if not value is Array:
+		return []
+	return value.filter(func(item): return item is Dictionary)
+
+static func owner_name(owner: Dictionary) -> String:
+	return _title(owner, FIELDS["御主" if owner.has("master_name") else "从者"])
+
+static func effect_lines(data: Dictionary) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	for effect in objects(data.get("effects")):
+		var title := str(effect.get("shown_effect_name", "")).strip_edges()
+		if not title.is_empty():
+			lines.append(title)
+		for option in objects(effect.get("options")):
+			var text := str(option.get("shown_option_name", "")).strip_edges()
+			if text != "" and text != title:
+				lines.append("• " + text)
+	return lines
+
+func search(kind: String, query: String) -> Array[Dictionary]:
+	var matches: Array[Dictionary] = []
+	query = query.strip_edges()
+	for card in cards:
+		if kind != "全部" and card.kind != kind:
+			continue
+		if not query.is_empty():
+			var text := "\n".join([card.title, card.internal, owner_name(card.owner),
+				"\n".join(effect_lines(card.data))])
+			if text.findn(query) < 0:
+				continue
+		matches.append(card)
+	return matches
