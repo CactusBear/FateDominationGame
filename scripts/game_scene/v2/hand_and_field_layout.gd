@@ -48,6 +48,7 @@ static func layout_group(board: Control, entries: Array, template: String, left:
 				gaps.append(card_size.x * board.HELD_STACK_GAP_RATIO if group == "zone" and i > 0 else base_step)
 			var item: Dictionary = matching[i].duplicate()
 			item["stack_count"] = matching.size() if group == "zone" and i == 0 else 0
+			item["stack_rep"] = (group != "zone") or (i == 0)
 			arranged.append(item)
 
 	var available := maxf(card_size.x, right - left)
@@ -79,6 +80,7 @@ static func layout_group(board: Control, entries: Array, template: String, left:
 		slot.set_meta("rest_order", i + (100 if group == "hand" else 0))
 		slot.set_meta("held_group", group)
 		slot.set_meta("held_entry", entry)
+		slot.set_meta("stack_rep", bool(entry.get("stack_rep", true)))
 		var unpublished := false
 		if board.network_session != null:
 			unpublished = group == "zone" and board._network_presenter.card_unpublished(entry.card)
@@ -133,15 +135,18 @@ static func update_held_cards(board: Control, delta: float) -> void:
 		var is_selected := selected_ids.has(card_id)
 		var playable: bool = bool(slot.get_meta("held_playable", false)) and input_available
 		var manual_available := input_available and not (slot.get_meta("manual_effects", []) as Array).is_empty()
+		var is_over := slot == hovered_slot
+		var stack_rep := bool(slot.get_meta("stack_rep", true))
 		sync_affordance_frames(board, slot, playable, manual_available, is_selected)
-		update_always_on_effect_button(board, slot, manual_available)
+		# 同名叠放的附带物（如宝石 x10）仅最前端代表卡（或当前悬停卡）常驻显示发动按钮，避免 10 个按钮横向叠成错位金条
+		var show_effect_btn := manual_available and (stack_rep or is_over)
+		update_always_on_effect_button(board, slot, show_effect_btn)
 
 		var frame := slot.get_node_or_null("Frame") as Control
 		if frame != null:
 			# 不可打出也无手动效果时轻微压暗提示不可选
 			frame.modulate = Color.WHITE if (playable or manual_available or is_selected or not input_available) else Color(0.66, 0.68, 0.74, 0.94)
 
-		var is_over := slot == hovered_slot
 		slot.set_meta("held_hovered", is_over)
 		var rest: Vector2 = slot.get_meta("rest_position")
 		var rest_rot := float(slot.get_meta("rest_rotation", 0.0))
@@ -300,6 +305,11 @@ static func play_area_rect(board: Control, strip: Control) -> Rect2:
 	var name_lbl := strip.get_node_or_null("Main/Name") as Control
 	if name_lbl != null and name_lbl.visible:
 		top = maxf(top, name_lbl.position.y + name_lbl.size.y + 8.0)
+	var area_title := board.get_node_or_null("AreaTitle") as Control
+	if strip == board._strip_by_index(board._main_area_index) and area_title != null and area_title.visible:
+		var title_bottom_local := area_title.get_global_rect().end.y - strip.get_global_rect().position.y + 8.0
+		if title_bottom_local > top and title_bottom_local < strip.size.y * 0.45:
+			top = title_bottom_local
 	var left := margin
 	var events := strip.get_node_or_null("EventIcons") as Control
 	if events != null and events.visible and events.get_child_count() > 0:

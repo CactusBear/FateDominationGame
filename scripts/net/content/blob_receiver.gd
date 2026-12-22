@@ -10,6 +10,58 @@ var max_chunk_bytes: int = 64 * 1024
 var error: String = ""
 var _pending: Dictionary = {}
 var _reserved: int = 0
+var _published: Dictionary = {}
+
+## 已发布二进制存储（支持立即字节与已校验缓存懒加载），供主机/提供者按需响应分块请求。
+func clear_published() -> void:
+	_published.clear()
+
+func replace_published(items: Dictionary) -> void:
+	_published = items
+
+func publish_bytes(bytes: PackedByteArray) -> String:
+	if bytes.is_empty() or bytes.size() > cache.max_file_bytes:
+		return ""
+	var key: String = cache.digest(bytes)
+	_published[key] = bytes.duplicate()
+	return key
+
+func publish_verified(key: String, size: int) -> String:
+	if size <= 0 or size > cache.max_file_bytes or not cache.has_verified_entry(key, size):
+		return ""
+	_published[key] = {"lazy": true, "size": size}
+	return key
+
+func has_published(key: String) -> bool:
+	return _published.has(key)
+
+func published_size(key: String) -> int:
+	if not _published.has(key):
+		return -1
+	var entry = _published[key]
+	if entry is PackedByteArray:
+		return entry.size()
+	return int(entry.get("size", -1)) if entry is Dictionary and entry.get("lazy", false) else -1
+
+func published_bytes(key: String) -> PackedByteArray:
+	if not _published.has(key):
+		return PackedByteArray()
+	var entry = _published[key]
+	if entry is PackedByteArray:
+		return entry
+	if entry is Dictionary and entry.get("lazy", false):
+		var loaded: PackedByteArray = cache.fetch(key)
+		if loaded.size() == int(entry.get("size", -1)):
+			_published[key] = loaded
+			return loaded
+	return PackedByteArray()
+
+func next_published_chunk(key: String, offset: int) -> Dictionary:
+	var bytes: PackedByteArray = published_bytes(key)
+	if bytes.is_empty() or offset < 0 or offset >= bytes.size():
+		return {}
+	var end: int = mini(offset + max_chunk_bytes, bytes.size())
+	return {"bytes": bytes.slice(offset, end), "next_offset": end if end < bytes.size() else -1}
 
 ## Session 已执行来源/身份门；只返回同步回执，不持有 Session 或回调。
 ## 字段门槛保持旧客户端语义，内容验证仍唯一复用 accept。

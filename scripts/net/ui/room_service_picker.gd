@@ -10,6 +10,9 @@ var server_picker:=OptionButton.new()
 var server_rescan_btn:=Button.new()
 var copy:=Button.new()
 var rescan_btn:=Button.new()
+var _custom_signal_slot: Node = null
+var _signal_hint: Label = null
+var _signal_manual_input: LineEdit = null
 var searcher=preload("res://scripts/net/p2p/room_service_discovery.gd").new()
 var probes:Dictionary={}
 var checked:Dictionary={}
@@ -35,7 +38,34 @@ var _pending_code := ""
 
 func setup(field:LineEdit, input:LineEdit, address_field:LineEdit=null, port_box:SpinBox=null):
 	server=field;room=input
-	var row:=field.get_parent();row.add_child(picker);row.add_child(rescan_btn);row.add_child(copy)
+	var row:=field.get_parent()
+	var custom_slot: Node = null
+	if field.owner != null:
+		custom_slot = field.owner.get_node_or_null("%SignalPickerSlot")
+	if custom_slot != null:
+		_custom_signal_slot = custom_slot
+		custom_slot.add_child(picker)
+		_signal_manual_input = LineEdit.new()
+		_signal_manual_input.placeholder_text = "手动填写信令地址，如 ws://127.0.0.1:24680 或 wss://..."
+		_signal_manual_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_signal_manual_input.visible = false
+		_signal_manual_input.text_changed.connect(func(v: String):
+			if server.text != v:
+				server.text = v
+		)
+		custom_slot.add_child(_signal_manual_input)
+		custom_slot.add_child(rescan_btn)
+		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var svc_row := custom_slot.get_parent()
+		if svc_row != null and svc_row.get_parent() != null:
+			_signal_hint = Label.new()
+			_signal_hint.theme_type_variation = &"LobbyHelp"
+			_signal_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			svc_row.get_parent().add_child(_signal_hint)
+			svc_row.get_parent().move_child(_signal_hint, svc_row.get_index() + 1)
+		row.add_child(copy)
+	else:
+		row.add_child(picker);row.add_child(rescan_btn);row.add_child(copy)
 	picker.hide();copy.text="复制邀请";copy.hide();copy.pressed.connect(func():DisplayServer.clipboard_set(invite))
 	rescan_btn.text="重新搜索";rescan_btn.pressed.connect(rescan)
 	picker.item_selected.connect(_on_picker_selected)
@@ -48,6 +78,10 @@ func setup(field:LineEdit, input:LineEdit, address_field:LineEdit=null, port_box
 		remembered=str(cfg.get_value("connection","url",""))
 		trusted=str(cfg.get_value("connection","confirmed_url",""))
 	server.hide();server.placeholder_text="联机服务地址，如 ws://127.0.0.1:24680 或 wss://..."
+	server.text_changed.connect(func(v: String):
+		if _signal_manual_input != null and _signal_manual_input.text != v:
+			_signal_manual_input.text = v
+	)
 	room.placeholder_text="粘贴邀请链接或输入房间码"
 	if address_field!=null and port_box!=null:
 		bind_server_target(address_field,port_box)
@@ -55,16 +89,30 @@ func setup(field:LineEdit, input:LineEdit, address_field:LineEdit=null, port_box
 
 func on_mode_changed(server_mode:bool, signaling_mode:bool) -> void:
 	set_server_mode_visible(server_mode)
-	if signaling_mode and available.is_empty() and deadline==0:
-		rescan()
+	if signaling_mode:
+		if relay_available.is_empty() and deadline == 0:
+			rescan()
+		else:
+			_apply_discovered()
 
 func bind_server_target(address_field:LineEdit, port_box:SpinBox) -> void:
 	host_field=address_field;port_field=port_box
-	var row:=address_field.get_parent()
-	row.add_child(server_picker);row.add_child(server_rescan_btn)
-	var idx:=address_field.get_index()
-	row.move_child(server_picker,idx);row.move_child(server_rescan_btn,idx+1)
-	server_picker.custom_minimum_size=Vector2(210,0)
+	var target_parent: Node = address_field.get_parent()
+	var custom_slot: Node = address_field.get_tree().root.find_child("ServerPickerSlot", true, false) if address_field.is_inside_tree() else null
+	var owner_node: Node = address_field.owner
+	if owner_node != null:
+		var slot := owner_node.get_node_or_null("%ServerPickerSlot")
+		if slot != null:
+			custom_slot = slot
+	if custom_slot != null:
+		custom_slot.add_child(server_picker)
+		custom_slot.add_child(server_rescan_btn)
+		server_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		target_parent.add_child(server_picker);target_parent.add_child(server_rescan_btn)
+		var idx:=address_field.get_index()
+		target_parent.move_child(server_picker,idx);target_parent.move_child(server_rescan_btn,idx+1)
+	server_picker.custom_minimum_size=Vector2(220,0)
 	server_picker.item_selected.connect(_on_server_picker_selected)
 	server_rescan_btn.text="搜索服务端";server_rescan_btn.pressed.connect(rescan)
 	set_server_mode_visible(false)
@@ -87,6 +135,18 @@ func _find_theme(node:Node) -> Theme:
 		cur=cur.get_parent()
 	return null
 
+func _set_manual_input_visible(show_manual: bool, focus_it: bool = false) -> void:
+	server.visible = show_manual
+	if _signal_manual_input != null:
+		_signal_manual_input.visible = show_manual
+		if show_manual:
+			if _signal_manual_input.text != server.text:
+				_signal_manual_input.text = server.text
+			if focus_it:
+				_signal_manual_input.grab_focus()
+	elif show_manual and focus_it:
+		server.grab_focus()
+
 func _on_picker_selected(i:int) -> void:
 	last_error=""
 	var url:String=str(picker.get_item_metadata(i))
@@ -96,9 +156,7 @@ func _on_picker_selected(i:int) -> void:
 		server.text=url
 	elif server.text in available:
 		server.text=""
-	server.visible = manual
-	if manual:
-		server.grab_focus()
+	_set_manual_input_visible(manual, manual)
 
 func _on_server_picker_selected(i:int) -> void:
 	var url:String=str(server_picker.get_item_metadata(i))
@@ -107,6 +165,8 @@ func _on_server_picker_selected(i:int) -> void:
 	if parsed.is_empty():return
 	host_field.text=parsed.host
 	port_field.value=parsed.port
+	if host_field.owner != null and host_field.owner.has_method("_refresh"):
+		host_field.text_changed.emit(parsed.host)
 
 static func _parse_url_host_port(url:String) -> Dictionary:
 	var pattern:=RegEx.new()
@@ -133,7 +193,11 @@ func rescan() -> void:
 	checked.clear();available.clear();relay_available.clear()
 	rescan_btn.disabled=true;rescan_btn.text="搜索中..."
 	server_rescan_btn.disabled=true;server_rescan_btn.text="搜索中..."
+	var now:=Time.get_ticks_msec()
+	_reprobe_at=now+800
+	deadline=now+2500
 	_sync_server_picker()
+	_apply_discovered()
 	searcher.search()
 	probe(remembered)
 	probe("ws://127.0.0.1:%d"%DEFAULT_PORT)
@@ -141,9 +205,6 @@ func rescan() -> void:
 		var h:=host_field.text.strip_edges()
 		if not h.is_empty():
 			probe("ws://%s:%d"%[h,int(port_field.value)])
-	var now:=Time.get_ticks_msec()
-	_reprobe_at=now+800
-	deadline=now+2500
 
 func _close_probes() -> void:
 	searcher.udp.close()
@@ -207,34 +268,53 @@ func _apply_discovered() -> void:
 	_sync_server_picker()
 	picker.clear()
 	if relay_available.is_empty():
-		picker.hide()
-		if deadline==0:server.show()
+		if _custom_signal_slot != null:
+			if deadline > 0:
+				picker.show()
+				picker.disabled = true
+				picker.add_item("正在自动扫描局域网 / 本机可用信令端…")
+				picker.set_item_metadata(0, "")
+				_set_manual_input_visible(false)
+				if _signal_hint != null:
+					_signal_hint.text = "正在扫描本机与局域网可用的信令服务（端口 %d / mDNS / 广播）…" % DEFAULT_PORT
+			else:
+				picker.hide()
+				picker.disabled = false
+				_set_manual_input_visible(true)
+				if _signal_hint != null:
+					_signal_hint.text = "未扫描到可用信令端：请先启动信令服务后点「重新搜索」，或直接手动填写 ws://IP:端口 / wss://域名。"
+		else:
+			picker.hide()
+			if deadline==0:_set_manual_input_visible(true)
 		return
+	picker.disabled = false
 	picker.show()
-	picker.add_item("选择联机服务");picker.set_item_metadata(0,"")
+	picker.add_item("选择联机服务（已发现 %d 个）" % relay_available.size());picker.set_item_metadata(0,"")
 	for url in relay_available:
 		picker.add_item(_display_label(url,false));picker.set_item_metadata(picker.item_count-1,url)
 	picker.add_item("手动填写");picker.set_item_metadata(picker.item_count-1,"")
+	if _signal_hint != null:
+		_signal_hint.text = "已自动扫描到 %d 个可用信令端，可直接创建房间或输入房间码加入；也可切换「手动填写」。" % relay_available.size()
 	var current:String=server.text.strip_edges()
 	if _manual_selected:
 		picker.select(picker.item_count - 1)
-		server.show()
+		_set_manual_input_visible(true)
 		return
 	if not current.is_empty():
 		var idx:int=relay_available.find(current)
 		if idx >= 0:
-			picker.select(idx + 1);server.hide()
+			picker.select(idx + 1);_set_manual_input_visible(false)
 		else:
 			_manual_selected = true
-			picker.select(picker.item_count - 1);server.show()
+			picker.select(picker.item_count - 1);_set_manual_input_visible(true)
 		return
 	if relay_available.size()==1:
-		picker.select(1);server.text=relay_available[0];server.hide()
+		picker.select(1);server.text=relay_available[0];_set_manual_input_visible(false)
 	elif not remembered.is_empty() and relay_available.has(remembered):
-		picker.select(relay_available.find(remembered) + 1);server.text=remembered;server.hide()
+		picker.select(relay_available.find(remembered) + 1);server.text=remembered;_set_manual_input_visible(false)
 	else:
 		# 已有多个可用地址（常见于多网卡/本机+局域网）时，默认预选首选局域网/本机项，避免空白拦截。
-		picker.select(1);server.text=relay_available[0];server.hide()
+		picker.select(1);server.text=relay_available[0];_set_manual_input_visible(false)
 
 func _sync_server_picker() -> void:
 	server_picker.clear()
@@ -272,11 +352,11 @@ func _invalid_url_reason(url:String) -> String:
 		if picker.visible and available.size() >= 2 and picker.selected == 0:
 			picker.grab_focus()
 			return "发现多个联机服务，请先在下拉框中选择一个，或选「手动填写」输入地址"
-		server.show();server.grab_focus()
+		_set_manual_input_visible(true, true)
 		if deadline > 0:
 			return "正在搜索局域网联机服务，请稍候或直接填写地址（如 ws://127.0.0.1:24680）"
 		return "请先填写联机服务地址（本机/局域网如 ws://127.0.0.1:24680，公网必须使用 wss://）"
-	server.show();server.grab_focus()
+	_set_manual_input_visible(true, true)
 	if not url.begins_with("ws://") and not url.begins_with("wss://"):
 		return "联机服务地址须以 ws://（本机/局域网 IP）或 wss://（公网）开头，例如 ws://127.0.0.1:24680"
 	if url.begins_with("ws://"):

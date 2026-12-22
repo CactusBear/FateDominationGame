@@ -130,9 +130,9 @@ func _ready() -> void:
 	_service_picker.connection_approved.connect(func(j:bool): if %Protocol/NetworkMode.selected==3: (_join() if j else _host()))
 	_service_picker.renew_requested.connect(func(): if _signal.renew_code()!=OK: status.text="无法更换房间码，联机服务未连接")
 	_signal.code_expired.connect(func(): _service_picker.expired(); status.text="邀请已过期，可以更换房间码。已连接的玩家不受影响。")
-	%Protocol/NetworkMode.select(3)
+	%Protocol/NetworkMode.select(1)
 	_ext.attach(self)
-	_network_mode_changed(3)
+	_network_mode_changed(1)
 	if not session.view.is_empty():
 		_refresh()
 
@@ -387,8 +387,7 @@ func _host() -> void:
 		_refresh()
 		return
 	if %Protocol/NetworkMode.selected == 1:
-		var server_result: Error = session.join_server(%Connection/Address.text, int(%Connection/Port.value), %Connection/Name.text, "", %Protocol/RoomName.text, settings)
-		status.text = "正在服务端创建房间" if server_result == OK else "服务端连接失败：" + error_string(server_result)
+		_ext.start_server_request(self, "", %Protocol/RoomName.text, settings, false)
 		return
 	var result: Error = session.host_authority(int(%Connection/Port.value), %Connection/Name.text, settings, %Settings/BindAddress.text)
 	_owner = result == OK
@@ -467,7 +466,8 @@ func _join() -> void:
 		if id.is_empty():
 			status.text = "请输入房间码"
 			return
-		result = session.join_server(%Connection/Address.text, int(%Connection/Port.value), %Connection/Name.text, id, "", {}, %Connection/Spectator.button_pressed)
+		_ext.start_server_request(self, id, "", {}, %Connection/Spectator.button_pressed)
+		return
 	else:
 		result = session.join(%Connection/Address.text, int(%Connection/Port.value), %Connection/Name.text, %Connection/Spectator.button_pressed)
 	status.text = "正在连接" if result == OK else "连接失败：" + error_string(result)

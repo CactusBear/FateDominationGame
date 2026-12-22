@@ -29,6 +29,8 @@ var _copy_source_root:String = ""
 var _copied_origin:Dictionary = {}
 var _origin_snapshot:String = ""
 var _idle_publish_msec:int = -1000
+var _summary_publish_msec:int = -1000
+var _summary_signature:String = ""
 var _supervisor_poll_msec:int = -1000
 var _control_poll_msec:int = -1000
 var recovery_copy_max_bytes:int = 2 * 1024 * 1024 * 1024
@@ -71,7 +73,7 @@ func _ready() -> void:
 	if not RoomManager.valid_instance_id(config.id) or not RecoveryPaths.same(config.directory, arguments[2].path_join(config.id)) or not RecoveryPaths.same(arguments[0], config.directory.path_join("config.json")) or not RecoveryPaths.checked(arguments[2], config.directory) or (not has_recovery_state and (not RecoveryPaths.checked(arguments[1], config.data_root) or not RecoveryPaths.tree(arguments[1], config.data_root, [20000]))):
 		_fail("房间目录或数据根越过批准范围或包含链接", stage)
 		return
-	for child in ["control", "cache", "data", "preflight", "matches", "recovery.json", "stored_jsons.dat", "ready.json", "ready.json.tmp"]:
+	for child in ["control", "cache", "data", "preflight", "matches", "recovery.json", "stored_jsons.dat", "ready.json", "ready.json.tmp", "summary.json", "summary.json.tmp"]:
 		if not RecoveryPaths.checked(config.directory, config.directory.path_join(child), true):
 			_fail("房间内部路径不安全：" + child, stage)
 			return
@@ -212,6 +214,7 @@ func _ready() -> void:
 		return
 	_startup_result(stage, 0)
 	BugFeedback.bind_worker(session,config.directory,_control.instance_id)
+	_publish_room_summary(true)
 	print("SERVER_ROOM_READY ", config.id)
 	_supervisor_seen_msec = Time.get_ticks_msec()
 
@@ -270,6 +273,9 @@ func _process(delta: float) -> void:
 	if session.transport.is_connected_to_host():
 		session.poll(delta)
 		_data_approval.poll()
+	if now - _summary_publish_msec >= 1000:
+		_summary_publish_msec = now
+		_publish_room_summary(false)
 	if _authority_host_mode == "dedicated" and not _control.empty_policy.config.is_empty():
 		_control.observe_empty(now)
 		if now - _idle_publish_msec >= 1000:
@@ -285,6 +291,42 @@ func _process(delta: float) -> void:
 func _release_startup_pins() -> void:
 	for key in _startup_pins: session.blobs.cache.unpin(key)
 	_startup_pins.clear()
+
+func _publish_room_summary(force:bool = false) -> void:
+	if _directory.is_empty() or session == null or session.room == null:
+		return
+	var owner_id:int = int(session.room.owner)
+	var owner_name := ""
+	if owner_id > 0 and session.room.members.has(owner_id) and session.room.members[owner_id] is Dictionary:
+		owner_name = str(session.room.members[owner_id].get("name", "")).strip_edges().left(32)
+	var players := 0
+	var spectators := 0
+	for m in session.room.members.values():
+		if not m is Dictionary:
+			continue
+		if bool(m.get("spectator", false)):
+			spectators += 1
+		else:
+			players += 1
+	var ai_count:int = int(session.room.settings.get("ai_count", 0))
+	var capacity:int = int(session.room.settings.get("capacity", 0))
+	var summary := {
+		"room": _room_id,
+		"pid": OS.get_process_id(),
+		"instance_id": _control.instance_id,
+		"authority_host_mode": _authority_host_mode,
+		"owner_name": owner_name,
+		"player_count": players + ai_count,
+		"capacity": capacity,
+		"spectator_count": spectators,
+		"password_required": not session.room_password.verifier.is_empty(),
+		"phase": str(session.room.phase),
+	}
+	var sig := JSON.stringify(summary)
+	if not force and sig == _summary_signature:
+		return
+	if RoomManager.write_configuration(_directory.path_join("summary.json"), summary):
+		_summary_signature = sig
 
 func _shutdown_after_control() -> void:
 	set_process(false)

@@ -1,38 +1,58 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scripts/net/ui/lobby_screen.gd" id="1"]
 [ext_resource type="PackedScene" path="res://assets/scenes/main_menu/room_data_panel.tscn" id="2"]
 [ext_resource type="PackedScene" path="res://assets/scenes/main_menu/identity_inheritance_panel.tscn" id="3"]
 [ext_resource type="PackedScene" path="res://assets/scenes/main_menu/restore_seat_panel.tscn" id="4"]
 [ext_resource type="Theme" path="res://assets/scenes/main_menu/lobby_theme.tres" id="5"]
+[ext_resource type="Texture2D" path="res://assets/images/main_menu/bg_church.jpg" id="6"]
+[ext_resource type="FontFile" path="res://assets/fonts/BodoniModa-Variable.ttf" id="7"]
 
-[sub_resource type="StyleBoxFlat" id="SectionPanel"]
+[sub_resource type="StyleBoxFlat" id="TopBarStyle"]
+content_margin_left = 28.0
+content_margin_top = 12.0
+content_margin_right = 28.0
+content_margin_bottom = 12.0
+bg_color = Color(0.02, 0.036, 0.075, 0.90)
+border_width_bottom = 1
+border_color = Color(0.761, 0.62, 0.353, 0.32)
+
+[sub_resource type="StyleBoxFlat" id="RailStyle"]
+content_margin_left = 14.0
+content_margin_top = 16.0
+content_margin_right = 14.0
+content_margin_bottom = 16.0
+bg_color = Color(0.022, 0.038, 0.078, 0.84)
+border_width_right = 1
+border_color = Color(0.761, 0.62, 0.353, 0.22)
+
+[sub_resource type="StyleBoxFlat" id="SideCard"]
 content_margin_left = 18.0
 content_margin_top = 16.0
 content_margin_right = 18.0
 content_margin_bottom = 16.0
-bg_color = Color(0.04, 0.056, 0.09, 0.94)
+bg_color = Color(0.032, 0.052, 0.098, 0.88)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.28, 0.27, 0.24, 0.85)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_left = 3
-corner_radius_bottom_right = 3
+border_color = Color(0.761, 0.62, 0.353, 0.28)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_left = 2
+corner_radius_bottom_right = 2
 
-[sub_resource type="StyleBoxFlat" id="StatusPanel"]
+[sub_resource type="StyleBoxFlat" id="NoticeStyle"]
 content_margin_left = 16.0
-content_margin_top = 12.0
-content_margin_right = 16.0
-content_margin_bottom = 12.0
-bg_color = Color(0.048, 0.068, 0.11, 0.96)
+content_margin_top = 10.0
+content_margin_right = 12.0
+content_margin_bottom = 10.0
+bg_color = Color(0.06, 0.088, 0.145, 0.92)
 border_width_left = 3
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.68, 0.58, 0.36, 0.9)
+border_color = Color(0.761, 0.62, 0.353, 0.62)
 corner_radius_top_left = 2
 corner_radius_top_right = 2
 corner_radius_bottom_left = 2
@@ -48,7 +68,7 @@ grow_vertical = 2
 theme = ExtResource("5")
 script = ExtResource("1")
 
-[node name="Background" type="ColorRect" parent="."]
+[node name="Backdrop" type="TextureRect" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -56,7 +76,19 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.024, 0.033, 0.055, 1)
+texture = ExtResource("6")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="NightVeil" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.025, 0.048, 0.105, 0.86)
 
 [node name="Margin" type="MarginContainer" parent="."]
 layout_mode = 1
@@ -65,68 +97,960 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/margin_left = 44
-theme_override_constants/margin_top = 28
-theme_override_constants/margin_right = 44
-theme_override_constants/margin_bottom = 28
 
 [node name="Content" type="VBoxContainer" parent="Margin"]
 layout_mode = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 0
 
-[node name="Header" type="HBoxContainer" parent="Margin/Content"]
+[node name="TopBar" type="PanelContainer" parent="Margin/Content"]
 layout_mode = 2
-theme_override_constants/separation = 16
+custom_minimum_size = Vector2(0, 68)
+theme_override_styles/panel = SubResource("TopBarStyle")
 
-[node name="Title" type="Label" parent="Margin/Content/Header"]
+[node name="Row" type="HBoxContainer" parent="Margin/Content/TopBar"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.91, 0.804, 0.525, 1)
-theme_override_font_sizes/font_size = 34
-text = "联机大厅"
+theme_override_constants/separation = 14
 
-[node name="Subtitle" type="Label" parent="Margin/Content/Header"]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 8
-theme_type_variation = &"LobbyHelp"
-text = "MULTIPLAYER  /  WAITING  HALL"
-
-[node name="BackToMainMenu" type="Button" parent="Margin/Content/Header"]
+[node name="BackToMainMenu" type="Button" parent="Margin/Content/TopBar/Row"]
 unique_name_in_owner = true
 layout_mode = 2
-custom_minimum_size = Vector2(132, 42)
+custom_minimum_size = Vector2(118, 38)
+theme_type_variation = &"LobbyGhost"
 text = "返回主菜单"
 
-[node name="Body" type="HBoxContainer" parent="Margin/Content"]
+[node name="LeaveHeader" type="Button" parent="Margin/Content/TopBar/Row"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(118, 38)
+theme_type_variation = &"LobbyDanger"
+text = "离开房间"
+
+[node name="TitleBlock" type="VBoxContainer" parent="Margin/Content/TopBar/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 0
+
+[node name="TitleRow" type="HBoxContainer" parent="Margin/Content/TopBar/Row/TitleBlock"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="HeaderTitle" type="Label" parent="Margin/Content/TopBar/Row/TitleBlock/TitleRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 24
+text = "联机大厅"
+
+[node name="HeaderModeBadge" type="PanelContainer" parent="Margin/Content/TopBar/Row/TitleBlock/TitleRow"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"LobbyAccentCard"
+
+[node name="HeaderModeBadgeLabel" type="Label" parent="Margin/Content/TopBar/Row/TitleBlock/TitleRow/HeaderModeBadge"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 13
+text = "服务器房间"
+
+[node name="HeaderSub" type="Label" parent="Margin/Content/TopBar/Row/TitleBlock"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.659, 0.718, 0.808, 0.8)
+theme_override_fonts/font = ExtResource("7")
+theme_override_font_sizes/font_size = 11
+text = "MULTIPLAYER  /  FATE DOMINATION"
+
+[node name="Spacer" type="Control" parent="Margin/Content/TopBar/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="IdentityPill" type="Button" parent="Margin/Content/TopBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 38)
+theme_type_variation = &"LobbyGhost"
+text = "玩家  · 设置用户名"
+
+[node name="NoticeWrap" type="MarginContainer" parent="Margin/Content"]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 0
+
+[node name="NoticeBanner" type="PanelContainer" parent="Margin/Content/NoticeWrap"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("NoticeStyle")
+
+[node name="Row" type="HBoxContainer" parent="Margin/Content/NoticeWrap/NoticeBanner"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="NoticeText" type="Label" parent="Margin/Content/NoticeWrap/NoticeBanner/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.93, 0.87, 1)
+theme_override_font_sizes/font_size = 15
+autowrap_mode = 3
+
+[node name="Status" type="Label" parent="Margin/Content/NoticeWrap/NoticeBanner/Row"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+text = "局域网和独立服务端可自选端口。P2P 对局流量只走直连。"
+
+[node name="Reconnect" type="Button" parent="Margin/Content/NoticeWrap/NoticeBanner/Row"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LobbyPrimary"
+text = "重新连接"
+
+[node name="NoticeDismiss" type="Button" parent="Margin/Content/NoticeWrap/NoticeBanner/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyGhost"
+text = "收起"
+
+[node name="MainArea" type="Control" parent="Margin/Content"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_constants/separation = 24
 
-[node name="ConfigPanel" type="PanelContainer" parent="Margin/Content/Body"]
+[node name="HallView" type="HBoxContainer" parent="Margin/Content/MainArea"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 0
+
+[node name="NavRail" type="PanelContainer" parent="Margin/Content/MainArea/HallView"]
 layout_mode = 2
-custom_minimum_size = Vector2(600, 0)
-theme_override_styles/panel = SubResource("SectionPanel")
+custom_minimum_size = Vector2(218, 0)
+theme_override_styles/panel = SubResource("RailStyle")
 
-[node name="ConfigScroll" type="ScrollContainer" parent="Margin/Content/Body/ConfigPanel"]
+[node name="NavList" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/NavRail"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="NavGroupLabel" type="Label" parent="Margin/Content/MainArea/HallView/NavRail/NavList"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.659, 0.718, 0.808, 0.85)
+theme_override_font_sizes/font_size = 13
+text = "连接方式"
+
+[node name="NavServer" type="Button" parent="Margin/Content/MainArea/HallView/NavRail/NavList"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyNav"
+alignment = 0
+text = "  服务器房间"
+
+[node name="NavSignal" type="Button" parent="Margin/Content/MainArea/HallView/NavRail/NavList"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyNav"
+alignment = 0
+text = "  房间码直连"
+
+[node name="NavLan" type="Button" parent="Margin/Content/MainArea/HallView/NavRail/NavList"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyNav"
+alignment = 0
+text = "  局域网"
+
+[node name="Sep" type="HSeparator" parent="Margin/Content/MainArea/HallView/NavRail/NavList"]
+layout_mode = 2
+
+[node name="UtilGroupLabel" type="Label" parent="Margin/Content/MainArea/HallView/NavRail/NavList"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.659, 0.718, 0.808, 0.85)
+theme_override_font_sizes/font_size = 13
+text = "常用工具"
+
+[node name="OpenAdvancedHall" type="Button" parent="Margin/Content/MainArea/HallView/NavRail/NavList"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyNav"
+alignment = 0
+text = "  高级选项"
+
+[node name="ClearCacheHall" type="Button" parent="Margin/Content/MainArea/HallView/NavRail/NavList"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyNav"
+alignment = 0
+text = "  清理联机缓存"
+
+[node name="NavSpacer" type="Control" parent="Margin/Content/MainArea/HallView/NavRail/NavList"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="NavP2p" type="Button" parent="Margin/Content/MainArea/HallView/NavRail/NavList"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LobbyNav"
+alignment = 0
+text = "  手动邀请直连"
+
+[node name="NavFootnote" type="Label" parent="Margin/Content/MainArea/HallView/NavRail/NavList"]
+layout_mode = 2
+theme_type_variation = &"LobbyHelp"
+theme_override_font_sizes/font_size = 12
+text = "直连流量不经中转\n手动邀请在高级选项"
+autowrap_mode = 2
+
+[node name="CenterMargin" type="MarginContainer" parent="Margin/Content/MainArea/HallView"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 22
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 18
+theme_override_constants/margin_bottom = 18
+
+[node name="CenterScroll" type="ScrollContainer" parent="Margin/Content/MainArea/HallView/CenterMargin"]
 layout_mode = 2
 horizontal_scroll_mode = 0
 
-[node name="Config" type="VBoxContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll"]
+[node name="CenterStack" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll"]
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 3
 theme_override_constants/separation = 14
 
-[node name="Protocol" type="HFlowContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config"]
+[node name="ModeServerPane" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack"]
 unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 12
+
+[node name="ServerTopCard" type="PanelContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Box" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerTopCard"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="PickerLine" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerTopCard/Box"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Lbl" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerTopCard/Box/PickerLine"]
+layout_mode = 2
+text = "目标服务端"
+theme_override_font_sizes/font_size = 15
+
+[node name="ServerPickerSlot" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerTopCard/Box/PickerLine"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="ServerAddressToggle" type="Button" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerTopCard/Box/PickerLine"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyGhost"
+text = "手动地址"
+
+[node name="ServerManualAddressRow" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerTopCard/Box"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Address" type="LineEdit" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerTopCard/Box/ServerManualAddressRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "127.0.0.1"
+placeholder_text = "服务器 IP 或域名"
+
+[node name="Port" type="SpinBox" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerTopCard/Box/ServerManualAddressRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(116, 0)
+min_value = 1.0
+max_value = 65535.0
+value = 24680.0
+
+[node name="ServerInfo" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerTopCard/Box"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LobbyHelp"
+autowrap_mode = 2
+max_lines_visible = 2
+
+[node name="ServerBrowserCard" type="PanelContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="ServerBrowserSlot" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerBrowserCard"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="ServerDirectCodeCard" type="PanelContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="CodeRow" type="HFlowContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerDirectCodeCard"]
 layout_mode = 2
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 8
 
-[node name="NetworkMode" type="OptionButton" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Protocol"]
+[node name="Lbl" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerDirectCodeCard/CodeRow"]
 layout_mode = 2
-custom_minimum_size = Vector2(190, 0)
+theme_override_font_sizes/font_size = 15
+text = "按房间码加入"
+
+[node name="ServerRoomCodeInput" type="LineEdit" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerDirectCodeCard/CodeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(180, 0)
+placeholder_text = "输入短房间码"
+
+[node name="ServerJoinPassword" type="LineEdit" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerDirectCodeCard/CodeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(170, 0)
+secret = true
+placeholder_text = "房间密码（如有）"
+
+[node name="ServerSpectator" type="CheckButton" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerDirectCodeCard/CodeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "观战"
+
+[node name="ServerCodeJoinButton" type="Button" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane/ServerDirectCodeCard/CodeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "加入房间"
+
+[node name="ModeSignalPane" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="SignalJoinCard" type="PanelContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Box" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 20
+text = "通过房间码 / 邀请直连"
+
+[node name="Desc" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box"]
+layout_mode = 2
+theme_type_variation = &"LobbyHelp"
+text = "输入朋友的短房间码或粘贴完整邀请即可加入，对局流量只走玩家直连。"
+autowrap_mode = 2
+
+[node name="SvcRow" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Lbl" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box/SvcRow"]
+layout_mode = 2
+text = "联机服务"
+theme_override_font_sizes/font_size = 15
+
+[node name="SignalPickerSlot" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box/SvcRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="CodeRow" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="DirectRoomCode" type="LineEdit" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box/CodeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "短房间码或完整邀请"
+
+[node name="DirectPassword" type="LineEdit" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box/CodeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(180, 0)
+secret = true
+placeholder_text = "密码（如有）"
+
+[node name="OptRow" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="DirectSpectator" type="CheckButton" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box/OptRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "以观战身份加入"
+
+[node name="Spacer" type="Control" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box/OptRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="DirectJoinButton" type="Button" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box/OptRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(148, 42)
+theme_type_variation = &"LobbyPrimary"
+text = "加入房间"
+
+[node name="ModeLanPane" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="LanJoinCard" type="PanelContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Box" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 20
+text = "加入局域网房间"
+
+[node name="Desc" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard/Box"]
+layout_mode = 2
+theme_type_variation = &"LobbyHelp"
+text = "填写房主电脑的局域网 IP 和端口即可加入。开放网卡等网络参数在左侧「高级选项」中调整。"
+autowrap_mode = 2
+
+[node name="AddrRow" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard/Box"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="LanAddressInput" type="LineEdit" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard/Box/AddrRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "127.0.0.1"
+placeholder_text = "房主 IP（如 192.168.1.20）"
+
+[node name="LanPortInput" type="SpinBox" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard/Box/AddrRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(124, 0)
+min_value = 1.0
+max_value = 65535.0
+value = 24680.0
+
+[node name="OptRow" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard/Box"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="LanSpectator" type="CheckButton" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard/Box/OptRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "以观战身份加入"
+
+[node name="Spacer" type="Control" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard/Box/OptRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="LanJoinButton" type="Button" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard/Box/OptRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(148, 42)
+theme_type_variation = &"LobbyPrimary"
+text = "加入房间"
+
+[node name="ModeP2pPane" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="P2pCard" type="PanelContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeP2pPane"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Box" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeP2pPane/P2pCard"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeP2pPane/P2pCard/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 20
+text = "手动邀请直连（高级）"
+
+[node name="P2pHelp" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeP2pPane/P2pCard/Box"]
+layout_mode = 2
+theme_type_variation = &"LobbyHelp"
+text = "房主先在邀请面板生成邀请码；客机粘贴邀请码加入，把应答码回传房主导入后才能入座。对局流量只走直连。"
+autowrap_mode = 2
+
+[node name="P2pJoinProxy" type="TextEdit" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeP2pPane/P2pCard/Box"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 76)
+layout_mode = 2
+placeholder_text = "粘贴邀请码，或打开下方面板交换邀请码 / 应答码"
+wrap_mode = 1
+
+[node name="P2pJoinRow" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeP2pPane/P2pCard/Box"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="P2pSpectator" type="CheckButton" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeP2pPane/P2pCard/Box/P2pJoinRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "以观战身份加入"
+
+[node name="OpenAdvancedFromP2p" type="Button" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeP2pPane/P2pCard/Box/P2pJoinRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyGhost"
+text = "打开邀请 / 应答面板"
+
+[node name="Spacer" type="Control" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeP2pPane/P2pCard/Box/P2pJoinRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="P2pJoinButton" type="Button" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeP2pPane/P2pCard/Box/P2pJoinRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyPrimary"
+text = "凭邀请码加入"
+
+[node name="RightMargin" type="MarginContainer" parent="Margin/Content/MainArea/HallView"]
+layout_mode = 2
+custom_minimum_size = Vector2(392, 0)
+theme_override_constants/margin_left = 0
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 96
+theme_override_constants/margin_bottom = 18
+
+[node name="QuickHostCard" type="PanelContainer" parent="Margin/Content/MainArea/HallView/RightMargin"]
+layout_mode = 2
+size_flags_vertical = 0
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Stack" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Heading" type="Label" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 19
+text = "快速开房"
+
+[node name="QuickRoomNameWrap" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Lbl" type="Label" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack/QuickRoomNameWrap"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.659, 0.718, 0.808, 1)
+text = "房间名称"
+
+[node name="QuickRoomName" type="LineEdit" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack/QuickRoomNameWrap"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "圣杯战争"
+placeholder_text = "输入房间名称"
+
+[node name="QuickLanHint" type="Label" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LobbyHelp"
+text = "将在本机启动局域网权威进程，默认监听高级选项中的端口。"
+autowrap_mode = 2
+
+[node name="QuickP2pHint" type="Label" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LobbyHelp"
+text = "创建后在此页打开「邀请 / 应答面板」生成邀请码；导入应答码后等待客机入座。"
+autowrap_mode = 2
+
+[node name="Settings" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ModeLabel" type="Label" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack/Settings"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.659, 0.718, 0.808, 1)
+text = "选人模式"
+
+[node name="Mode" type="OptionButton" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack/Settings"]
+layout_mode = 2
+
+[node name="AI" type="SpinBox" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack/Settings"]
+layout_mode = 2
+prefix = "电脑玩家："
+min_value = 0.0
+max_value = 0.0
+
+[node name="BindLabel" type="Label" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack/Settings"]
+visible = false
+layout_mode = 2
+text = "开放连接的网卡"
+
+[node name="BindAddress" type="LineEdit" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack/Settings"]
+visible = false
+layout_mode = 2
+text = "*"
+
+[node name="QuickModeHint" type="Label" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="Host" type="Button" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 48)
+theme_type_variation = &"LobbyPrimary"
+text = "创建服务器房间"
+
+[node name="Sep" type="HSeparator" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
+layout_mode = 2
+
+[node name="RestoreHall" type="Button" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyGhost"
+text = "从存档继续"
+disabled = true
+
+[node name="ArchiveHint" type="Label" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
+layout_mode = 2
+theme_type_variation = &"LobbyHelp"
+theme_override_font_sizes/font_size = 12
+text = "进入房间后，可在右侧「高级选项」设置房间密码、规则步数与试运行限制。"
+autowrap_mode = 2
+
+[node name="RoomView" type="HBoxContainer" parent="Margin/Content/MainArea"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 0
+
+[node name="SeatsMargin" type="MarginContainer" parent="Margin/Content/MainArea/RoomView"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 18
+
+[node name="SeatsCol" type="VBoxContainer" parent="Margin/Content/MainArea/RoomView/SeatsMargin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="SelectionResumeCard" type="PanelContainer" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LobbyAccentCard"
+
+[node name="Row" type="HBoxContainer" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/SelectionResumeCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Lbl" type="Label" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/SelectionResumeCard/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+text = "选人仪式正在进行中，可随时返回选人界面继续操作。"
+
+[node name="SelectionResumeButton" type="Button" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/SelectionResumeCard/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyPrimary"
+text = "回到选人仪式"
+
+[node name="SeatsHeader" type="HBoxContainer" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="RoomSeatsTitle" type="Label" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/SeatsHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 21
+text = "房间席位（0 / 0）"
+
+[node name="Spacer" type="Control" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/SeatsHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RoomModeText" type="Label" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/SeatsHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyHelp"
+theme_override_font_sizes/font_size = 15
+
+[node name="SeatsScroll" type="ScrollContainer" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="SeatGrid" type="GridContainer" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/SeatsScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 12
+columns = 2
+
+[node name="MemberActionBar" type="PanelContainer" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LobbyAccentCard"
+
+[node name="Row" type="HFlowContainer" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/MemberActionBar"]
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 8
+
+[node name="MemberBarName" type="Label" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/MemberActionBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 15
+text = "已选成员"
+
+[node name="Transfer" type="Button" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/MemberActionBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "移交房主"
+disabled = true
+tooltip_text = "交给另一位玩家管理房间，计算对局的电脑不变"
+
+[node name="InheritIdentity" type="Button" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/MemberActionBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "指定玩家接替"
+disabled = true
+tooltip_text = "为身份无法恢复的掉线玩家指定接替者，需要房主确认"
+
+[node name="Kick" type="Button" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/MemberActionBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyDanger"
+text = "移出房间"
+disabled = true
+
+[node name="MemberBarClose" type="Button" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/MemberActionBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyGhost"
+text = "取消"
+
+[node name="RoomSideMargin" type="MarginContainer" parent="Margin/Content/MainArea/RoomView"]
+layout_mode = 2
+custom_minimum_size = Vector2(436, 0)
+theme_override_constants/margin_left = 0
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 96
+theme_override_constants/margin_bottom = 18
+
+[node name="RoomSideScroll" type="ScrollContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin"]
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="SideStack" type="VBoxContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="RoomCodeCard" type="PanelContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Box" type="VBoxContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/RoomCodeCard"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Lbl" type="Label" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/RoomCodeCard/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.659, 0.718, 0.808, 1)
+theme_override_font_sizes/font_size = 13
+text = "房间码 / 邀请"
+
+[node name="Row" type="HBoxContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/RoomCodeCard/Box"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="RoomCodeValue" type="Label" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/RoomCodeCard/Box/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 24
+text = "—"
+
+[node name="CopyRoomInvite" type="Button" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/RoomCodeCard/Box/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyGhost"
+text = "复制"
+
+[node name="RenewRoomCode" type="Button" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/RoomCodeCard/Box/Row"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LobbyGhost"
+text = "换码"
+
+[node name="BlockerCard" type="PanelContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Box" type="VBoxContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/BlockerCard"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="BlockerText" type="Label" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/BlockerCard/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.975, 0.92, 1)
+theme_override_font_sizes/font_size = 15
+text = "正在核对开局条件…"
+autowrap_mode = 2
+
+[node name="BlockerAction" type="Button" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/BlockerCard/Box"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LobbyPrimary"
+text = "立即处理"
+
+[node name="ChecksCard" type="PanelContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Box" type="VBoxContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/ChecksCard"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Heading" type="Label" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/ChecksCard/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 15
+text = "开局检核"
+
+[node name="CheckList" type="VBoxContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/ChecksCard/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="PrimaryActionsCard" type="PanelContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Box" type="VBoxContainer" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/PrimaryActionsCard"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Data" type="Button" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/PrimaryActionsCard/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "本局内容"
+disabled = true
+
+[node name="Sync" type="Button" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/PrimaryActionsCard/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "下载本局内容"
+disabled = true
+
+[node name="RestoreRoom" type="Button" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/PrimaryActionsCard/Box"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LobbyGhost"
+text = "从存档继续"
+disabled = true
+
+[node name="Ready" type="Button" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/PrimaryActionsCard/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 48)
+theme_type_variation = &"LobbyReady"
+text = "准备"
+disabled = true
+
+[node name="Start" type="Button" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/PrimaryActionsCard/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 48)
+theme_type_variation = &"LobbyPrimary"
+text = "开始选人"
+disabled = true
+
+[node name="BeginMatch" type="Button" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/PrimaryActionsCard/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyGhost"
+text = "进入对局"
+disabled = true
+
+[node name="OpenAdvancedRoom" type="Button" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/PrimaryActionsCard/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyGhost"
+text = "高级选项"
+
+[node name="CompatHidden" type="Control" parent="."]
+visible = false
+layout_mode = 3
+anchors_preset = 0
+
+[node name="Protocol" type="HFlowContainer" parent="CompatHidden"]
+unique_name_in_owner = true
+layout_mode = 0
+
+[node name="NetworkMode" type="OptionButton" parent="CompatHidden/Protocol"]
+layout_mode = 2
 item_count = 4
-selected = 0
+selected = 1
 popup/item_0/text = "局域网"
 popup/item_0/id = 0
 popup/item_1/text = "服务器"
@@ -136,477 +1060,479 @@ popup/item_2/id = 2
 popup/item_3/text = "房间码直连"
 popup/item_3/id = 3
 
-[node name="RoomName" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Protocol"]
-visible = false
+[node name="RoomName" type="LineEdit" parent="CompatHidden/Protocol"]
 layout_mode = 2
-custom_minimum_size = Vector2(170, 0)
-size_flags_horizontal = 3
-text = "房间"
-placeholder_text = "创建时填写房间名称"
+text = "圣杯战争"
 
-[node name="RoomID" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Protocol"]
-visible = false
+[node name="RoomID" type="LineEdit" parent="CompatHidden/Protocol"]
 layout_mode = 2
-custom_minimum_size = Vector2(170, 0)
-size_flags_horizontal = 3
-placeholder_text = "加入时填写房间码"
 
-[node name="Identity" type="HFlowContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config"]
+[node name="Connection" type="HFlowContainer" parent="CompatHidden"]
 unique_name_in_owner = true
-layout_mode = 2
-theme_override_constants/h_separation = 10
-theme_override_constants/v_separation = 6
+layout_mode = 0
 
-[node name="UsernameLabel" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Identity"]
+[node name="Name" type="LineEdit" parent="CompatHidden/Connection"]
 layout_mode = 2
-text = "用户名"
-
-[node name="Username" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Identity"]
-layout_mode = 2
-custom_minimum_size = Vector2(240, 0)
-size_flags_horizontal = 3
-placeholder_text = "输入唯一用户名"
-max_length = 32
-
-[node name="Apply" type="Button" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Identity"]
-layout_mode = 2
-text = "保存用户名"
-
-[node name="Hint" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Identity"]
-layout_mode = 2
-custom_minimum_size = Vector2(520, 0)
-size_flags_horizontal = 3
-theme_type_variation = &"LobbyHelp"
-text = "最多32字符，区分大小写，只允许英文字母、下划线和数字，不能以数字开头"
-autowrap_mode = 2
-
-[node name="Connection" type="HFlowContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_constants/h_separation = 10
-theme_override_constants/v_separation = 8
-
-[node name="NicknameLabel" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Connection"]
-layout_mode = 2
-text = "昵称"
-
-[node name="Name" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Connection"]
-layout_mode = 2
-custom_minimum_size = Vector2(160, 0)
-placeholder_text = "玩家昵称"
 text = "玩家"
 
-[node name="Address" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Connection"]
+[node name="Address" type="LineEdit" parent="CompatHidden/Connection"]
 layout_mode = 2
-custom_minimum_size = Vector2(180, 0)
-size_flags_horizontal = 3
 text = "127.0.0.1"
-placeholder_text = "服务器或房主地址"
 
-[node name="Port" type="SpinBox" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Connection"]
+[node name="Port" type="SpinBox" parent="CompatHidden/Connection"]
 layout_mode = 2
 min_value = 1.0
 max_value = 65535.0
 value = 24680.0
 
-[node name="Host" type="Button" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Connection"]
+[node name="Host" type="Button" parent="CompatHidden/Connection"]
 layout_mode = 2
-theme_type_variation = &"LobbyPrimary"
-text = "创建局域网房间"
+text = "创建服务器房间"
 
-[node name="Join" type="Button" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Connection"]
+[node name="Join" type="Button" parent="CompatHidden/Connection"]
 layout_mode = 2
 text = "加入"
 
-[node name="Spectator" type="CheckButton" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Connection"]
+[node name="Spectator" type="CheckButton" parent="CompatHidden/Connection"]
 layout_mode = 2
-text = "观战"
 
-[node name="RoomPassword" type="HFlowContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config"]
+[node name="Members" type="ItemList" parent="CompatHidden"]
+unique_name_in_owner = true
+layout_mode = 0
+
+[node name="Selection" type="HBoxContainer" parent="CompatHidden"]
+unique_name_in_owner = true
+layout_mode = 0
+
+[node name="Master" type="OptionButton" parent="CompatHidden/Selection"]
+layout_mode = 2
+
+[node name="Choose" type="Button" parent="CompatHidden/Selection"]
+layout_mode = 2
+
+[node name="OpenVisualSelection" type="Button" parent="CompatHidden/Selection"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/h_separation = 10
-theme_override_constants/v_separation = 6
 
-[node name="Label" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/RoomPassword"]
-layout_mode = 2
-text = "房间密码"
+[node name="Archives" type="HFlowContainer" parent="CompatHidden"]
+unique_name_in_owner = true
+layout_mode = 0
 
-[node name="Input" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/RoomPassword"]
+[node name="Restore" type="Button" parent="CompatHidden/Archives"]
 layout_mode = 2
-custom_minimum_size = Vector2(220, 0)
-size_flags_horizontal = 3
-secret = true
-placeholder_text = "可选，留空取消密码"
-
-[node name="Apply" type="Button" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/RoomPassword"]
-layout_mode = 2
-text = "房主设置密码"
 disabled = true
 
-[node name="State" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/RoomPassword"]
+[node name="Path" type="Label" parent="CompatHidden/Archives"]
+layout_mode = 2
+
+[node name="ClearCache" type="Button" parent="CompatHidden"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Leave" type="Button" parent="CompatHidden"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Advanced" type="CheckButton" parent="CompatHidden"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="IdentityDialog" type="Window" parent="."]
+unique_name_in_owner = true
+title = "玩家身份"
+size = Vector2i(540, 310)
+min_size = Vector2i(460, 260)
+visible = false
+exclusive = true
+transient = true
+theme = ExtResource("5")
+
+[node name="Bg" type="ColorRect" parent="IdentityDialog"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.03, 0.048, 0.092, 1)
+
+[node name="Margin" type="MarginContainer" parent="IdentityDialog"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 20
+
+[node name="Box" type="VBoxContainer" parent="IdentityDialog/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="NickLbl" type="Label" parent="IdentityDialog/Margin/Box"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "玩家昵称（对他人显示）"
+
+[node name="NicknameProxy" type="LineEdit" parent="IdentityDialog/Margin/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "输入昵称"
+text = "玩家"
+
+[node name="Identity" type="VBoxContainer" parent="IdentityDialog/Margin/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="UsernameLabel" type="Label" parent="IdentityDialog/Margin/Box/Identity"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "唯一用户名（区分大小写）"
+
+[node name="Username" type="LineEdit" parent="IdentityDialog/Margin/Box/Identity"]
+layout_mode = 2
+placeholder_text = "字母开头，最多32位字母/数字/下划线"
+max_length = 32
+
+[node name="Apply" type="Button" parent="IdentityDialog/Margin/Box/Identity"]
+layout_mode = 2
+theme_type_variation = &"LobbyPrimary"
+text = "保存用户名"
+
+[node name="Hint" type="Label" parent="IdentityDialog/Margin/Box/Identity"]
+layout_mode = 2
+theme_type_variation = &"LobbyHelp"
+text = "最多32字符，区分大小写，只允许英文字母、下划线和数字，不能以数字开头"
+autowrap_mode = 2
+
+[node name="Footer" type="HBoxContainer" parent="IdentityDialog/Margin/Box"]
+layout_mode = 2
+alignment = 2
+
+[node name="IdentityClose" type="Button" parent="IdentityDialog/Margin/Box/Footer"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LobbyGhost"
+text = "完成"
+
+[node name="AdvancedDialog" type="Window" parent="."]
+unique_name_in_owner = true
+title = "高级选项"
+size = Vector2i(720, 760)
+min_size = Vector2i(560, 480)
+visible = false
+exclusive = true
+transient = true
+theme = ExtResource("5")
+
+[node name="Bg" type="ColorRect" parent="AdvancedDialog"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.03, 0.048, 0.092, 1)
+
+[node name="Margin" type="MarginContainer" parent="AdvancedDialog"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 18
+
+[node name="VBox" type="VBoxContainer" parent="AdvancedDialog/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Scroll" type="ScrollContainer" parent="AdvancedDialog/Margin/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Sections" type="VBoxContainer" parent="AdvancedDialog/Margin/VBox/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 14
+
+[node name="AdvancedPasswordSection" type="PanelContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="RoomPassword" type="VBoxContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedPasswordSection"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedPasswordSection/RoomPassword"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 16
+text = "房间密码"
+
+[node name="Input" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedPasswordSection/RoomPassword"]
+layout_mode = 2
+secret = true
+placeholder_text = "留空取消密码"
+
+[node name="Apply" type="Button" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedPasswordSection/RoomPassword"]
+layout_mode = 2
+text = "保存密码"
+disabled = true
+
+[node name="State" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedPasswordSection/RoomPassword"]
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
 text = "默认无密码"
 
-[node name="Settings" type="HFlowContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config"]
+[node name="GuardSection" type="PanelContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Guard" type="VBoxContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/GuardSection"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/GuardSection/Guard"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 16
+text = "规则计算限制"
+
+[node name="Fields" type="HFlowContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/GuardSection/Guard"]
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 8
+
+[node name="Enabled" type="CheckButton" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/GuardSection/Guard/Fields"]
+layout_mode = 2
+text = "限制计算"
+button_pressed = true
+
+[node name="StepsLabel" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/GuardSection/Guard/Fields"]
+layout_mode = 2
+text = "最大步数"
+
+[node name="Steps" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/GuardSection/Guard/Fields"]
+layout_mode = 2
+custom_minimum_size = Vector2(120, 0)
+text = "500"
+
+[node name="SecondsLabel" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/GuardSection/Guard/Fields"]
+layout_mode = 2
+text = "最长秒数"
+
+[node name="Seconds" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/GuardSection/Guard/Fields"]
+layout_mode = 2
+custom_minimum_size = Vector2(100, 0)
+text = "60"
+
+[node name="Apply" type="Button" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/GuardSection/Guard/Fields"]
+layout_mode = 2
+text = "保存计算设置"
+
+[node name="Help" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/GuardSection/Guard"]
+layout_mode = 2
+theme_type_variation = &"LobbyHelp"
+text = "计算过久时尝试暂停并提示处理。不能保证中断所有异常效果，填 0 表示不限。"
+autowrap_mode = 2
+
+[node name="SimSection" type="PanelContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Box" type="VBoxContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/SimSection"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/SimSection/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 16
+text = "开局前试运行"
+
+[node name="Simulation" type="HFlowContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/SimSection/Box"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 8
 
-[node name="Mode" type="OptionButton" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Settings"]
+[node name="Enabled" type="CheckButton" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/SimSection/Box/Simulation"]
 layout_mode = 2
-custom_minimum_size = Vector2(280, 0)
+text = "启用试运行"
+button_pressed = true
 
-[node name="AIText" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Settings"]
+[node name="BudgetLabel" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/SimSection/Box/Simulation"]
 layout_mode = 2
-text = "电脑玩家数量"
+text = "时间（秒）"
 
-[node name="AI" type="SpinBox" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Settings"]
+[node name="Seconds" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/SimSection/Box/Simulation"]
 layout_mode = 2
-min_value = 0.0
-max_value = 0.0
+custom_minimum_size = Vector2(100, 0)
+text = "15"
 
-[node name="BindLabel" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Settings"]
+[node name="Apply" type="Button" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/SimSection/Box/Simulation"]
 layout_mode = 2
-text = "开放连接的网卡"
+text = "保存试运行设置"
 
-[node name="BindAddress" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Settings"]
-layout_mode = 2
-custom_minimum_size = Vector2(180, 0)
-text = "*"
-placeholder_text = "网卡 IP 或 *"
-
-[node name="P2P" type="VBoxContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config"]
+[node name="AdvancedP2pSection" type="PanelContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections"]
 unique_name_in_owner = true
-visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="P2P" type="VBoxContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection"]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Help" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/P2P"]
+[node name="Title" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 16
+text = "直连与邀请参数"
+
+[node name="Help" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P"]
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
 autowrap_mode = 2
 text = "房主发送邀请码，客机回传应答码。每位客机使用独立邀请码，对局流量只走直连。"
 
-[node name="STUN" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/P2P"]
+[node name="STUN" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P"]
 layout_mode = 2
-placeholder_text = "辅助连接地址，多个地址用逗号分隔"
-tooltip_text = "跨网络直连可填写 stun:服务器:端口。留空只尝试本地地址，不支持转发对局流量。"
+placeholder_text = "辅助连接地址（如 stun:服务器:端口，多个用逗号分隔）"
 
-[node name="Signaling" type="HFlowContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/P2P"]
-visible = false
+[node name="Signaling" type="HBoxContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P"]
 layout_mode = 2
-theme_override_constants/h_separation = 8
-theme_override_constants/v_separation = 8
+theme_override_constants/separation = 8
 
-[node name="Server" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/P2P/Signaling"]
+[node name="Server" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P/Signaling"]
 layout_mode = 2
-custom_minimum_size = Vector2(240, 0)
 size_flags_horizontal = 3
-placeholder_text = "房间连接服务地址 ws://服务器:端口"
+placeholder_text = "ws://联机服务地址:端口"
 
-[node name="Room" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/P2P/Signaling"]
+[node name="Room" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P/Signaling"]
 layout_mode = 2
-custom_minimum_size = Vector2(200, 0)
-size_flags_horizontal = 3
-placeholder_text = "房主创建后获得房间码，客机填入加入"
+custom_minimum_size = Vector2(180, 0)
+placeholder_text = "短房间码"
 
-[node name="Output" type="TextEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/P2P"]
+[node name="Output" type="TextEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 68)
 editable = false
 wrap_mode = 1
-placeholder_text = "生成的邀请码或应答码，可全选复制"
+placeholder_text = "生成的邀请码或应答码"
 
-[node name="Input" type="TextEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/P2P"]
+[node name="Input" type="TextEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 68)
 wrap_mode = 1
 placeholder_text = "客机粘贴邀请码后点加入；房主粘贴应答码后点导入应答"
 
-[node name="Buttons" type="HFlowContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/P2P"]
+[node name="Buttons" type="HFlowContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P"]
 layout_mode = 2
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 8
 
-[node name="Invite" type="Button" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/P2P/Buttons"]
+[node name="Invite" type="Button" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P/Buttons"]
 layout_mode = 2
-text = "生成下一位客机邀请码"
+text = "生成下一位邀请码"
 disabled = true
 
-[node name="Copy" type="Button" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/P2P/Buttons"]
+[node name="Copy" type="Button" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P/Buttons"]
 layout_mode = 2
 text = "复制输出码"
 
-[node name="Apply" type="Button" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/P2P/Buttons"]
+[node name="Apply" type="Button" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P/Buttons"]
 layout_mode = 2
 text = "导入应答"
 disabled = true
 
-[node name="Archives" type="HFlowContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config"]
+[node name="AdvancedManualP2pSection" type="PanelContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/h_separation = 10
-theme_override_constants/v_separation = 6
+theme_override_styles/panel = SubResource("SideCard")
 
-[node name="Restore" type="Button" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Archives"]
+[node name="Row" type="HBoxContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedManualP2pSection"]
 layout_mode = 2
-disabled = true
-text = "从存档继续"
+theme_override_constants/separation = 12
 
-[node name="Path" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Archives"]
+[node name="Lbl" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedManualP2pSection/Row"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"LobbyHelp"
-text = "存档包含本局内容与卡图"
-clip_text = true
-
-[node name="Advanced" type="CheckButton" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "高级设置"
-tooltip_text = "计算限制、开局前试运行和网络参数"
-
-[node name="Guard" type="VBoxContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="Fields" type="HFlowContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Guard"]
-layout_mode = 2
-theme_override_constants/h_separation = 10
-theme_override_constants/v_separation = 8
-
-[node name="Enabled" type="CheckButton" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Guard/Fields"]
-layout_mode = 2
-text = "限制规则计算"
-button_pressed = true
-
-[node name="StepsLabel" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Guard/Fields"]
-layout_mode = 2
-text = "最大计算步数"
-
-[node name="Steps" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Guard/Fields"]
-layout_mode = 2
-custom_minimum_size = Vector2(120, 0)
-text = "500"
-
-[node name="SecondsLabel" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Guard/Fields"]
-layout_mode = 2
-text = "最长计算时间 秒"
-
-[node name="Seconds" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Guard/Fields"]
-layout_mode = 2
-custom_minimum_size = Vector2(100, 0)
-text = "60"
-
-[node name="Apply" type="Button" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Guard/Fields"]
-layout_mode = 2
-text = "保存计算设置"
-
-[node name="Help" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Guard"]
-layout_mode = 2
-theme_type_variation = &"LobbyHelp"
+text = "无联机服务时可切换为手动交换邀请码/应答码的直连模式。"
 autowrap_mode = 2
-text = "计算过久时尝试暂停并提示处理。不能保证中断所有异常效果，填 0 表示不限。"
 
-[node name="Simulation" type="HFlowContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config"]
+[node name="OpenManualP2p" type="Button" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedManualP2pSection/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "切换到手动直连"
+
+[node name="AdvancedLanSection" type="PanelContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections"]
 unique_name_in_owner = true
 visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Box" type="VBoxContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedLanSection"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Title" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedLanSection/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 16
+text = "局域网网卡与端口"
+
+[node name="BindProxyRow" type="HBoxContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedLanSection/Box"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Lbl" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedLanSection/Box/BindProxyRow"]
+layout_mode = 2
+text = "开放连接的网卡"
+
+[node name="LanBindProxy" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedLanSection/Box/BindProxyRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "*"
+placeholder_text = "网卡 IP 或 *"
+
+[node name="AdvancedAdminSection" type="PanelContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="ServerAdmin" type="HFlowContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedAdminSection"]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 8
 
-[node name="Enabled" type="CheckButton" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Simulation"]
-layout_mode = 2
-text = "开局前试运行"
-button_pressed = true
-
-[node name="BudgetLabel" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Simulation"]
-layout_mode = 2
-text = "试运行时间 秒"
-
-[node name="Seconds" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Simulation"]
-custom_minimum_size = Vector2(100, 0)
-layout_mode = 2
-text = "15"
-
-[node name="Apply" type="Button" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/Simulation"]
-layout_mode = 2
-text = "保存试运行设置"
-
-[node name="ServerAdmin" type="HFlowContainer" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-theme_override_constants/h_separation = 10
-theme_override_constants/v_separation = 8
-
-[node name="Label" type="Label" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/ServerAdmin"]
+[node name="Label" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedAdminSection/ServerAdmin"]
 layout_mode = 2
 text = "服务器管理"
 
-[node name="Command" type="LineEdit" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/ServerAdmin"]
+[node name="Command" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedAdminSection/ServerAdmin"]
 layout_mode = 2
 custom_minimum_size = Vector2(260, 0)
 size_flags_horizontal = 3
 placeholder_text = "管理员命令，输入 help 查看帮助"
 
-[node name="Send" type="Button" parent="Margin/Content/Body/ConfigPanel/ConfigScroll/Config/ServerAdmin"]
+[node name="Send" type="Button" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedAdminSection/ServerAdmin"]
 layout_mode = 2
 text = "执行"
 
-[node name="Room" type="VBoxContainer" parent="Margin/Content/Body"]
+[node name="Footer" type="HBoxContainer" parent="AdvancedDialog/Margin/VBox"]
 layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 14
-
-[node name="StatusPanel" type="PanelContainer" parent="Margin/Content/Body/Room"]
-layout_mode = 2
-theme_override_styles/panel = SubResource("StatusPanel")
-
-[node name="StatusBox" type="VBoxContainer" parent="Margin/Content/Body/Room/StatusPanel"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="Status" type="Label" parent="Margin/Content/Body/Room/StatusPanel/StatusBox"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.93, 0.87, 1)
-theme_override_font_sizes/font_size = 20
-autowrap_mode = 2
-text = "局域网和独立服务端可自选端口。P2P 对局流量只走直连。"
-
-[node name="ServerInfo" type="Label" parent="Margin/Content/Body/Room/StatusPanel/StatusBox"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-theme_type_variation = &"LobbyHelp"
-autowrap_mode = 2
-max_lines_visible = 3
-text_overrun_behavior = 3
-
-[node name="Reconnect" type="Button" parent="Margin/Content/Body/Room/StatusPanel/StatusBox"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-size_flags_horizontal = 0
-theme_type_variation = &"LobbyPrimary"
-text = "重新连接"
-
-[node name="MembersHeader" type="Label" parent="Margin/Content/Body/Room"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.84, 0.75, 0.54, 1)
-theme_override_font_sizes/font_size = 18
-text = "房间席位"
-
-[node name="Members" type="ItemList" parent="Margin/Content/Body/Room"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_font_sizes/font_size = 22
-
-[node name="Selection" type="HBoxContainer" parent="Margin/Content/Body/Room"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="Master" type="OptionButton" parent="Margin/Content/Body/Room/Selection"]
-layout_mode = 2
-custom_minimum_size = Vector2(320, 0)
-
-[node name="Choose" type="Button" parent="Margin/Content/Body/Room/Selection"]
-layout_mode = 2
-text = "选择御主"
-
-[node name="OpenVisualSelection" type="Button" parent="Margin/Content/Body/Room/Selection"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_type_variation = &"LobbyPrimary"
-text = "进入选人仪式"
-
-[node name="Tools" type="HFlowContainer" parent="Margin/Content/Body/Room"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_constants/h_separation = 10
-theme_override_constants/v_separation = 8
-
-[node name="Data" type="Button" parent="Margin/Content/Body/Room/Tools"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "本局内容"
-disabled = true
-
-[node name="Sync" type="Button" parent="Margin/Content/Body/Room/Tools"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "下载本局内容"
-disabled = true
-
-[node name="Transfer" type="Button" parent="Margin/Content/Body/Room/Tools"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "移交房主"
-disabled = true
-tooltip_text = "交给另一位玩家管理房间，计算对局的电脑不变"
-
-[node name="Kick" type="Button" parent="Margin/Content/Body/Room/Tools"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "移出所选成员"
-disabled = true
-
-[node name="InheritIdentity" type="Button" parent="Margin/Content/Body/Room/Tools"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "指定玩家接替"
-disabled = true
-tooltip_text = "为身份无法恢复的掉线玩家指定接替者，需要房主确认"
-
-[node name="ClearCache" type="Button" parent="Margin/Content/Body/Room/Tools"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "清理联机缓存"
-
-[node name="Leave" type="Button" parent="Margin/Content/Body/Room/Tools"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "离开房间"
-
-[node name="Actions" type="HBoxContainer" parent="Margin/Content/Body/Room"]
-unique_name_in_owner = true
-layout_mode = 2
-custom_minimum_size = Vector2(0, 56)
 alignment = 2
-theme_override_constants/separation = 14
 
-[node name="Ready" type="Button" parent="Margin/Content/Body/Room/Actions"]
+[node name="AdvancedClose" type="Button" parent="AdvancedDialog/Margin/VBox/Footer"]
 unique_name_in_owner = true
 layout_mode = 2
-custom_minimum_size = Vector2(148, 52)
-theme_type_variation = &"LobbyReady"
-text = "准备"
-disabled = true
-
-[node name="Start" type="Button" parent="Margin/Content/Body/Room/Actions"]
-unique_name_in_owner = true
-layout_mode = 2
-custom_minimum_size = Vector2(164, 52)
 theme_type_variation = &"LobbyPrimary"
-text = "开始选人"
-disabled = true
-
-[node name="BeginMatch" type="Button" parent="Margin/Content/Body/Room/Actions"]
-unique_name_in_owner = true
-layout_mode = 2
-custom_minimum_size = Vector2(164, 52)
-theme_type_variation = &"LobbyPrimary"
-text = "进入对局"
-disabled = true
+text = "完成"
 
 [node name="RoomDataPanel" parent="." instance=ExtResource("2")]
 

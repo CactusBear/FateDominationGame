@@ -119,6 +119,20 @@ func _has_obstruction() -> bool:
 			if path == "HoverZoom" and _step_id in ["cards", "intro_cards"]:
 				continue
 			return true
+	# 退出/保存投票层或原生存档/退出确认弹窗可见时，立刻让出输入与遮罩，避免教程拦截“知道了/退出/取消”
+	var save_exit_ui = board.get("_save_exit_ui")
+	if is_instance_valid(save_exit_ui):
+		if save_exit_ui.has_method("blocks_input") and bool(save_exit_ui.call("blocks_input")):
+			return true
+		for dlg_prop in ["_leave_prompt", "_force_prompt"]:
+			var dlg = save_exit_ui.get(dlg_prop)
+			if is_instance_valid(dlg) and dlg is Window and dlg.visible:
+				return true
+	var save_layer := board.get_node_or_null("SaveExitLayer") as CanvasLayer
+	if save_layer != null:
+		var ov := save_layer.get_node_or_null("Overlay") as Control
+		if ov != null and ov.visible:
+			return true
 	return false
 
 func _handle_turn_actions(view: Dictionary) -> void:

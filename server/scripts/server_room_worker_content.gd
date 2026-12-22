@@ -61,18 +61,15 @@ static func prepare_and_load(worker, config:Dictionary, root:String, isolated:St
 		# store 自身可能触发预算淘汰，先 pin；失败出口统一释放。
 		worker.session.blobs.cache.pin(plan.files[index].hash)
 		worker._startup_pins.append(plan.files[index].hash)
-		if not RecoveryPaths.checked(root, root.path_join(plan.sources[index].path)):
+		var src_path: String = root.path_join(plan.sources[index].path)
+		if not RecoveryPaths.checked(root, src_path):
 			worker._fail("批准数据源路径在读取前失效", stage)
 			return {"ok":false}
-		if shared_cache:
-			if not worker.session.blobs.cache.register_verified_source(plan.files[index].hash, arguments[1], root.path_join(plan.sources[index].path), plan.files[index].size):
-				worker._fail(worker.session.blobs.cache.error, stage)
-				return {"ok":false}
-		else:
-			var bytes := FileAccess.get_file_as_bytes(root.path_join(plan.sources[index].path))
-			if not worker.session.blobs.cache.store(plan.files[index].hash, bytes):
-				worker._fail(worker.session.blobs.cache.error, stage)
-				return {"ok":false}
+		# 无论是否启用跨进程共享缓存，本机启动阶段先把已校验源登记为只读来源，
+		# 跳过把 97MB 额外复制进房间 cache/ 的双重落盘，组装完成后再重绑到隔离副本 isolated。
+		if not worker.session.blobs.cache.register_verified_source(plan.files[index].hash, arguments[1], src_path, plan.files[index].size, true):
+			worker._fail(worker.session.blobs.cache.error, stage)
+			return {"ok":false}
 	stage = worker._startup_next(stage, "data_assembly")
 	var assembler = preload("res://scripts/net/content/room_data_assembler.gd").new()
 	var validator = preload("res://scripts/net/validation/room_data_validator.gd").new()
@@ -93,13 +90,11 @@ static func prepare_and_load(worker, config:Dictionary, root:String, isolated:St
 		worker._fail("\n".join(validator.errors), stage)
 		return {"ok":false}
 	stage = worker._startup_next(stage, "fixed_source_registration")
-	if shared_cache:
-		# 房间数据仍为独立副本。运行/恢复只从逐文件验证的固定副本取字节，
-		# 不再依赖可变 provider；同 hash 的另一相对路径可提供相同内容。
-		for item in plan.files:
-			if not worker.session.blobs.cache.register_verified_source(item.hash, worker._directory, isolated.path_join(item.path), item.size):
-				worker._fail("固定数据只读登记失败：" + worker.session.blobs.cache.error, stage)
-				return {"ok":false}
+	# 房间数据为独立固定副本：运行/恢复一律从逐文件验证的固定副本 isolated 取字节，不再依赖可变源目录。
+	for item in plan.files:
+		if not worker.session.blobs.cache.register_verified_source(item.hash, worker._directory, isolated.path_join(item.path), item.size, true):
+			worker._fail("固定数据只读登记失败：" + worker.session.blobs.cache.error, stage)
+			return {"ok":false}
 	stage = worker._startup_next(stage, "process_content")
 	worker._load_process_content(isolated, config.directory.path_join("stored_jsons.dat"))
 	stage = worker._startup_next(stage, "roster")
@@ -113,10 +108,15 @@ static func prepare_and_load(worker, config:Dictionary, root:String, isolated:St
 static func publish_and_install(worker, plan:Dictionary, isolated:String, shared_cache:bool, has_recovery_state:bool, stage:String) -> String:
 	stage = worker._startup_next(stage, "blob_publication")
 	for file in plan.files:
-		var fixed_bytes:PackedByteArray = worker.session.blobs.cache.fetch(file.hash) if shared_cache or not has_recovery_state else FileAccess.get_file_as_bytes(isolated.path_join(file.path))
-		if worker.session.publish_blob(fixed_bytes) != file.hash:
-			worker._fail("无法发布批准内容", stage)
-			return ""
+		if worker.session.has_method("publish_verified_blob"):
+			if worker.session.publish_verified_blob(file.hash, int(file.size)) != file.hash:
+				worker._fail("无法发布批准内容", stage)
+				return ""
+		else:
+			var fixed_bytes:PackedByteArray = worker.session.blobs.cache.fetch(file.hash) if shared_cache or not has_recovery_state else FileAccess.get_file_as_bytes(isolated.path_join(file.path))
+			if worker.session.publish_blob(fixed_bytes) != file.hash:
+				worker._fail("无法发布批准内容", stage)
+				return ""
 	# 显式启用预检配置的房间，初始目录仅作为候选；恢复也不能绕过批准。
 	stage = worker._startup_next(stage, "room_asset_installation")
 	if has_recovery_state:

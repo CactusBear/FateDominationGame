@@ -253,3 +253,48 @@ static func poll_room_supervision(manager, room:Dictionary) -> void:
 			room.error += "；无法停止自己的房间进程；保留所有权与原目录"
 			manager.error = room.error
 
+## 只读校验当前绑定实例的公开房间摘要（房主、人数、容量、密码与阶段），不参与授权与判活。
+static func read_room_summary(manager, room:Dictionary) -> Dictionary:
+	var fallback := {"owner_name": "", "player_count": 0, "capacity": 0, "spectator_count": 0, "password_required": false, "phase": ""}
+	var binding:Dictionary = manager.instance_binding(str(room.get("id", "")))
+	if binding.is_empty() or not manager.binding_matches(binding):
+		return fallback
+	var directory:String = str(room.get("directory", ""))
+	if directory.is_empty():
+		return fallback
+	var path:String = directory.path_join("summary.json")
+	if not RecoveryPaths.checked(manager.storage_root, path) or not FileAccess.file_exists(path):
+		return fallback
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return fallback
+	var length:int = file.get_length()
+	var text:String = file.get_as_text() if length > 0 and length <= 4096 else ""
+	file.close()
+	if text.is_empty():
+		return fallback
+	var parser := JSON.new()
+	if parser.parse(text) != OK or not parser.data is Dictionary:
+		return fallback
+	var data:Dictionary = parser.data
+	if data.get("room") != binding.room or data.get("pid") != binding.pid or data.get("instance_id") != binding.instance_id or data.get("authority_host_mode") != binding.authority_host_mode:
+		return fallback
+	var pcount = data.get("player_count", 0)
+	var cap = data.get("capacity", 0)
+	var scount = data.get("spectator_count", 0)
+	var phase = data.get("phase", "")
+	var oname = data.get("owner_name", "")
+	var pwd = data.get("password_required", false)
+	if typeof(pcount) not in [TYPE_INT, TYPE_FLOAT] or typeof(cap) not in [TYPE_INT, TYPE_FLOAT] or typeof(scount) not in [TYPE_INT, TYPE_FLOAT]:
+		return fallback
+	if not phase is String or not oname is String or not pwd is bool:
+		return fallback
+	return {
+		"owner_name": oname.strip_edges().left(32),
+		"player_count": maxi(0, int(pcount)),
+		"capacity": maxi(0, int(cap)),
+		"spectator_count": maxi(0, int(scount)),
+		"password_required": pwd,
+		"phase": phase.left(24),
+	}
+

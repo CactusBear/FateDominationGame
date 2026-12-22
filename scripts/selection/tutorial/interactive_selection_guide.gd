@@ -262,10 +262,19 @@ func _resolve_stage(stage: String) -> void:
 
 	_overlay.clear_step()
 
+func _has_popup_window() -> bool:
+	var root := get_tree().root if is_inside_tree() else null
+	if root == null:
+		return false
+	for w in root.find_children("*", "Window", true, false):
+		if w != root and w is Window and w.visible:
+			return true
+	return false
+
 func _input(event: InputEvent) -> void:
 	if _overlay == null or _last_step_key.is_empty():
 		return
-	if _last_step_key in ["dice_wait", "summon_anim"]:
+	if _last_step_key in ["dice_wait", "summon_anim"] or _has_popup_window():
 		return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT and _overlay.handle_card_button_click(event.position):

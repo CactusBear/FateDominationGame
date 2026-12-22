@@ -230,3 +230,24 @@ static func recovery_route_sample(gw, peer:int, route:Dictionary, stage:String) 
 		"room":route.get("room", ""), "instance_id":route.get("instance_id", ""),
 		"worker_pid":route.get("pid", -1), "attached":route.get("attached", false)}
 	route.link._recovery_probe.sample(route.link, stage, 1, context)
+
+
+static func build_public_room_list(manager) -> Array:
+	var ownership = preload("res://server/scripts/server_room_process_ownership.gd")
+	var visible:Array = []
+	for room in manager.rooms.values():
+		var summary:Dictionary = ownership.read_room_summary(manager, room)
+		visible.append({
+			"id": room.id,
+			"code": manager.room_code(room.id),
+			"name": room.name,
+			"ready": manager.is_ready(room.id),
+			"failed": not room.error.is_empty(),
+			"owner_name": summary.owner_name,
+			"player_count": summary.player_count,
+			"capacity": summary.capacity,
+			"spectator_count": summary.spectator_count,
+			"password_required": summary.password_required,
+			"phase": summary.phase,
+		})
+	return visible

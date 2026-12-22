@@ -58,11 +58,11 @@ func _exit_tree() -> void:
 
 func _notification(what:int) -> void:
 	if what != NOTIFICATION_WM_CLOSE_REQUEST or not is_inside_tree() or _leaving: return
-	var session = _session.get_ref() if _session != null else null
-	var board = _board.get_ref() if _board != null else null
-	if session == null or session.read_match().get("game_over", false):
+	var s = _session.get_ref() if _session != null else null
+	var b = _board.get_ref() if _board != null else null
+	if _owner_force.should_direct_leave(s, b):
 		_quit_after_vote = true
-		if board != null: _leave(board)
+		if b != null: _leave(b)
 		else: get_tree().quit()
 		return
 	_ask_leave(true)
@@ -159,16 +159,9 @@ func _leave_request_completed(seq:int, ok:bool, reason:String) -> void:
 		_leave_failed(reason)
 
 func _leave_failed(reason:String) -> void:
-	_force_quit = _quit_after_vote
-	_leave_vote_id = ""
-	_waiting_for_vote = false
-	_leave_sequence = 0
-	_unsaved_leave_tag = ""
-	_quit_after_vote = false
+	_force_quit = _quit_after_vote; _leave_vote_id = ""; _waiting_for_vote = false; _leave_sequence = 0; _unsaved_leave_tag = ""; _quit_after_vote = false
 	_last_notice = reason if not reason.is_empty() else "离开请求失败"
-	_dismissed = ""
-	_force_leave.show()
-	_set_overlay_visible(true)
+	_dismissed = ""; _force_leave.show(); _set_overlay_visible(true)
 
 func _leave_requests_invalidated(_generation:int, _reason:String) -> void:
 	if (_waiting_for_vote or not _leave_vote_id.is_empty()) and not _leaving:
@@ -184,10 +177,8 @@ func _ask_leave(quit_app:bool) -> void:
 	if session == null or _lost(session):
 		_confirm_force(quit_app, "连接已中断，无法确认对局状态。")
 		return
-	if session.read_match().get("game_over", false):
-		_quit_after_vote = quit_app
-		_leave(_board.get_ref())
-		return
+	if _owner_force.should_direct_leave(session, _board.get_ref()):
+		_quit_after_vote = quit_app; _leave(_board.get_ref()); return
 	var vote := _vote()
 	if _close_started or vote.get("paused", false) or _waiting_for_vote or _force_leave.visible:
 		_confirm_force(quit_app, "投票或保存结果尚未确认。")
@@ -361,14 +352,8 @@ func _process(delta:float) -> void:
 		_leave(board)
 		return
 	if confirmed_leave or (session.local_solo and not discard_report.is_empty()):
-		_force_leave.hide()
-		_yes.hide()
-		_no.hide()
-		_cancel.hide()
-		_dismiss.show()
-		_label.text = str(discard_report.reason)
-		_set_overlay_visible(true)
-		return
+		for btn in [_force_leave, _yes, _no, _cancel]: btn.hide()
+		_dismiss.show(); _label.text = str(discard_report.reason); _set_overlay_visible(true); return
 	var vote:Dictionary = _vote()
 	var state:String = str(vote.get("state", "idle"))
 	if _waiting_for_vote or not _leave_vote_id.is_empty():

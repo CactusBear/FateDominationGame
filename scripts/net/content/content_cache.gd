@@ -29,15 +29,40 @@ func configure_shared_root(approved_root: String) -> bool:
 	cross_process_shared = true
 	return true
 
-func register_verified_source(key: String, approved_root: String, path: String, size: int) -> bool:
+func register_verified_source(key: String, approved_root: String, path: String, size: int, skip_rehash: bool = false) -> bool:
 	_lifecycle_lock.lock()
 	var source: Dictionary = {"approved_root": approved_root, "path": path, "size": size, "cache_root": Paths.absolute(root)}
-	var bytes: PackedByteArray = _read_verified_source(key, source)
-	var ok: bool = not bytes.is_empty()
+	var ok: bool = false
+	if skip_rehash:
+		if valid_key(key) and size > 0 and size <= max_file_bytes and not source.cache_root.is_empty() and Paths.same(root, source.cache_root) and Paths.checked(approved_root, path):
+			var f := FileAccess.open(path, FileAccess.READ)
+			if f != null:
+				ok = f.get_length() == size
+				f.close()
+	else:
+		var bytes: PackedByteArray = _read_verified_source(key, source)
+		ok = not bytes.is_empty()
 	if ok:
 		_verified_sources[key] = source
 	else:
 		error = "只读来源路径、大小或 SHA256 校验失败"
+	_lifecycle_lock.unlock()
+	return ok
+
+func has_verified_entry(key: String, expected_size: int) -> bool:
+	if not valid_key(key) or expected_size <= 0 or expected_size > max_file_bytes:
+		return false
+	_lifecycle_lock.lock()
+	var ok := false
+	if _verified_sources.has(key):
+		var src: Dictionary = _verified_sources[key]
+		ok = int(src.get("size", -1)) == expected_size and Paths.same(root, str(src.get("cache_root", "")))
+	if not ok:
+		var p := root.path_join(key)
+		var f := FileAccess.open(p, FileAccess.READ)
+		if f != null:
+			ok = f.get_length() == expected_size
+			f.close()
 	_lifecycle_lock.unlock()
 	return ok
 

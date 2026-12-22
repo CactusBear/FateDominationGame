@@ -193,10 +193,7 @@ func _receive(peer: int, message: Dictionary) -> void:
 		return
 	var args: Dictionary = message.args
 	if kind == "server_list":
-		var visible: Array = []
-		for room in manager.rooms.values():
-			visible.append({"id": room.id, "code": manager.room_code(room.id), "name": room.name, "ready": manager.is_ready(room.id), "failed": not room.error.is_empty()})
-		if _send_client(peer, {"kind": "server_rooms", "rooms": visible, "server_name":server_name, "motd":motd}, 0, "room_list") != OK:
+		if _send_client(peer, {"kind": "server_rooms", "rooms": Routes.build_public_room_list(manager), "server_name":server_name, "motd":motd}, 0, "room_list") != OK:
 			_fail(peer, "房间列表发送失败")
 		return
 	if routes.has(peer) or _pending.has(peer):

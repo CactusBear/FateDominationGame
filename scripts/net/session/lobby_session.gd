@@ -91,7 +91,6 @@ func host_authority_peer(peer:MultiplayerPeer, name:String, settings:Dictionary)
 	authority_host = client
 	return OK
 var blobs = preload("res://scripts/net/content/blob_receiver.gd").new()
-var _published_blobs: Dictionary = {}
 var _blob_sends: Array = []
 var blob_chunks_per_poll: int = 2
 var max_blob_requests: int = 64
@@ -753,7 +752,7 @@ func close() -> void:
 		connection_driver.call("close")
 	connection_driver = null
 	blobs.cancel_peer(1)
-	_published_blobs.clear()
+	blobs.clear_published()
 	_blob_sends.clear()
 	room = Room.new()
 	selection = preload("res://scripts/net/authority/selection_authority.gd").new()
@@ -1367,7 +1366,7 @@ func share_catalog(directory: String, entries: Array) -> bool:
 			shared[file.hash] = bytes
 	if not submit_catalog(accepted):
 		return false
-	_published_blobs = shared
+	blobs.replace_published(shared)
 	_blob_sends.clear()
 	return true
 
@@ -1416,7 +1415,7 @@ func _can_publish_room_files(files:Array) -> bool:
 		error = validator.error
 		return false
 	for item in files:
-		if not _published_blobs.has(item.hash) or _published_blobs[item.hash].size() != item.size:
+		if blobs.published_size(item.hash) != item.size:
 			error = "批准清单包含尚未发布的内容"
 			return false
 	var manifest: Array = []
@@ -1556,11 +1555,10 @@ func _fail(sender: int, reason: String, sequence: int = 0) -> void:
 
 ## 仅发布主机已选中的内容，不将客户端文件路径暴露成远程读取接口。
 func publish_blob(bytes: PackedByteArray) -> String:
-	if not _host or bytes.is_empty() or bytes.size() > blobs.cache.max_file_bytes:
-		return ""
-	var key: String = blobs.cache.digest(bytes)
-	_published_blobs[key] = bytes.duplicate()
-	return key
+	return blobs.publish_bytes(bytes) if _host else ""
+
+func publish_verified_blob(key: String, size: int) -> String:
+	return blobs.publish_verified(key, size) if _host else ""
 
 func download_blob(key: String, size: int) -> bool:
 	if _host or view.is_empty() or not transport.is_connected_to_host():
@@ -1582,9 +1580,9 @@ func _queue_blob(sender: int, key: String, offset: int) -> bool:
 		authorized = room.members.has(sender) and room.members[sender].connected and _approved_blob_key(key)
 	else:
 		authorized = sender == 1 and transport.is_connected_to_host()
-	if not authorized or not _published_blobs.has(key):
+	if not authorized or not blobs.has_published(key):
 		return false
-	if offset < 0 or offset >= _published_blobs[key].size() or _blob_sends.size() >= max_blob_requests:
+	if offset < 0 or offset >= blobs.published_size(key) or _blob_sends.size() >= max_blob_requests:
 		return false
 	for job in _blob_sends:
 		if job.peer == sender and job.key == key:
@@ -1614,14 +1612,13 @@ func _pump_blobs() -> void:
 				job.data_revision = data_revision
 		elif job.peer != 1 or not transport.is_connected_to_host():
 			continue
-		if not _published_blobs.has(job.key):
+		var chunk: Dictionary = blobs.next_published_chunk(job.key, job.offset)
+		if chunk.is_empty():
 			_send(job.peer, {"kind":"blob_error", "key":job.key}, 2)
 			continue
-		var bytes: PackedByteArray = _published_blobs[job.key]
-		var end: int = mini(job.offset + blobs.max_chunk_bytes, bytes.size())
-		var result: Error = _send(job.peer, {"kind": "blob_chunk", "key": job.key, "offset": job.offset, "bytes": bytes.slice(job.offset, end)}, 2)
-		if result == OK and end < bytes.size():
-			job.offset = end
+		var result: Error = _send(job.peer, {"kind": "blob_chunk", "key": job.key, "offset": job.offset, "bytes": chunk.bytes}, 2)
+		if result == OK and chunk.next_offset >= 0:
+			job.offset = chunk.next_offset
 			_blob_sends.append(job)
 
 ## 配置只来自本地可信代码，不从网络接收 script 路径。

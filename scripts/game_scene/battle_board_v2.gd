@@ -5671,21 +5671,23 @@ func _update_power_badges(rows = null) -> void:
 		# 只在头像/徽章的实际尺寸变了才写坐标：给 position 赋相同值同样会标脏，
 		# 每帧无条件写会让整块出牌区持续重绘（实测帧率随之崩掉）。
 		# 这里记录上次用到的尺寸，过渡中（尺寸每帧在变）照样每帧跟随。
-		var stamp := Vector4(av.size.x, av.size.y, badge.size.x, who.size.y)
-		if (who.get_meta("badge_stamp", Vector4(-1.0, -1.0, -1.0, -1.0)) as Vector4).is_equal_approx(stamp):
+		var who_w: float = who.size.x
+		var expected_av_pos := Vector2(maxf(0.0, (who_w - av.size.x) * 0.5), maxf(0.0, (who.size.y - av.size.y) * 0.5))
+		var full_stamp := Vector4(av.size.x, who_w, badge.size.x, who.size.y)
+		if (who.get_meta("badge_stamp", Vector4(-1.0, -1.0, -1.0, -1.0)) as Vector4).is_equal_approx(full_stamp) and av.position.is_equal_approx(expected_av_pos):
 			continue
-		who.set_meta("badge_stamp", stamp)
+		who.set_meta("badge_stamp", full_stamp)
+		av.position = expected_av_pos
 		var d: float = badge.size.x
 		badge.position = Vector2(av.position.x + av.size.x - d * POWER_BADGE_INSET_RATIO,
 			av.position.y + av.size.y - d * POWER_BADGE_INSET_RATIO)
-		# 牌区起点同样按头像当前宽度与当前卡高同步：它要是走过渡，
-		# 中途就会滑到头像与徽章上面
-		var cards_box := refs.get("cards") as Control   # Cards 挂在组下，不在 who 下
+		var cards_box := refs.get("cards") as Control
 		if cards_box != null:
-			# 起点要同时避开头像和它右下角的威力徽章：徽章右缘会比头像右缘更靠右，
-			# 只按头像宽度推会让牌压住徽章
 			var blocked_right: float = maxf(av.position.x + av.size.x, badge.position.x + badge.size.x)
 			cards_box.position.x = blocked_right + maxf(who.size.y * PLAYED_SIDE_GAP_RATIO, PLAYED_SIDE_GAP_MIN)
+			var max_cards_w: float = maxf(1.0, (grp as Control).size.x - cards_box.position.x)
+			if cards_box.size.x > max_cards_w + 0.5:
+				cards_box.size.x = max_cards_w
 			# 判定用真实全局矩形：局部 position/size 推出来的关系不等于实际绘制矩形
 			# （Cards 是 ScrollContainer，局部量与实际矩形不同源）
 			if _fade_debug:
@@ -5806,8 +5808,9 @@ func _packed_play_rows(units: Array[Vector2], card_h: float, avail_w: float, max
 	var line_h := 0.0
 	var remaining_rows := ceili(float(units.size()) / maxi(1, max_per_row))
 	var line_limit := ceili(float(units.size()) / maxi(1, remaining_rows))
+	var badge_outset := maxf(0.0, 1.0 - POWER_BADGE_INSET_RATIO) * 0.46 * PLAYED_AVATAR_W_RATIO
 	for unit in units:
-		var grp_w := card_h * (PLAYED_AVATAR_W_RATIO + unit.x) + side_gap + left_padding
+		var grp_w := card_h * (PLAYED_AVATAR_W_RATIO + badge_outset + unit.x) + side_gap + left_padding
 		if cur_x > 0.0 and (cur_x + grp_w > avail_w or result.size() - line_start >= line_limit):
 			var shift := maxf(0.0, (avail_w - cur_x + side_gap) * 0.5)
 			for j in range(line_start, result.size()):
@@ -5965,14 +5968,7 @@ func _layout_play_groups(groups: Control) -> void:
 		# 还没露面的组整帧保持不可见（布局每帧都会跑，比等下一次绑定更及时）
 		if not grp.has_meta("shown") and not _slot_battlefield_open(grp):
 			grp.modulate.a = 0.0
-		# 这一组第一次被布局、或还处在"刚出现"的这一小段时间内：位置与尺寸全部直接到位。
-		# 只靠淡入出现，任何元素都不许从别处滑过来
-		var grp_first := not grp.has_meta("laid_out")
 		grp.set_meta("laid_out", true)
-		# settling 从"露面"起算，不能用 laid_out：那个标记在卷轴展开之前就被打上了，
-		# 拿它当基准会让展开后的首次定位也走过渡（表现为头像滑入、牌区扫过头像）
-		# 冻结窗只管"还没露面"这一瞬：露面后的尺寸/位置变化必须照常有动画。
-		# 之前用 FADE_SECONDS*1.5 当窗口，淡入一放慢就把变化动画整段吃掉了
 		var settling: bool = not grp.has_meta("shown")
 		var step := card_h * _played_step_ratio(grp, n, aspect)
 		var cards_width := card_h * units[i].x + badge_left_padding
@@ -6000,17 +5996,16 @@ func _layout_play_groups(groups: Control) -> void:
 		_tween_size(who, Vector2(avatar_w, card_h), "lay_who", settling)
 		# 头像随卡高缩放并垂直居中（模板里是固定 54px，缩小的排宽下会压到牌上）
 		var av := who.get_node_or_null("Avatar") as Control
+		var av_size := minf(avatar_w, card_h * 0.78)
 		if av != null:
 			av.custom_minimum_size = Vector2.ZERO
-			var av_size := minf(avatar_w, card_h * 0.78)
+			av.anchor_left = 0.0
+			av.anchor_right = 0.0
+			av.anchor_top = 0.0
+			av.anchor_bottom = 0.0
 			_tween_size(av, Vector2(av_size, av_size), "lay_av", settling)
-			# 头像锚在组中心（anchors_preset = 5）：只设尺寸，位置由锚点自动保持居中。
-			# 手动设位置会覆盖锚点居中，尺寸/位置两处过渡不同步时就会把头像挤偏
+			_tween_vec(av, &"position", Vector2(maxf(0.0, (avatar_w - av_size) * 0.5), maxf(0.0, (card_h - av_size) * 0.5)), "lay_av_pos", settling)
 		# 威力是头像右下角的圆形徽章：圆形底 + 数字，不再带剑图标
-		# 威力徽章钉在头像右下角（半径按卡高走），并提到头像之上——
-		# 锚在 Who 底部会落到头像下方，层级不够则会被头像盖住
-		# 徽章尺寸走过渡（位置不在这里定：见 _update_power_badges，
-		# 布局时用目标尺寸算位置的话，头像还在过渡时就会错位）
 		var total_badge := who.get_node_or_null("Total") as Control
 		if total_badge != null:
 			_tween_size(total_badge, Vector2(avatar_w * 0.46, avatar_w * 0.46), "lay_badge", settling)
@@ -6018,19 +6013,17 @@ func _layout_play_groups(groups: Control) -> void:
 		var total_lbl := who.get_node_or_null("Total/Text") as Label
 		if total_lbl != null:
 			total_lbl.add_theme_font_size_override("font_size", clampi(int(card_h * 0.20), 9, 20))
-		# 牌区起点：布局时直接到位，并由 _update_power_badges 每帧按头像当前宽度同步。
-		# 只靠每帧同步的话，布局这一帧牌区还停在旧位置，就会扫过头像与徽章
-		# 与逐帧同步同一口径：避开头像与徽章右缘的较大者
-		var blocked_right: float = av.position.x + av.size.x
-		if total_badge != null:
-			blocked_right = maxf(blocked_right, total_badge.position.x + total_badge.size.x)
-		cards_box.position = Vector2(blocked_right + maxf(who.size.y * PLAYED_SIDE_GAP_RATIO, PLAYED_SIDE_GAP_MIN), -button_padding)
-		_tween_size(cards_box, Vector2(cards_width, group_height + button_padding), "lay_cards", settling)
+		var av_cur_right: float = (av.position.x + av.size.x) if av != null else avatar_w
+		var badge_cur_right: float = (total_badge.position.x + total_badge.size.x) if total_badge != null else 0.0
+		var blocked_right: float = maxf(avatar_w if settling else av_cur_right, badge_cur_right)
+		cards_box.position = Vector2(blocked_right + side_gap, -button_padding)
+		var fitted_cards_w: float = maxf(1.0, minf(cards_width, grp_w - cards_box.position.x))
+		_tween_size(cards_box, Vector2(fitted_cards_w, group_height + button_padding), "lay_cards", settling)
 		var columns := maxi(1, int(grp.get_meta("expanded_columns")))
 		var expanded := bool(grp.get_meta("expanded", false))
 		var content_rows := ceili(float(n) / columns) if expanded else 1
 		var content_height := content_rows * card_h + maxi(0, content_rows - 1) * row_gap
-		cards_row.custom_minimum_size = Vector2(cards_width, button_padding + maxf(group_height, content_height))
+		cards_row.custom_minimum_size = Vector2(fitted_cards_w, button_padding + maxf(group_height, content_height))
 		cards_row.size = cards_row.custom_minimum_size
 		for k in range(n):
 			var slot := cards_row.get_child(k) as Control
@@ -6038,7 +6031,7 @@ func _layout_play_groups(groups: Control) -> void:
 			var card_row := k / columns if expanded else 0
 			var row_cards := mini(columns, n - card_row * columns) if expanded else n
 			var row_width := card_w + maxi(0, row_cards - 1) * step
-			var slot_pos := Vector2(badge_left_padding + maxf(0.0, (cards_width - badge_left_padding - row_width) * 0.5) + column * step, button_padding + card_row * (card_h + row_gap))
+			var slot_pos := Vector2(badge_left_padding + maxf(0.0, (fitted_cards_w - badge_left_padding - row_width) * 0.5) + column * step, button_padding + card_row * (card_h + row_gap))
 			_tween_vec(slot, &"position", slot_pos, "lay_slot_pos", settling)
 			var target_size := Vector2(card_w, card_h)
 			_play_card_target_size = target_size

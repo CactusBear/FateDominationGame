@@ -95,6 +95,18 @@ static func checked(root:String, path:String, allow_missing:bool = false) -> boo
 static func tree(root:String, directory:String, remaining:Array, depth:int = 0, maintenance:Callable = Callable()) -> bool:
 	if maintenance.is_valid(): maintenance.call()
 	if depth > 128 or remaining.size() != 1 or remaining[0] <= 0 or not checked(root, directory): return false
+	var target_root:String = absolute(root)
+	var target_dir:String = absolute(directory)
+	if target_root.is_empty() or target_dir.is_empty(): return false
+	var fs_root:String = "/"
+	if target_dir.length() >= 3 and target_dir[1] == ":" and target_dir[2] == "/":
+		fs_root = target_dir.substr(0, 3)
+	var fs_dir := DirAccess.open(fs_root)
+	if fs_dir == null or fs_dir.is_link(fs_root): return false
+	return _tree_fast(target_dir, remaining, depth, maintenance, fs_dir)
+
+static func _tree_fast(directory:String, remaining:Array, depth:int, maintenance:Callable, fs_dir:DirAccess) -> bool:
+	if depth > 128 or remaining[0] <= 0: return false
 	var dir := DirAccess.open(directory)
 	if dir == null: return false
 	dir.include_hidden = true
@@ -108,7 +120,14 @@ static func tree(root:String, directory:String, remaining:Array, depth:int = 0, 
 			dir.list_dir_end()
 			return false
 		var child:String = directory.path_join(name)
-		if not checked(root, child) or (dir.current_is_dir() and not tree(root, child, remaining, depth + 1, maintenance)):
+		if fs_dir.is_link(child):
+			dir.list_dir_end()
+			return false
+		if dir.current_is_dir():
+			if not fs_dir.dir_exists(child) or not _tree_fast(child, remaining, depth + 1, maintenance, fs_dir):
+				dir.list_dir_end()
+				return false
+		elif not fs_dir.file_exists(child):
 			dir.list_dir_end()
 			return false
 		name = dir.get_next()

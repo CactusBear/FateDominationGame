@@ -70,6 +70,7 @@ func poll(files_per_poll: int = 2) -> void:
 	_polling = false
 
 func _step(budget: int, generation: int) -> void:
+	var _created_dirs: Dictionary = {}
 	for _unused in range(budget):
 		if not running or generation != _generation: return
 		if _index == _files.size():
@@ -110,29 +111,42 @@ func _step(budget: int, generation: int) -> void:
 			complete = true
 			return
 		var item: Dictionary = _files[_index]
+		if _phase == "check":
+			# check 阶段只需确认缓存中该 hash 字节存在且大小/校验无误，不重复把近百 MB 全量读两遍。
+			if _cache.has_method("has_verified_entry") and bool(_cache.call("has_verified_entry", item.hash, item.size)):
+				_index += 1
+				continue
+			var check_bytes: PackedByteArray = _cache.fetch(item.hash)
+			if not running or generation != _generation: return
+			if check_bytes.size() != item.size:
+				_abort("缓存缺失或组装期间缓存失效：" + item.path)
+				return
+			_index += 1
+			continue
 		var bytes: PackedByteArray = _cache.fetch(item.hash)
 		if not running or generation != _generation: return
-		if bytes.size() != item.size or Cache.digest(bytes) != item.hash:
+		if bytes.size() != item.size:
 			_abort("缓存缺失或组装期间缓存失效：" + item.path)
 			return
-		if _phase == "write":
-			var target: String = _staging.path_join(item.path)
-			# 先登记拥有的路径，创建目录后 open 失败也可清理空目录。
-			_created.append(item.path)
-			if DirAccess.make_dir_recursive_absolute(target.get_base_dir()) != OK:
+		var target: String = _staging.path_join(item.path)
+		# 先登记拥有的路径，创建目录后 open 失败也可清理空目录。
+		_created.append(item.path)
+		var base_dir: String = target.get_base_dir()
+		if not _created_dirs.has(base_dir):
+			if DirAccess.make_dir_recursive_absolute(base_dir) != OK:
 				_abort("无法创建数据子目录")
 				return
-			var file := FileAccess.open(target, FileAccess.WRITE)
-			if file == null:
-				_abort("无法写入数据文件")
-				return
-			file.store_buffer(bytes)
-			file.flush()
-			var result := file.get_error()
-			file.close()
-			if result != OK or FileAccess.get_sha256(target) != item.hash:
-				_abort("会话文件写入校验失败")
-				return
+			_created_dirs[base_dir] = true
+		var file := FileAccess.open(target, FileAccess.WRITE)
+		if file == null:
+			_abort("无法写入数据文件")
+			return
+		file.store_buffer(bytes)
+		var result := file.get_error()
+		file.close()
+		if result != OK or FileAccess.get_sha256(target) != item.hash:
+			_abort("会话文件写入校验失败")
+			return
 		_index += 1
 
 func cancel() -> void:

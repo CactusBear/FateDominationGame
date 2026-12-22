@@ -12,6 +12,12 @@ var _confirm_dialog: ConfirmationDialog = null
 var _reconnect_overlay: CanvasLayer = null
 var _inflight: bool = false
 
+static func is_tutorial_board(board) -> bool:
+	return board != null and (board.get_node_or_null("InteractiveBattleGuide") != null or board.get_node_or_null("Tutorial") != null)
+
+static func should_direct_leave(session, board) -> bool:
+	return session == null or session.read_match().get("game_over", false) or is_tutorial_board(board)
+
 func attach_to_battle_menu(save_exit_ui: Control, board: Control, session, menu: Control, overlay_layer: CanvasLayer) -> void:
 	_board_ref = weakref(board)
 	_session_ref = weakref(session)
