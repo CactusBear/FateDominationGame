@@ -98,6 +98,32 @@ follow_focus = true
 custom_minimum_size = Vector2(1760, 0)
 theme_override_constants/separation = 28
 
+[node name="Pager" type="HBoxContainer" parent="."]
+visible = false
+offset_left = 685.0
+offset_top = 1002.0
+offset_right = 1235.0
+offset_bottom = 1060.0
+theme_override_constants/separation = 22
+alignment = 1
+
+[node name="Prev" type="Button" parent="Pager"]
+custom_minimum_size = Vector2(128, 50)
+layout_mode = 2
+text = "上一页"
+
+[node name="Label" type="Label" parent="Pager"]
+custom_minimum_size = Vector2(170, 0)
+layout_mode = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+text = "第 1 / 1 页"
+
+[node name="Next" type="Button" parent="Pager"]
+custom_minimum_size = Vector2(128, 50)
+layout_mode = 2
+text = "下一页"
+
 [node name="Empty" type="Label" parent="."]
 offset_left = 100.0
 offset_top = 522.0
@@ -129,61 +155,65 @@ horizontal_alignment = 1
 vertical_alignment = 1
 text = "暂无卡图"
 
-[node name="Kind" type="Label" parent="Preview"]
+[node name="InfoScroll" type="ScrollContainer" parent="Preview"]
 offset_left = 940.0
-offset_top = 130.0
-offset_right = 1790.0
-offset_bottom = 174.0
+offset_top = 128.0
+offset_right = 1805.0
+offset_bottom = 900.0
+horizontal_scroll_mode = 0
+
+[node name="Info" type="VBoxContainer" parent="Preview/InfoScroll"]
+custom_minimum_size = Vector2(850, 0)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Kind" type="Label" parent="Preview/InfoScroll/Info"]
+layout_mode = 2
+mouse_filter = 1
 theme_override_colors/font_color = Color(0.95, 0.83, 0.56, 1)
-text_overrun_behavior = 3
+autowrap_mode = 1
 
-[node name="Heading" type="Label" parent="Preview"]
-offset_left = 937.0
-offset_top = 187.0
-offset_right = 1800.0
-offset_bottom = 259.0
+[node name="Heading" type="Label" parent="Preview/InfoScroll/Info"]
+layout_mode = 2
+mouse_filter = 1
 theme_override_font_sizes/font_size = 46
-text_overrun_behavior = 3
+autowrap_mode = 1
 
-[node name="Line" type="ColorRect" parent="Preview"]
-offset_left = 940.0
-offset_top = 291.0
-offset_right = 1790.0
-offset_bottom = 292.0
+[node name="Line" type="ColorRect" parent="Preview/InfoScroll/Info"]
+custom_minimum_size = Vector2(0, 1)
+layout_mode = 2
 color = Color(0.97, 0.82, 0.56, 0.5)
 
-[node name="Description" type="RichTextLabel" parent="Preview"]
-offset_left = 940.0
-offset_top = 326.0
-offset_right = 1790.0
-offset_bottom = 882.0
+[node name="Description" type="RichTextLabel" parent="Preview/InfoScroll/Info"]
+layout_mode = 2
+mouse_filter = 1
 theme_override_constants/line_separation = 9
 theme_override_font_sizes/normal_font_size = 26
 theme_override_colors/default_color = Color(0.9, 0.93, 0.98, 1)
+autowrap_mode = 1
+scroll_active = false
+fit_content = true
 selection_enabled = true
 context_menu_enabled = true
 
-[node name="Source" type="Label" parent="Preview"]
+[node name="Source" type="Label" parent="Preview/InfoScroll/Info"]
 visible = false
-mouse_filter = 0
-offset_left = 940.0
-offset_top = 312.0
-offset_right = 1790.0
-offset_bottom = 384.0
+layout_mode = 2
+mouse_filter = 1
 theme_override_font_sizes/font_size = 24
 theme_override_colors/font_color = Color(0.97, 0.82, 0.56, 1)
-autowrap_mode = 3
-max_lines_visible = 2
+autowrap_mode = 1
 
-[node name="Json" type="RichTextLabel" parent="Preview"]
+[node name="Json" type="RichTextLabel" parent="Preview/InfoScroll/Info"]
 visible = false
+layout_mode = 2
+mouse_filter = 1
 theme_override_fonts/normal_font = SubResource("CodeFont")
-offset_left = 940.0
-offset_top = 401.0
-offset_right = 1790.0
-offset_bottom = 891.0
 theme_override_font_sizes/normal_font_size = 24
 theme_override_constants/line_separation = 3
+autowrap_mode = 1
+scroll_active = false
+fit_content = true
 selection_enabled = true
 context_menu_enabled = true
 

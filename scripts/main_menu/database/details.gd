@@ -3,20 +3,27 @@ extends ColorRect
 const Catalog = preload("res://scripts/main_menu/database/catalog.gd")
 const GOLD := Color("f3d492")
 
-@onready var _body: RichTextLabel = $Description
+@onready var _body: RichTextLabel = $InfoScroll/Info/Description
+@onready var _kind: Label = $InfoScroll/Info/Kind
+@onready var _heading: Label = $InfoScroll/Info/Heading
+@onready var _source: Label = $InfoScroll/Info/Source
+@onready var _json: RichTextLabel = $InfoScroll/Info/Json
+@onready var _scroll: ScrollContainer = $InfoScroll
+@onready var _toggle: Button = $Toggle
 var _current: Dictionary
 
 func _ready() -> void:
-	$Toggle.pressed.connect(func(): _show_source(not $Json.visible))
+	_toggle.pressed.connect(func(): _show_source(not _json.visible))
 
 func display(card: Dictionary) -> void:
 	_current = card
 	var owner := Catalog.owner_name(card.owner)
 	var category := str(card.data.get("category", ""))
 	var kind: String = CardDescText.ATTACK_CATEGORY_LABELS.get(category, card.kind)
-	$Kind.text = kind if owner == "" else kind + "    /    " + owner
-	$Heading.text = card.title
-	$Heading.tooltip_text = card.title
+	_kind.text = kind if owner == "" else kind + "    /    " + owner
+	_kind.tooltip_text = _kind.text
+	_heading.text = card.title
+	_heading.tooltip_text = card.title
 	_body.clear()
 	_write_description(card.data)
 	for state in Catalog.states(card):
@@ -28,22 +35,21 @@ func display(card: Dictionary) -> void:
 		if lines.is_empty():
 			lines.append("未提供效果说明")
 		_section("关联状态 · " + state.title, lines)
-	_body.scroll_to_line(0)
-	$Json.clear()
+	_json.clear()
 	_show_source(false)
 	show()
 
 func _show_source(expanded: bool) -> void:
 	_body.visible = not expanded
-	$Json.visible = expanded
-	$Source.visible = expanded
-	$Toggle.text = "收起 JSON" if expanded else "展开 JSON"
+	_json.visible = expanded
+	_source.visible = expanded
+	_toggle.text = "收起 JSON" if expanded else "展开 JSON"
 	if expanded:
 		var suffix: String = "#" + _current.pointer if _current.pointer != "" else ""
-		$Source.text = LoadHelper.relative_path(_current.path) + suffix
-		$Source.tooltip_text = _current.path + suffix
-		$Json.text = JSON.stringify(_current.data, "  ", false)
-		$Json.scroll_to_line(0)
+		_source.text = LoadHelper.relative_path(_current.path) + suffix
+		_source.tooltip_text = _current.path + suffix
+		_json.text = JSON.stringify(_current.data, "  ", false)
+	_scroll.scroll_vertical = 0
 
 func _section(title: String, lines: PackedStringArray) -> void:
 	if lines.is_empty():
