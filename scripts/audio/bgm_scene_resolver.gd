@@ -86,8 +86,8 @@ static func _resolve_battle_board(board: Node, is_replay: bool) -> Dictionary:
 		match_key = session.get_instance_id()
 	elif not is_replay:
 		view = _fallback_offline_view()
-	# 回合战报由音效桥播报胜负，整局结束才切换终局曲。
-	if board.get("_broadcast_active"):
+	# 逐区弹动画（ScoreReveal）期间保持静音（淡出 BGM），进入战报界面（_broadcast_reveal_done）后再播放 BGM。
+	if board.get("_broadcast_active") and not bool(board.get("_broadcast_reveal_done")):
 		return {"slot": "", "in_match": true, "match_key": match_key, "fade_out": true}
 	if view.is_empty():
 		return {

@@ -827,6 +827,7 @@
 	  "thing_name": "black_mud_card",
 	  "shown_thing_name": "黑泥",
 	  "card_img": "00004_matou_sakura_black_mud.png",
+	  "card_back_img": "00004_matou_sakura_black_mud_back.png",
 	  "zoom_kind": "card",
 	  "effects": [],
 	  "relate_buff": "black_mud"

@@ -244,11 +244,7 @@ func refresh() -> void:
 		_refresh_selection_feedback()
 		return
 	board._bind_self()
-	board.get_node("Master").visible = not mine.master.is_empty()
-	board._set_img(board.get_node("Master"), "Frame/Img", mine.master.get("image", ""))
-	board.bind_zoom_for_card(board.get_node("Master/Frame/Img"), mine.master)
-	board._apply_master_portrait_crop(board.get_node("Master/Frame/Img"), str(mine.master.get("image", "")))
-	board._set_text(board.get_node("Master"), "Name", mine.master.get("name", ""))
+	board.get_node("Master").hide()
 
 	_bind_action_hint(view, actor)
 	_bind_hand()

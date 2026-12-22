@@ -140,12 +140,14 @@ func _ready() -> void:
 	if roles.has("game") and gateway.listen(int(configuration.port), configuration.get("bind_address", "*"), gateway.manager.approved_data_root) != OK:
 		_fail("服务端外部入口监听失败")
 		return
-	if roles.has("relay"):
+	if roles.has("relay") or roles.has("game"):
+		signaling.relay_enabled = roles.has("relay")
 		signaling.max_clients = gateway.max_clients
 		signaling.max_rooms = gateway.manager.max_rooms
 		if signaling.listen(int(configuration.port), configuration.get("bind_address", "*")) != OK:
-			_fail("同端口 TCP 信令入口监听失败")
-			return
+			if roles.has("relay"):
+				_fail("同端口 TCP 信令入口监听失败")
+				return
 	if roles.has("game"):
 		var discovery:Dictionary = gateway.manager.discover_rooms()
 		print("SERVER_ROOM_DISCOVERY ",JSON.stringify(discovery))
@@ -183,7 +185,7 @@ func _ready() -> void:
 	if not _system_signals.enable():
 		_fail("系统信号接管失败")
 		return
-	var report := {"ok": true, "pid": OS.get_process_id(), "port": gateway.transport.bound_port if roles.has("game") else signaling.port, "p2p_signaling": signaling.port > 0, "roles":roles}
+	var report := {"ok": true, "pid": OS.get_process_id(), "port": gateway.transport.bound_port if roles.has("game") else signaling.port, "p2p_signaling": roles.has("relay") and signaling.port > 0, "roles":roles}
 	if not _status_file.is_empty():
 		if DirAccess.make_dir_recursive_absolute(_status_file.get_base_dir()) != OK:
 			_fail("无法建立状态报告目录")

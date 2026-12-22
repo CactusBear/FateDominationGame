@@ -3,6 +3,7 @@ extends Control
 const Session = preload("res://scripts/net/session/lobby_session.gd")
 const Forms = preload("res://scripts/net/ui/lobby_screen_forms.gd")
 const SelectionFlow = preload("res://scripts/net/ui/lobby_selection_flow.gd")
+var _ext = preload("res://scripts/net/ui/lobby_screen_extensions.gd").new()
 var session = Session.new()
 var _selection_flow: Control
 var cache = session.blobs.cache
@@ -47,21 +48,13 @@ func _notification(what:int) -> void:
 
 func _ready() -> void:
 	CloseGuard.acquire(get_tree(), self)
-	session.lobby_dissolved.connect(func():
-		_service_picker.reset_room()
-		_reset_data_sync()
-		status.text = "房主已解散房间，你已返回联机大厅"
-	)
+	session.lobby_dissolved.connect(func(): _service_picker.reset_room(); _reset_data_sync(); status.text = "房主已解散房间，你已返回联机大厅")
 	Forms.load_identity_preferences(self)
 	Forms.bind_identity_inputs(self)
 	%ServerAdmin/Send.pressed.connect(func(): session.request("server_admin_command",{"command":%ServerAdmin/Command.text}))
 	session.server_admin_result_received.connect(func(response:Dictionary): status.text = JSON.stringify(response))
-	%Identity/Apply.pressed.connect(func():
-		if _prepare_identity(): status.text = "正在登记身份资料" if session.transport.is_connected_to_host() else "身份资料已准备，连接服务端后登记"
-	)
-	%RoomPassword/Apply.pressed.connect(func():
-		session.request("room_password",{"password":%RoomPassword/Input.text})
-	)
+	%Identity/Apply.pressed.connect(func(): if _prepare_identity(): status.text = "正在登记身份资料" if session.transport.is_connected_to_host() else "身份资料已准备，连接服务端后登记")
+	%RoomPassword/Apply.pressed.connect(func(): session.request("room_password",{"password":%RoomPassword/Input.text}))
 	_signal.room_created.connect(_on_signal_created)
 	_signal.rejected.connect(_on_rejected)
 	session.changed.connect(_refresh)
@@ -97,10 +90,7 @@ func _ready() -> void:
 		_prepare_archive_restore()
 	)
 	$RestoreSeatPanel.restore_selected.connect(_restore_archive)
-	$RoomDataPanel.applied.connect(func(directory):
-		room_data_directory = directory
-		_refresh()
-	)
+	$RoomDataPanel.applied.connect(func(d): room_data_directory = d; _refresh())
 	$RoomDataPanel.check_finished.connect(_refresh)
 	%Start.pressed.connect(_request_broadcast_match.bind("start"))
 	%BeginMatch.pressed.connect(_request_broadcast_match.bind("begin_match"))
@@ -121,10 +111,7 @@ func _ready() -> void:
 	%Advanced.toggled.connect(func(_enabled:bool): _refresh_advanced())
 	%P2P/Buttons/Invite.pressed.connect(_new_invite)
 	%P2P/Buttons/Apply.pressed.connect(_apply_answer)
-	%P2P/Buttons/Copy.pressed.connect(func():
-		if not %P2P/Output.text.is_empty():
-			DisplayServer.clipboard_set(%P2P/Output.text)
-	)
+	%P2P/Buttons/Copy.pressed.connect(func(): if not %P2P/Output.text.is_empty(): DisplayServer.clipboard_set(%P2P/Output.text))
 	var file := FileAccess.open(LoadHelper.get_data_dir().path_join("selection_modes.json"), FileAccess.READ)
 	if file == null:
 		status.text = "无法读取选人模式"
@@ -140,24 +127,18 @@ func _ready() -> void:
 	_mode_changed(0)
 	add_child(_service_picker)
 	_service_picker.setup(%P2P/Signaling/Server,%P2P/Signaling/Room,%Connection/Address,%Connection/Port)
-	_service_picker.connection_approved.connect(func(joining:bool):
-		if %Protocol/NetworkMode.selected!=3:return
-		if joining: _join()
-		else: _host()
-	)
-	_service_picker.renew_requested.connect(func():
-		if _signal.renew_code()!=OK:status.text="无法更换房间码，联机服务未连接"
-	)
-	_signal.code_expired.connect(func():
-		_service_picker.expired();status.text="邀请已过期，可以更换房间码。已连接的玩家不受影响。"
-	)
+	_service_picker.connection_approved.connect(func(j:bool): if %Protocol/NetworkMode.selected==3: (_join() if j else _host()))
+	_service_picker.renew_requested.connect(func(): if _signal.renew_code()!=OK: status.text="无法更换房间码，联机服务未连接")
+	_signal.code_expired.connect(func(): _service_picker.expired(); status.text="邀请已过期，可以更换房间码。已连接的玩家不受影响。")
 	%Protocol/NetworkMode.select(3)
+	_ext.attach(self)
 	_network_mode_changed(3)
 	if not session.view.is_empty():
 		_refresh()
 
 func _process(delta: float) -> void:
 	session.poll(delta)
+	_ext.poll(self)
 	$IdentityInheritancePanel.refresh_context()
 	$RestoreSeatPanel.refresh_context()
 	%InheritIdentity.disabled = not $IdentityInheritancePanel.can_manage(session, _selected_member)
@@ -412,8 +393,9 @@ func _host() -> void:
 	var result: Error = session.host_authority(int(%Connection/Port.value), %Connection/Name.text, settings, %Settings/BindAddress.text)
 	_owner = result == OK
 	if _owner:
+		_ext.mark_host_starting()
 		_initialize_local_owner()
-	status.text = "房间已创建" if result == OK else Forms.format_host_failure("无法创建局域网房间：", result, session.error)
+	status.text = "正在启动本机局域网权威房间进程，请稍候…" if result == OK else Forms.format_host_failure("无法创建局域网房间：", result, session.error)
 	_refresh()
 
 func _show_room_data() -> void:
@@ -525,116 +507,7 @@ func _ai_changed(value: float) -> void:
 		session.request("settings", {"changes": {"ai_count": int(value)}})
 
 func _refresh() -> void:
-	_refresh_advanced()
-	Forms.persist_authenticated_identity(self)
-	var server_lines:PackedStringArray = []
-	for key in ["server_name","motd"]:
-		var text:String = session.server_info.get(key, "")
-		if not text.is_empty(): server_lines.append(text)
-	%ServerInfo.text = "\n".join(server_lines)
-	%ServerInfo.tooltip_text = %ServerInfo.text
-	%ServerInfo.visible = not server_lines.is_empty()
-	var p2p_host: bool = session.authority_host != null and session.connection_driver == _p2p
-	%P2P/Buttons/Invite.disabled = not p2p_host
-	%P2P/Buttons/Apply.disabled = not p2p_host
-	if _data_sync.running and _sync_revision != session.data_revision:
-		_data_sync.cancel()
-	%Sync.disabled = session.view.is_empty() or session._host or session.data_revision <= 0 or _data_sync.running or _synced_revision == session.data_revision
-	var members: ItemList = %Members
-	members.clear()
-	var view: Dictionary = session.view
-	var authority_mode:String = str(view.get("authority_host_mode", ""))
-	var is_dedicated_authority:bool = authority_mode == "dedicated"
-	var displayed:Array = session.server_data.get("modes", []) if is_dedicated_authority else _local_modes
-	if not displayed.is_empty() and modes != displayed:
-		modes = displayed.duplicate(true)
-		mode.clear()
-		for declaration in modes: mode.add_item(declaration.name)
-	if not view.is_empty():
-		for index in range(modes.size()):
-			if modes[index].id == view.get("settings", {}).get("selection_mode"): mode.select(index)
-		ai.max_value = maxi(0, _capacity() - 1)
-	if is_dedicated_authority and %Protocol/NetworkMode.selected != 1:
-		%Protocol/NetworkMode.select(1)
-		_network_mode_changed(1)
-	_owner = not view.is_empty() and view.get("owner") == session.peer_id()
-	%Sync.visible = not _owner or not _data_sync.error.is_empty()
-	%Sync.text = "重试准备本局内容" if _owner else "下载本局内容"
-	if _owner and not session._host and view.get("phase") == "lobby" and session.data_revision > 0 and not session.room_files.is_empty() and _synced_revision != session.data_revision and not _data_sync.running:
-		if _sync_revision != session.data_revision or _data_sync.error.is_empty():
-			call_deferred("_sync_data")
-	%RoomPassword/Apply.disabled = not _owner or view.get("phase") != "lobby"
-	%RoomPassword/State.text = "已设置密码" if view.get("password_required",false) else "无密码"
-	%Archives.visible = view.is_empty() or (_owner and view.get("phase") == "lobby")
-	%Archives/Restore.disabled = not $RestoreSeatPanel.can_restore(session) or $RoomDataPanel._preparing or $RoomDataPanel._validation.running or _data_sync.running
-	%Archives/Path.tooltip_text = ProjectSettings.globalize_path(session.archive_root)
-	if not session.server_room_id.is_empty():
-		%Protocol/RoomID.text = session.server_room_code
-	%Data.disabled = view.get("phase") != "lobby" or (session._host and not _owner)
-	%Data.text = "本局内容" if session._host or (is_dedicated_authority and _owner) else "分享我的内容"
-	var local_can_ready := false
-	for member in view.get("members", []):
-		var state := "已准备" if member.ready else "未准备"
-		if not member.spectator and not member.get("data_synced", false): state = "未下载本局内容"
-		if not member.connected:
-			state = "已掉线"
-		var role: String = "观战" if member.spectator else "玩家"
-		if member.id == view.owner:
-			role = "房主"
-		members.add_item("%s  %s  %s" % [member.name, role, state])
-		members.set_item_metadata(members.item_count - 1, member.id)
-		if member.id == _selected_member:
-			members.select(members.item_count - 1)
-		if member.id == session.peer_id():
-			_ready_state = member.ready
-			local_can_ready = member.connected and not member.spectator
-	var count: int = int(view.get("settings", {}).get("ai_count", 0))
-	for i in range(count):
-		members.add_item("AI %d" % (i + 1))
-		members.set_item_metadata(members.item_count - 1, 0)
-	if view.get("phase") == "restoring":
-		status.text = "存档已读取，正在准备本局内容。" if not _local_content_ready() else ("请点击准备；所有参战玩家准备后进入对局。" if local_can_ready and not _ready_state else "正在等待参战玩家准备。")
-	%Ready.disabled = not local_can_ready or view.get("phase") not in ["lobby", "restoring"] or (not _ready_state and not _local_content_ready())
-	%Ready.tooltip_text = _start_block_reason() if not _local_content_ready() else ""
-	%Ready.text = "取消准备" if _ready_state else "准备"
-	mode.disabled = not view.is_empty()
-	ai.editable = view.is_empty() or (_owner and view.get("phase") == "lobby")
-	if not view.is_empty():
-		ai.set_value_no_signal(count)
-	_refresh_guard_config(view)
-	%Start.disabled = not _owner or not view.get("can_start", false)
-	%Start.tooltip_text = _start_block_reason()
-	if view.get("phase") == "lobby":
-		status.text = "已连接房间 · 你拥有房间管理权" if _owner else "已连接房间 · 等待房主开始选人"
-		if session._host and session.require_room_data and session._rules_revision != session.data_revision:
-			status.text = "请打开房间数据，选择条目并校验应用"
-		elif session._host and session.require_room_data and session.data_revision == 0:
-			status.text = "请打开房间数据，选择条目并校验应用"
-	_update_management()
-	var selection: Dictionary = session.selection_view
-	%Selection.visible = not selection.is_empty()
-	var picker: OptionButton = %Selection/Master
-	picker.clear()
-	for item in selection.get("choices", []):
-		picker.add_item(item.label)
-		picker.set_item_metadata(picker.item_count - 1, item)
-	%Selection/Choose.disabled = picker.item_count == 0
-	if selection.get("complete", false):
-		status.text = "御主选择完成，从者已抽取。抽取结果不公示。"
-	if _data_sync.running:
-		status.text = "正在同步房间数据：%d / %d" % [_data_sync.completed_files, session.room_files.size()]
-	elif session.data_revision > 0 and not session._host:
-		status.text = "房间数据同步完成" if _synced_revision == session.data_revision else "房间数据已更新，请同步后继续"
-	if view.get("phase") == "lobby": status.text = _start_block_reason()
-	%BeginMatch.disabled = not _owner or not selection.get("ready", false) or view.get("phase") != "selecting" or not view.get("data_ready", true)
-	if is_instance_valid(_selection_flow):
-		_selection_flow.sync(view, selection, session.peer_id(), _owner, _entering_match or not view.get("data_ready", true))
-	_refresh_reconnect()
-	_refresh_signal_status()
-	if not session.lan_restore_result.is_empty(): status.text = session.lan_restore_result
-	if not _entering_match and _can_enter_match():
-		_entering_match = true
-		call_deferred("_enter_match")
+	_ext.refresh(self)
 
 func _can_enter_match() -> bool:
 	return session.match_connection_live() and not session.read_match().is_empty()
@@ -670,11 +543,9 @@ func _enter_match() -> void:
 	queue_free()
 
 func _choose_master() -> void:
-	var picker: OptionButton = %Selection/Master
-	if picker.selected < 0:
-		return
-	var choice: Dictionary = picker.get_item_metadata(picker.selected)
-	session.request("choose_master", {"seat": choice.seat, "name": choice.name})
+	if %Selection/Master.selected >= 0:
+		var c: Dictionary = %Selection/Master.get_item_metadata(%Selection/Master.selected)
+		session.request("choose_master", {"seat": c.seat, "name": c.name})
 
 func _select_member(index: int) -> void:
 	_selected_member = int(%Members.get_item_metadata(index))
@@ -764,16 +635,11 @@ func _exit_tree() -> void:
 	if is_node_ready(): _remember_username()
 	CloseGuard.release(get_tree(), self)
 	_data_sync.cancel()
-	if _signal.room_created.is_connected(_on_signal_created):
-		_signal.room_created.disconnect(_on_signal_created)
-	if _signal.rejected.is_connected(_on_rejected):
-		_signal.rejected.disconnect(_on_rejected)
-	if session.rejected.is_connected(_on_rejected):
-		session.rejected.disconnect(_on_rejected)
+	if _signal.room_created.is_connected(_on_signal_created): _signal.room_created.disconnect(_on_signal_created)
+	if _signal.rejected.is_connected(_on_rejected): _signal.rejected.disconnect(_on_rejected)
+	if session.rejected.is_connected(_on_rejected): session.rejected.disconnect(_on_rejected)
 	if not _session_transferred:
-		session.close()
-		_signal.close()
-		_p2p.close()
+		session.close(); _signal.close(); _p2p.close()
 
 func _clear_cache() -> void:
 	var removed: int = cache.clear_unused()

@@ -14,6 +14,7 @@ var searcher=preload("res://scripts/net/p2p/room_service_discovery.gd").new()
 var probes:Dictionary={}
 var checked:Dictionary={}
 var available:Array[String]=[]
+var relay_available:Array[String]=[]
 var remembered:=""
 var deadline:=0
 var _reprobe_at:=0
@@ -129,7 +130,7 @@ func _display_label(url:String, for_server_mode:bool) -> String:
 func rescan() -> void:
 	_close_probes()
 	_manual_selected=false
-	checked.clear();available.clear()
+	checked.clear();available.clear();relay_available.clear()
 	rescan_btn.disabled=true;rescan_btn.text="搜索中..."
 	server_rescan_btn.disabled=true;server_rescan_btn.text="搜索中..."
 	_sync_server_picker()
@@ -176,6 +177,8 @@ func _process(_dt):
 			var reply=JSON.parse_string(ws.get_packet().get_string_from_utf8());ws.close();probes.erase(url)
 			if reply is Dictionary and reply.get("kind")=="fatedom_service" and reply.get("version")==1 and not available.has(url):
 				available.append(url);added=true
+				if reply.get("relay", true) != false and not relay_available.has(url):
+					relay_available.append(url)
 	if added:
 		_apply_discovered()
 	if now<deadline:return
@@ -195,18 +198,21 @@ func _sort_available() -> void:
 	available.sort_custom(func(a:String,b:String)->bool:
 		var ra:=_url_rank(a);var rb:=_url_rank(b)
 		return ra<rb if ra!=rb else a<b)
+	relay_available.sort_custom(func(a:String,b:String)->bool:
+		var ra:=_url_rank(a);var rb:=_url_rank(b)
+		return ra<rb if ra!=rb else a<b)
 
 func _apply_discovered() -> void:
 	_sort_available()
 	_sync_server_picker()
 	picker.clear()
-	if available.is_empty():
+	if relay_available.is_empty():
 		picker.hide()
 		if deadline==0:server.show()
 		return
 	picker.show()
 	picker.add_item("选择联机服务");picker.set_item_metadata(0,"")
-	for url in available:
+	for url in relay_available:
 		picker.add_item(_display_label(url,false));picker.set_item_metadata(picker.item_count-1,url)
 	picker.add_item("手动填写");picker.set_item_metadata(picker.item_count-1,"")
 	var current:String=server.text.strip_edges()
@@ -215,20 +221,20 @@ func _apply_discovered() -> void:
 		server.show()
 		return
 	if not current.is_empty():
-		var idx:int=available.find(current)
+		var idx:int=relay_available.find(current)
 		if idx >= 0:
 			picker.select(idx + 1);server.hide()
 		else:
 			_manual_selected = true
 			picker.select(picker.item_count - 1);server.show()
 		return
-	if available.size()==1:
-		picker.select(1);server.text=available[0];server.hide()
-	elif not remembered.is_empty() and available.has(remembered):
-		picker.select(available.find(remembered) + 1);server.text=remembered;server.hide()
+	if relay_available.size()==1:
+		picker.select(1);server.text=relay_available[0];server.hide()
+	elif not remembered.is_empty() and relay_available.has(remembered):
+		picker.select(relay_available.find(remembered) + 1);server.text=remembered;server.hide()
 	else:
 		# 已有多个可用地址（常见于多网卡/本机+局域网）时，默认预选首选局域网/本机项，避免空白拦截。
-		picker.select(1);server.text=available[0];server.hide()
+		picker.select(1);server.text=relay_available[0];server.hide()
 
 func _sync_server_picker() -> void:
 	server_picker.clear()

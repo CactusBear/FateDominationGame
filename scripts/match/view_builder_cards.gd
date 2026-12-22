@@ -169,4 +169,10 @@ static func public_description(object) -> String:
 			if not effect._shown_name.is_empty(): lines.append(effect._shown_name)
 			for option in effect._options:
 				if option is Dictionary and option.get("shown_option_name") is String and not option.shown_option_name.is_empty(): lines.append(option.shown_option_name)
+	if (effects == null or (effects is Array and effects.is_empty())):
+		var rel = object.get("_relate_buff")
+		if rel != null and bool(rel.get("_is_active")):
+			var rel_desc := CardDescFormatter.token_desc(rel)
+			if not rel_desc.is_empty():
+				lines.append(rel_desc)
 	return "\n".join(lines)

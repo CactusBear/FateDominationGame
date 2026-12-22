@@ -47,6 +47,8 @@ func _ready() -> void:
 	_fit.call_deferred()
 	resized.connect(_fit)
 	$Stage/Background.modulate = Color(background_brightness, background_brightness, background_brightness)
+	_ensure_card_frame(portrait)
+	_ensure_card_frame(previous_portrait)
 	previous_page_button.pressed.connect(previous_page)
 	next_page_button.pressed.connect(next_page)
 	confirm_button.pressed.connect(_confirm_current)
@@ -135,6 +137,7 @@ func set_roster(entries: Array, preferred_id: String = "") -> void:
 		name_label.text = "暂无可用御主"
 		portrait.texture = null
 		previous_portrait.texture = null
+		_sync_card_frame_visibility()
 		_show_page(0)
 		_refresh_confirm_state()
 		return
@@ -175,6 +178,7 @@ func set_roster(entries: Array, preferred_id: String = "") -> void:
 	else:
 		name_label.text = "暂无可选择的御主"
 		portrait.texture = null
+		_sync_card_frame_visibility()
 	_refresh_confirm_state()
 
 func set_taken_master_ids(ids: Array) -> void:
@@ -190,6 +194,7 @@ func set_taken_master_ids(ids: Array) -> void:
 		else:
 			name_label.text = "暂无可选择的御主"
 			portrait.texture = null
+			_sync_card_frame_visibility()
 	_layout()
 	_refresh_avatar_availability()
 	_refresh_confirm_state()
@@ -349,6 +354,7 @@ func _reveal_portrait(front: Texture2D, animated: bool) -> void:
 	portrait.scale = Vector2.ONE
 	portrait.modulate = Color.WHITE
 	portrait.texture = front
+	_sync_card_frame_visibility()
 	if not animated:
 		return
 	portrait.modulate.a = 0.0
@@ -356,6 +362,32 @@ func _reveal_portrait(front: Texture2D, animated: bool) -> void:
 	_portrait_tween.tween_property(portrait, "modulate:a", 1.0, transition_seconds)
 	if previous_portrait.visible:
 		_portrait_tween.tween_property(previous_portrait, "modulate:a", 0.0, transition_seconds)
+
+func _ensure_card_frame(target: TextureRect) -> void:
+	if target == null:
+		return
+	if target.get_node_or_null("CardFrame") != null:
+		return
+	var frame := Panel.new()
+	frame.name = "CardFrame"
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.show_behind_parent = true
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.03, 0.05, 0.94)
+	sb.border_color = Color(0.90, 0.78, 0.48, 0.88)
+	sb.set_border_width_all(2)
+	sb.set_expand_margin_all(3.0)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.68)
+	sb.shadow_size = 20
+	frame.add_theme_stylebox_override("panel", sb)
+	target.add_child(frame)
+
+func _sync_card_frame_visibility() -> void:
+	for target in [portrait, previous_portrait]:
+		var frame := target.get_node_or_null("CardFrame") as CanvasItem
+		if frame != null:
+			frame.visible = target.texture != null
 
 func _layout() -> void:
 	var visible_buttons: Array = []

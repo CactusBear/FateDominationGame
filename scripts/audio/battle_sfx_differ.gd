@@ -30,7 +30,8 @@ static func diff_views(
 	curr: Dictionary,
 	seen_notice_ids: Dictionary,
 	include_immediate_battle_verdict: bool = false,
-	own_has_phase_interaction: bool = false
+	own_has_phase_interaction: bool = false,
+	suppressed_ids: Array = []
 ) -> Array[String]:
 	var out: Array[String] = []
 	var obs := int(curr.get("observer", -1))
@@ -246,6 +247,12 @@ static func diff_views(
 		out.append(phase_sfx)
 	if should_emit_your_turn:
 		out.append(SfxIds.YOUR_TURN)
+	if not suppressed_ids.is_empty():
+		var filtered: Array[String] = []
+		for sfx_id in out:
+			if not suppressed_ids.has(sfx_id):
+				filtered.append(sfx_id)
+		return filtered
 	return out
 
 

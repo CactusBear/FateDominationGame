@@ -27,11 +27,17 @@ var _page := -1
 var _live := First.LOOK
 var _queued := false
 var _digest_home: Vector2
+var _interactive: Control
+var _reference_open := false
 
 func _ready() -> void:
 	name = "Tutorial"
 	_board = get_parent()
 	_source = _board._source
+	_interactive = preload("res://scripts/game_scene/tutorial/interactive_battle_guide.gd").new()
+	_board.add_child(_interactive)
+	_interactive.setup(_board, self)
+	_board.move_child(self, _board.get_child_count() - 1)
 	_digest_home = _board.get_node("OpeningDigest").position
 	_board.get_node("OpeningDigest").item_rect_changed.connect(_fit_digest)
 	_build()
@@ -41,11 +47,19 @@ func _ready() -> void:
 		_board.get_node(path).visibility_changed.connect(_schedule)
 	_refresh()
 
-## 摘要每次收到效果都会居中，战报和选择框打开时把它留在标题上方。
+func set_reference_visible(opened: bool) -> void:
+	_reference_open = opened
+	if opened and not _body.visible:
+		_toggle()
+	_refresh()
+
+## 摘要每次收到效果都会居中，教程开启或弹窗出现时把它抬到顶部安全带，避免压住中场与引导卡。
 func _fit_digest() -> void:
 	var digest: Control = _board.get_node("OpeningDigest")
+	if digest.has_method("is_expanded") and bool(digest.call("is_expanded")):
+		return
 	var modal: bool = _board.get_node("BattleBroadcast").visible or _board.get_node("ModalLayer/TacticalConfirm").visible or not _source.read_pending().is_empty()
-	var target := Vector2(_digest_home.x, 12) if modal else _digest_home
+	var target := Vector2(_digest_home.x, 12.0 if modal else 82.0)
 	if digest.position != target: digest.position = target
 
 func _build() -> void:
@@ -100,7 +114,27 @@ func _button(parent: Control, button: Button, caption: String, callback: Callabl
 	button.pressed.connect(callback)
 	parent.add_child(button)
 
+func _input(event: InputEvent) -> void:
+	if not _reference_open or not is_visible_in_tree():
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if _fold.is_visible_in_tree() and _fold.get_global_rect().grow(6.0).has_point(event.position):
+			_toggle()
+			get_viewport().set_input_as_handled()
+			return
+		for btn in [_previous, _next, _return]:
+			if btn.is_visible_in_tree() and not btn.disabled and btn.get_global_rect().grow(4.0).has_point(event.position):
+				btn.pressed.emit()
+				get_viewport().set_input_as_handled()
+				return
+
 func _toggle() -> void:
+	if _reference_open:
+		_reference_open = false
+		if is_instance_valid(_interactive) and _interactive.has_method("set_help_open"):
+			_interactive.call("set_help_open", false)
+		hide()
+		return
 	_body.visible = not _body.visible
 	_row.visible = _body.visible
 	_title.visible = _body.visible
@@ -132,11 +166,16 @@ func _refresh() -> void:
 	_queued = false
 	if not is_inside_tree(): return
 	_fit_digest()
+	if not _reference_open:
+		hide()
+		return
 	for path in OBSTRUCTIONS:
 		if _board.get_node(path).is_visible_in_tree():
 			hide()
 			return
 	show()
+	if get_index() != _board.get_child_count() - 1:
+		_board.move_child(self, _board.get_child_count() - 1)
 	var view: Dictionary = _source.read_view()
 	var actions: Dictionary = _source.read_actions()
 	var pending: Dictionary = _source.read_pending()
@@ -148,7 +187,7 @@ func _refresh() -> void:
 	var ranking: bool = _board.get_node("Board").visible
 	position = Vector2(22, 270) if side else (Vector2(215, 245) if ranking else Vector2(1292, 245))
 	_body.custom_minimum_size.x = 380 if side or ranking else 308
-	z_index = 125 if report else 88
+	z_index = 250 if report else 245
 	_live = Lessons.hint(view, actions, pending, group)
 	if confirm and pending.is_empty() and not view.get("game_over", false):
 		_live = Lessons.PROMPT if _board._effect_prompt_id > 0 else ["先核对再确认", "阅读中央提示。移动时检查消耗，确认部署后通常会自动结束本次行动。"]

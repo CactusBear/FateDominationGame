@@ -13,10 +13,10 @@ extends Control
 ## 战区底图按现有 MapData.areas 顺序声明；来源及替代说明见 board_alternatives/selected_sources.json。
 ## 这些原作相关图仅用于内部参考，正式发布前需确认授权。
 const AREA_IMAGES: Array = [
-	"res://assets/images/game_scene/v2/board_alternatives/summoning.webp",
-	"res://assets/images/game_scene/v2/board_alternatives/bridge.webp",
-	"res://assets/images/game_scene/v2/board_alternatives/shinto.webp",
-	"res://assets/images/game_scene/v2/board_alternatives/castle.webp",
+	"res://assets/images/game_scene/v2/board_alternatives/summoning.png",
+	"res://assets/images/game_scene/v2/board_alternatives/bridge.png",
+	"res://assets/images/game_scene/v2/board_alternatives/shinto.png",
+	"res://assets/images/game_scene/v2/board_alternatives/castle.png",
 ]
 const AREA_LATIN := {"魔术工房": "MAGIC WORKSHOP", "深山町": "MIYAMA", "新都": "SHINTO", "侦察": "SCOUT"}
 const PHASE_NAMES := {"prepare": "准备", "outpost": "前哨", "action": "行动", "battle": "战斗"}
@@ -92,9 +92,6 @@ const BANNER_HOLD_BASE := TURN_ENTRY_SECONDS + TURN_READ_SECONDS
 ## 节奏缩放上下限：切得越快缩得越小（但不至于几乎看不见），节奏慢下来后逐步回到 1.0
 const BANNER_PACE_MIN := 0.35
 const BANNER_PACE_MAX := 1.0
-## 阶段更迭横幅：淡入/淡出与保持时长（阶段切换节奏固定，不像行动者横幅那样随切人速度）
-const PHASE_BANNER_FADE := 0.28
-const PHASE_BANNER_HOLD := 0.70
 ## 战斗胜利播报：全屏遮罩的入场/确认节奏（UI 表现节奏，非规则数字）
 const ScoreReveal = preload("res://scripts/game_scene/battle_score_reveal.gd")
 const BROADCAST_OPEN_DELAY := 3.0       # 最后一人战斗阶段结束后等待再显示结算
@@ -143,10 +140,8 @@ var _proc_n := 0
 const PLAYED_ROW_GAP_RATIO := 0.14  ## 排与排之间的间距 / 卡高
 const PLAYED_DECO_H_RATIO := 0.42   ## 装饰承接条高度 / 卡高
 const FLY_SECONDS := 0.42        ## 单张牌的入场飞行时长
-const FLY_INTERVAL := 0.08       ## 相邻两张之间的间隔
 ## 组/头像的淡入时长：比飞行慢一些，太短会像"瞬间出现"
 const FADE_SECONDS := 1.2
-const FLY_START_SCALE := 0.62    ## 起飞时的缩放
 const PLAYED_AREA_MARGIN := 14.0    ## 出牌区四周设计边距
 const PLAYED_AREA_TOP := 96.0       ## 标题带下缘（避免压住战区标题）
 const BREATH_PERIOD := 1.8
@@ -273,12 +268,6 @@ var _shared_phase_key: Array = []
 var _shared_phase_observer: int = -1
 ## 阶段更迭横幅播放期间冻结行动
 var _phase_anim_busy: bool = false
-## 阶段横幅独立素材（不复用行动者 Banner），懒创建
-var _phase_banner: Control = null
-var _phase_banner_label: Label = null
-var _phase_line_left: ColorRect = null
-var _phase_line_right: ColorRect = null
-var _phase_tween: Tween = null
 var _turn_presentation_key: Array = []
 var _turn_read_remaining := 0.0
 ## 战斗胜利播报：结算后弹出的全屏遮罩层状态
@@ -290,6 +279,14 @@ var _broadcast_reveal_done := false
 
 var _broadcast_style := preload("res://scripts/game_scene/battle_broadcast_style.gd").new()
 var _score_reveal: ScoreReveal
+const SelfAndRivalsLayout = preload("res://scripts/game_scene/v2/self_and_rivals_layout.gd")
+const HandAndFieldLayout = preload("res://scripts/game_scene/v2/hand_and_field_layout.gd")
+const SituationAndFlips = preload("res://scripts/game_scene/v2/situation_and_flips.gd")
+const OpeningDigest = preload("res://scripts/game_scene/v2/opening_digest.gd")
+const MatchChatPanel = preload("res://scripts/game_scene/v2/match_chat_panel.gd")
+var _v2_enhancements = preload("res://scripts/game_scene/v2/board_v2_enhancements.gd").new()
+var _opening_digest: PanelContainer = null
+var _chat_panel: Control = null
 
 
 const EVENT_STACK_TOP := 28.0           ## 事件牌堆展开态上缘距战区上边缘的留白（事件多时按混战区位置回推）
@@ -315,6 +312,8 @@ const ZOOM_HOVER_DELAY_SECONDS := 1.0      ## 悬浮停留多久才弹放大图�
 
 
 func _ready() -> void:
+	SelfAndRivalsLayout.setup_layout(self)
+	SituationAndFlips.setup_layout(self)
 	_toast.mouse_entered.connect(_set_toast_hovered.bind(true))
 	_toast.mouse_exited.connect(_set_toast_hovered.bind(false))
 	$Toast/Content/Close.pressed.connect(_dismiss_toast)
@@ -342,6 +341,8 @@ func _ready() -> void:
 			btn_oog.pressed.connect(_on_drawer_out_of_game_pressed)
 	if network_session != null:
 		_source = preload("res://scripts/game_scene/battle_io/network_battle_source.gd").new(network_session)
+		_opening_digest = OpeningDigest.new()
+		_opening_digest.attach(self)
 		_bind_event_discard_controls("公共事件弃牌 · %s", false)
 		_network_presenter = preload("res://scripts/net/ui/v2_view_presenter.gd").new(self, network_session)
 		_source.bind_group_selection(_network_presenter.selection)
@@ -352,6 +353,9 @@ func _ready() -> void:
 		_select_scroll(_default_area_index())
 		_bind_banner_layer()
 		_bind_effect_result_close()
+		_chat_panel = MatchChatPanel.new()
+		_chat_panel.attach(self, network_session)
+		_v2_enhancements.sync_overlays(self)
 		return
 	# 没有对局会话：战板只是显示层，不再自己开局或驱动对局；提示后停止处理。
 	_say("缺少对局会话，请从主菜单进入")
@@ -497,6 +501,7 @@ func _update_board_return_controls() -> void:
 		lobby.text = "返回房间大厅" if completed or (owner and not pending and not unknown) else ("执行结果未知" if unknown else ("正在返回大厅…" if owner else "等待房主返回大厅"))
 
 func _process(delta: float) -> void:
+	SituationAndFlips.prepare_zoom_timing(self)
 	_peek.advance(self, delta)
 	_refresh_card_modification_history()
 	if network_session != null:
@@ -517,7 +522,9 @@ func _process(delta: float) -> void:
 			_yield_effect_prompt_to_pending()
 			_check_effect_prompt()
 		_hold_match_for_presentation(delta)
+		_v2_enhancements.update_process(self, delta)
 		return
+	_v2_enhancements.update_process(self, delta)
 
 
 func _update_breathing() -> void:
@@ -934,6 +941,10 @@ func _bind_seat(seat: Control, loc: Dictionary, with_label: bool) -> void:
 
 
 func _say(text: String) -> void:
+	var clean := text.strip_edges()
+	if _opening_digest != null and OpeningDigest.should_fold_single(clean):
+		_opening_digest.add_items([clean])
+		return
 	_toast_queue.append(text)
 	if _toast_hide_tween == null:
 		_show_next_toast()
@@ -1015,16 +1026,15 @@ func _bind_shared_phase_view(view: Dictionary) -> void:
 	if key == _shared_phase_key:
 		return
 	if bool(view.get("game_over", false)):
-		if _phase_tween != null:
-			_phase_tween.kill()
-		if _phase_banner != null:
-			_phase_banner.hide()
+		_v2_enhancements.stop_phase_transition()
 		_phase_anim_busy = false
 	elif not _shared_phase_key.is_empty() and str(view.get("phase", "")) != "":
 		# 本机单机局：阶段横幅播放期间立「动画忙」，行动者横幅等播完再补显示；联机不立（不能冻结远端权威）
 		var solo: bool = _is_local_solo()
 		_phase_anim_busy = solo
-		_play_phase_banner(str(view.phase), _finish_local_phase_banner if solo else Callable())
+		var round_num := int(view.get("round", 0))
+		var climax: Array = view.get("state", {}).get("climax_rounds", [])
+		_play_phase_banner(str(view.phase), _finish_local_phase_banner if solo else Callable(), round_num, climax.has(round_num))
 	_shared_phase_key = key
 
 ## 展示退出只清视觉，不操作规则；presenter 自行失效传输/手牌缓存。
@@ -1032,14 +1042,12 @@ func _clear_shared_phase_residue_visuals() -> void:
 	_shared_phase_key.clear()
 	_shared_phase_observer = -1
 	_phase_anim_busy = false
+	_v2_enhancements.reset_piece_deploy()
 	for path in ["Self", "Master", "Hand"]:
 		get_node(path).hide()
 	_bind_spell_box(_self.get_node("Spells"), {})
 	_on_close_opponent_drawer_pressed()
-	if _phase_tween != null:
-		_phase_tween.kill()
-	if _phase_banner != null:
-		_phase_banner.hide()
+	_v2_enhancements.stop_phase_transition()
 	var local := get_node_or_null("LocalResiduePile") as Control
 	if local != null:
 		local.hide()
@@ -1174,6 +1182,7 @@ func _bind_rival_order(actual_ids:Array, actor:int, current_round:int, bind_play
 		_rival_anim_busy = true
 		_animate_actor_handoff(old_positions, ids.duplicate(), previous_ids)
 	_last_round = current_round
+	SelfAndRivalsLayout.post_bind_rivals(self)
 
 func _bind_single_rival(card: Control, id: int) -> void:
 	var view: Dictionary = _source.read_view() if _source != null else {}
@@ -1518,58 +1527,6 @@ func _show_banner_actor(id: int) -> void:
 	_banner_tween.tween_callback(_banner.hide)
 
 
-## 阶段更迭横幅：独立素材——金色描边大字 + 两侧向中间展开的金线，透明背景，懒创建。
-func _phase_banner_node() -> Control:
-	if _phase_banner != null and is_instance_valid(_phase_banner):
-		return _phase_banner
-	_phase_banner = Control.new()
-	_phase_banner.name = "PhaseBanner"
-	_phase_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_phase_banner.visible = false
-	_phase_banner.z_index = BANNER_Z
-	_phase_banner.set_anchors_preset(Control.PRESET_CENTER)
-	_phase_banner.position = Vector2(-330, -72)
-	_phase_banner.size = Vector2(660, 144)
-	var font := (_banner.get_node("Text") as Label).get_theme_font("font")
-
-	_phase_banner_label = Label.new()
-	_phase_banner_label.name = "Label"
-	_phase_banner_label.position = Vector2(210, 42)
-	_phase_banner_label.size = Vector2(240, 60)
-	_phase_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_phase_banner_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_phase_banner_label.add_theme_font_override("font", font)
-	_phase_banner_label.add_theme_font_size_override("font_size", 36)
-	_phase_banner_label.add_theme_color_override("font_color", Color(0.97, 0.84, 0.46, 1.0))
-	_phase_banner_label.add_theme_color_override("font_outline_color", Color(0.28, 0.16, 0.05, 1.0))
-	_phase_banner_label.add_theme_constant_override("outline_size", 8)
-	_phase_banner_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.55))
-	_phase_banner_label.add_theme_constant_override("shadow_offset_x", 3)
-	_phase_banner_label.add_theme_constant_override("shadow_offset_y", 3)
-	_phase_banner.add_child(_phase_banner_label)
-
-	_phase_line_left = ColorRect.new()
-	_phase_line_left.name = "LineLeft"
-	_phase_line_left.color = Color(0.90, 0.72, 0.30, 0.95)
-	_phase_line_left.position = Vector2(16, 71)
-	_phase_line_left.size = Vector2(194, 2)
-	_phase_line_left.pivot_offset = Vector2(194, 1)
-	_phase_line_left.scale.x = 0.0
-	_phase_banner.add_child(_phase_line_left)
-
-	_phase_line_right = ColorRect.new()
-	_phase_line_right.name = "LineRight"
-	_phase_line_right.color = Color(0.90, 0.72, 0.30, 0.95)
-	_phase_line_right.position = Vector2(450, 71)
-	_phase_line_right.size = Vector2(194, 2)
-	_phase_line_right.pivot_offset = Vector2(0, 1)
-	_phase_line_right.scale.x = 0.0
-	_phase_banner.add_child(_phase_line_right)
-
-	add_child(_phase_banner)
-	return _phase_banner
-
-
 ## 会话是否声明了「这是本机单机局」；只读会话声明，不读规则状态
 func _is_local_solo() -> bool:
 	return network_session != null and bool(network_session.local_solo)
@@ -1583,34 +1540,10 @@ func _finish_local_phase_banner() -> void:
 		_show_banner_actor(curr)
 
 ## 网络可直接调用的纯视觉动画，不访问本机规则，不冻结远端权威。
-func _play_phase_banner(phase_name: String, completed: Callable = Callable()) -> void:
+func _play_phase_banner(phase_name: String, completed: Callable = Callable(), round_num: int = 0, is_climax: bool = false) -> void:
 	if phase_name == "":
 		return
-	var pb := _phase_banner_node()
-	_phase_banner_label.text = "%s阶段" % _phase_cn(phase_name)
-	if _phase_tween != null:
-		_phase_tween.kill()
-	pb.visible = true
-	pb.modulate.a = 0.0
-	_phase_banner_label.pivot_offset = _phase_banner_label.size * 0.5
-	_phase_banner_label.scale = Vector2(0.82, 0.82)
-	_phase_line_left.scale.x = 0.0
-	_phase_line_right.scale.x = 0.0
-	_phase_tween = pb.create_tween()
-	_phase_tween.set_parallel(true)
-	_phase_tween.tween_property(pb, "modulate:a", 1.0, PHASE_BANNER_FADE).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_phase_tween.tween_property(_phase_banner_label, "scale", Vector2.ONE, PHASE_BANNER_FADE * 1.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_phase_tween.tween_property(_phase_line_left, "scale:x", 1.0, PHASE_BANNER_FADE * 1.4).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_phase_tween.tween_property(_phase_line_right, "scale:x", 1.0, PHASE_BANNER_FADE * 1.4).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_phase_tween.set_parallel(false)
-	_phase_tween.tween_interval(PHASE_BANNER_HOLD)
-	_phase_tween.tween_property(pb, "modulate:a", 0.0, PHASE_BANNER_FADE).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	_phase_tween.tween_callback(func() -> void:
-		pb.visible = false
-		_phase_banner_label.scale = Vector2.ONE
-		if completed.is_valid():
-			completed.call()
-	)
+	_v2_enhancements.play_phase_transition(self, phase_name, _phase_cn(phase_name), round_num, is_climax, completed)
 
 
 ## ---------- 12 局势 / 弃牌 / 17 路线 ----------
@@ -1662,6 +1595,7 @@ func _bind_situation_and_piles() -> void:
 			var cost := row.get_child(i * 2 + 1).get_node("Cost") as Label
 			cost.visible = area.has("move_cost")
 			cost.text = "魔力 " + BaseNumber.display_text(area.move_cost) if cost.visible else ""
+	SituationAndFlips.sync_situation_and_discard_flips(self)
 
 
 func _bind_pile(pile: Control, back: String, count: int) -> void:
@@ -1726,6 +1660,7 @@ func _open_discard_browser(title: String, personal: bool) -> void:
 
 ## 只读查看与效果选牌分离；复用现有事件卡模板和贴图绑定，不提交任何规则动作。
 func _show_card_browser(title: String, cards: Array, owned: bool = false) -> void:
+	_v2_enhancements.hide_skill_tooltip(self)
 	_hide_event_zoom()
 	var panel := $CardBrowser/Panel
 	_set_text(panel, "Title", "%s · %d" % [title, cards.size()])
@@ -1745,6 +1680,7 @@ func _show_card_browser(title: String, cards: Array, owned: bool = false) -> voi
 	_raise_modal($CardBrowser)
 	_raise_modal(_hover_zoom)
 	_raise_modal(_hover_desc)
+	SituationAndFlips.animate_card_browser_flip_in(self)
 
 
 func _close_card_browser() -> void:
@@ -1887,8 +1823,14 @@ func _scroll_is_animating() -> bool:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_peek.release()
+	elif what == NOTIFICATION_WM_MOUSE_EXIT:
+		_v2_enhancements.on_mouse_exit()
 
 func _input(event: InputEvent) -> void:
+	var interactive_tutorial := get_node_or_null("InteractiveBattleGuide")
+	if interactive_tutorial != null and interactive_tutorial.has_method("handle_input") and interactive_tutorial.handle_input(event):
+		return
+	_v2_enhancements.handle_input(self, event)
 	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		_peek.release()
 	if _card_modification_history_input(event):
@@ -1954,7 +1896,13 @@ func _scroll_target(index: int) -> Rect2:
 		x = SCROLL_MARGIN + index * STRIP_STEP
 		if index > _main_area_index:
 			x += width - narrow
-	return Rect2(Vector2(x, STRIP_TOP), Vector2(width if index == _main_area_index else narrow, 540))
+	var target := Rect2(Vector2(x, STRIP_TOP), Vector2(width if index == _main_area_index else narrow, 540))
+	var inset: float = _v2_enhancements.situation_edge(self) - SCROLL_MARGIN
+	if index <= _main_area_index:
+		target.position.x += inset
+		if index == _main_area_index:
+			target.size.x -= inset
+	return target
 
 
 func _select_scroll(index: int) -> void:
@@ -2067,6 +2015,7 @@ func _bind_strips() -> void:
 		var selected := _main_area_index
 		_main_area_index = -2
 		_select_scroll(selected)
+	_v2_enhancements.sync_piece_deploy(self, view)
 
 
 func _update_event_fan(delta: float, mouse: Vector2) -> void:
@@ -2126,16 +2075,6 @@ func _layout_scroll(strip: Control, openness: float) -> void:
 	for name in ["TitleBg", "Latin", "Name", "More"]:
 		var child := content.get_node(name) as Control
 		child.position.x = (strip.size.x - child.size.x) * 0.5
-	var groups := refs["groups"] as Control
-	var play_rect := _play_area_rect(strip)
-	groups.position = play_rect.position
-	groups.size = play_rect.size
-	_layout_play_groups(groups)
-	# 布局缓存命中或空间过小时也要按本帧卷轴边界更新，避免裁切先画出一帧。
-	if _scroll_is_animating():
-		for grp in groups.get_node("List").get_children():
-			var who := grp.get_node("Who") as Control
-			_update_avatar_scroll_reveal(who, who.get_node("Avatar") as Control)
 	refs["col"].modulate.a = 1.0 - openness
 	var count: int = int(strip.get_meta("location_count", 0))
 	var events := refs["events"] as Control
@@ -2197,6 +2136,16 @@ func _layout_scroll(strip: Control, openness: float) -> void:
 		var expanded := Vector2(event_left + k * lerpf(26.0, fan_step, fan), event_top + k * event_step * (1.0 - fan))
 		card.position = compact.lerp(expanded, openness)
 		card.scale = Vector2.ONE * lerpf(1.0, card_scale, openness)
+	# 席位与事件牌全部定位完成后再算出牌区，避免使用上一帧旧坐标。
+	var groups := refs["groups"] as Control
+	var play_rect := _play_area_rect(strip)
+	groups.position = play_rect.position
+	groups.size = play_rect.size
+	_layout_play_groups(groups)
+	if _scroll_is_animating():
+		for grp in groups.get_node("List").get_children():
+			var who := grp.get_node("Who") as Control
+			_update_avatar_scroll_reveal(who, who.get_node("Avatar") as Control)
 	score.position = Vector2(16, strip.size.y - 48).lerp(Vector2(strip.size.x - 76, 32), openness)
 	# 流动金框按卷轴实际尺寸算周长：布局每次变化（展开/收起/缩放）都同步一次
 	var flow := strip.get_node_or_null("FlowBorder") as Control
@@ -2290,18 +2239,15 @@ func _bind_self() -> void:
 	_bind_avatar(me.get_node("Avatar"), player.get("avatar", ""))
 	TextFit.single_line(me.get_node("PlayerName"), str(player.get("player_name", "")), 12, 10)
 	TextFit.single_line(me.get_node_or_null("Name") as Label, str(player.get("master", {}).get("name", "")), 17, 11)
+	SelfAndRivalsLayout.sync_self_master_and_skills(self)
 
 
 ## ---------- 8 御主卡 ----------
 
 func _bind_master() -> void:
-	_master.show()
-	var master = _pl(_local_player_id).get("master")
-	_set_img(_master, "Frame/Img", str(master.get("_master_card_img")) if master != null else "")
-	var portrait := _master.get_node("Frame/Img") as TextureRect
-	bind_zoom_for_card(portrait, master, "_master_card_img")
-	_apply_master_portrait_crop(portrait, str(master.get("_master_card_img")) if master != null else "")
-	_set_text(_master, "Name", _player_name(_local_player_id))
+	if _master != null:
+		_master.hide()
+	SelfAndRivalsLayout.sync_self_master_and_skills(self)
 
 
 ## 头像裁剪的取景比例：高度取原图的这一比例、顶部留这一比例的空白、宽度按控件宽高比定。
@@ -2388,74 +2334,12 @@ func _bind_hand() -> void:
 ## 水平排布两侧卡组；宽度不足时等距叠放，让首尾恰好贴合可用边界。
 ## 手牌另在御主下方组成抽屉，所有牌共用同一套卡位绑定与点击逻辑。
 func _layout_held_group(entries: Array, template: String, left: float, right: float, group: String) -> void:
-	if entries.is_empty():
-		return
-	var card_size: Vector2 = _tpl.get_node(template).size
-	var ordered: Array = []
-	var groups_by_key: Dictionary = {}
-	for entry: Dictionary in entries:
-		var card = entry.card
-		var visual := _held_visual_data(card)
-		var key: Array = [entry.kind, visual.name, visual.image, visual.back_image, visual.concealed, visual.cost, visual.power, InactiveFrame.inactive(card)]
-		var signature := JSON.stringify(key)
-		if not groups_by_key.has(signature):
-			groups_by_key[signature] = []
-			ordered.append(signature)
-		groups_by_key[signature].append(entry)
-	var arranged: Array = []
-	var gaps: Array = []
-	for signature in ordered:
-		var matching: Array = groups_by_key[signature]
-		for i in range(matching.size()):
-			if not arranged.is_empty():
-				gaps.append(card_size.x * HELD_STACK_GAP_RATIO if group == "zone" and i > 0 else card_size.x)
-			var item: Dictionary = matching[i].duplicate()
-			item["stack_count"] = matching.size() if group == "zone" and i == 0 else 0
-			arranged.append(item)
-	var available := maxf(card_size.x, right - left)
-	var natural_span := 0.0
-	for gap in gaps:
-		natural_span += gap
-	var factor := minf(1.0, maxf(0.0, available - card_size.x) / natural_span) if natural_span > 0.0 else 1.0
-	var width := card_size.x + natural_span * factor
-	var x := left + (available - width) * 0.5
-	var half_span := (width - card_size.x) * 0.5
-	var fan_center := x + half_span
-	var fan_radius := half_span / sin(deg_to_rad(10.0)) if half_span > 0.0 else 0.0
-	for i in range(arranged.size()):
-		if i > 0:
-			x += gaps[i - 1] * factor
-		var entry: Dictionary = arranged[i]
-		var slot := _held_slot(entry.card, template)
-		var rest := Vector2(x, size.y - HELD_VISIBLE_HEIGHT if group == "hand" else size.y - card_size.y - HELD_GAP)
-		var angle := 0.0
-		if group == "hand" and fan_radius > 0.0:
-			# 用同一圆弧决定位置与倾角。
-			angle = asin(clampf((x - fan_center) / fan_radius, -1.0, 1.0))
-			rest.y += fan_radius * (1.0 - cos(angle))
-		# 收起的抽屉只露出牌的上一截：旋转支点取"可见部分的底边"，
-		# 扇形才是绕露出的牌脚展开；用整张牌的底边会把露出的上缘甩向两侧，看起来整排是歪的
-		slot.pivot_offset = Vector2(card_size.x * 0.5, HELD_VISIBLE_HEIGHT) if group == "hand" else Vector2.ZERO
-		if not slot.has_meta("rest_position"):
-			slot.position = rest
-			slot.rotation = angle
-		slot.set_meta("rest_position", rest)
-		# 位置与倾角由 _update_held_cards 同步过渡，避免两个时钟造成牌面歪乱。
-		slot.set_meta("rest_rotation", angle)
-		slot.set_meta("held_group", group)
-		slot.set_meta("held_entry", entry)
-		# 未公开与明暗朝向分离：技能真名未解放时，明置也不向他人公开。
-		# 手牌本来只有自己可见，不标未公开遮罩；由调用方声明最终可见性。
-		var unpublished: bool
-		if network_session != null:
-			unpublished = group == "zone" and _network_presenter.card_unpublished(entry.card)
-		else:
-			#规则要求向他人展示过的牌永久公开：技能牌以曾暴露为唯一身份开关，与真名解放无关
-			unpublished = group == "zone" and not MatchViewBuilder.card_face_visible(entry.card, false)
-		_bind_hand_card(slot, entry.card, entry.kind, entry.count, true, unpublished)
-		var badge := slot.get_node("StackCount") as Label
-		badge.visible = entry.stack_count > 1
-		badge.text = "x%d" % entry.stack_count if badge.visible else ""
+	if group == "zone":
+		_v2_enhancements.layout_zone_flush(self, entries, template, left, right, func(es: Array, tpl: String, l: float, r: float, g: String) -> void:
+			HandAndFieldLayout.layout_group(self, es, tpl, l, r, g)
+		)
+	else:
+		HandAndFieldLayout.layout_group(self, entries, template, left, right, group)
 
 ## 卡面数据适配不参与动作合法性。
 func _held_visual_data(card) -> Dictionary:
@@ -2523,85 +2407,7 @@ static func held_hover_shift(mouse: Vector2, card_center: Vector2) -> Vector2:
 
 ## GUI 的真实命中节点决定悬浮，纯装饰子节点不接收输入。
 func _update_held_cards(delta: float) -> void:
-	var hovered := get_viewport().gui_get_hovered_control()
-	var slots := _hand.get_children()
-	var mouse := get_global_mouse_position()
-	var drawer_bounds := Rect2()
-	var has_hand := false
-	for slot: Control in slots:
-		if slot.get_meta("held_group", "") != "hand":
-			continue
-		var rest: Vector2 = slot.get_meta("rest_position")
-		var area := Rect2(rest.x, size.y - slot.size.y - HELD_GAP, slot.size.x, slot.size.y + HELD_GAP)
-		drawer_bounds = area if not has_hand else drawer_bounds.merge(area)
-		has_hand = true
-	var drawer_over := has_hand and drawer_bounds.has_point(mouse)
-	if not drawer_over and _hand_drawer_open > 0.0 and hovered != null:
-		for slot: Control in slots:
-			if slot.get_meta("held_group", "") == "hand" and (hovered == slot or slot.is_ancestor_of(hovered)):
-				drawer_over = true
-				break
-	_hand_drawer_open = move_toward(_hand_drawer_open, 1.0 if drawer_over else 0.0, delta * HELD_HOVER_SPEED)
-	# 离开悬浮后恢复原始左右叠放次序，否则上一张提到顶层的牌会挡住邻牌。
-	# 手牌整组压在技能卡之上：原实现按 x 降序重排，最左侧的从者技能卡会被抬到最上层，
-	# 手牌就被压在下面（表现为"手牌被从者技能卡挡住"）
-	var by_x := slots.duplicate()
-	by_x.sort_custom(func(a, b): return (a.get_meta("rest_position", Vector2.ZERO) as Vector2).x > (b.get_meta("rest_position", Vector2.ZERO) as Vector2).x)
-	for slot: Control in by_x:
-		if str(slot.get_meta("held_group", "")) != "hand":
-			_hand.move_child(slot, -1)
-	for slot: Control in by_x:
-		if str(slot.get_meta("held_group", "")) == "hand":
-			_hand.move_child(slot, -1)
-	slots = by_x
-	# 同次更新只读一份 actions；不跨刷新缓存动作合法性。
-	var actions: Dictionary = _source.read_actions() if _source != null else {}
-	var group := _read_group_preview()
-	var sig := _held_playable_signature(actions, group)
-	if str(_hand.get_meta("playable_sig", "")) != sig:
-		_hand.set_meta("playable_sig", sig)
-		for slot: Control in slots:
-			if slot.has_meta("card"):
-				var effects := _manual_effects_of(_meta_or(slot, "card", null), actions)
-				slot.set_meta("manual_effects", effects)
-				slot.set_meta("held_playable", _held_card_playable(_meta_or(slot, "card", null), actions, group))
-	for slot: Control in slots:
-		if not slot.has_meta("rest_position"):
-			continue
-		var card = slot.get_meta("card")
-		var input_available := _held_input_available()
-		var playable: bool = bool(slot.get_meta("held_playable", false)) and input_available
-		var manual_available := input_available and not (slot.get_meta("manual_effects", []) as Array).is_empty()
-		_sync_held_affordance_frames(slot, playable, manual_available, group.get("cards", []).has(_held_action_card_id(card)))
-		var over := hovered == slot or (hovered != null and slot.is_ancestor_of(hovered))
-		_update_held_effect_button(slot, over, delta)
-		var is_hand: bool = slot.get_meta("held_group", "") == "hand"
-		var rest: Vector2 = slot.get_meta("rest_position")
-		# 抽屉展开会把整副牌抬起来：这里先算出抬升量，位移用它
-		var drawer_rise: float = _hand_drawer_open * (slot.size.y - HELD_VISIBLE_HEIGHT + HELD_GAP) if is_hand else 0.0
-		slot.set_meta("held_hovered", held_hover_allowed(over, is_hand, _hand_drawer_open))
-		var target := rest
-		var target_scale := Vector2.ONE
-		if is_hand:
-			target.y -= drawer_rise
-			if bool(slot.get_meta("held_hovered", false)):
-				target_scale *= HELD_HOVER_SCALE
-				# 只做有限跟随：原来把牌中心钉死在鼠标上，指针一动整张牌就满屏跑
-				# 基准是牌当前的静止位置（含抽屉上移），所以牌不会离开手牌堆
-				target += held_hover_shift(mouse, target + slot.size * 0.5)
-				# scale 绕 pivot 缩放：放大后补回 pivot 差值，视觉位置才不偏
-				target += slot.pivot_offset * (HELD_HOVER_SCALE - 1.0)
-				target.x = clampf(target.x, 0.0, size.x - slot.size.x * HELD_HOVER_SCALE)
-				target.y = clampf(target.y, 0.0, size.y - slot.size.y * HELD_HOVER_SCALE)
-				_hand.move_child(slot, -1)
-		elif over:
-			target.y -= HELD_GAP
-			_hand.move_child(slot, -1)
-		var weight := 1.0 - exp(-HELD_HOVER_SPEED * delta)
-		slot.position = slot.position.lerp(target, weight)
-		slot.rotation = lerp_angle(slot.rotation, float(slot.get_meta("rest_rotation", 0.0)), weight)
-		slot.scale = slot.scale.lerp(target_scale, weight)
-	(_ops.get_node("PlayButton") as Button).disabled = not _can_confirm_held_cards()
+	HandAndFieldLayout.update_held_cards(self, delta)
 
 
 ## 单张手牌：卡图 + 类别 + 费用/威力角标 + 名字与属性；可出牌呼吸框；
@@ -2632,6 +2438,8 @@ func _bind_effect_button(slot: Control) -> void:
 
 
 func _on_held_card_input(event: InputEvent, slot: Control) -> void:
+	if HandAndFieldLayout.guard_playable_card_click(self, event, slot):
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		return
 	if network_session != null:
@@ -3052,16 +2860,7 @@ func _card_modification_history_input(event: InputEvent) -> bool:
 
 ## 两种意图独立：选牌时金框原位变白；点选发动时紫框原位变白。
 func _sync_held_affordance_frames(node: Control, playable: bool, manual_available: bool, selected: bool) -> void:
-	# 金/白共用同一个节点，保留原位与呼吸相位；发动选择只控制外侧紫/白框。
-	var play_frame := node.get_node("Breath") as Panel
-	var play_style := _meta_or(play_frame, "selected_outline" if selected else "available_outline", null) as StyleBox
-	if play_style != null and play_frame.get_theme_stylebox("panel") != play_style:
-		play_frame.add_theme_stylebox_override("panel", play_style)
-	node.get_node("Selected").hide()
-	_sync_manual_affordance_frame(node, manual_available)
-	play_frame.visible = playable or selected
-	if play_frame.visible and not _breathing.has(play_frame):
-		_breathe(play_frame)
+	HandAndFieldLayout.sync_affordance_frames(self, node, playable, manual_available, selected)
 
 func _sync_manual_affordance_frame(node: Control, manual_available: bool) -> void:
 	var effect_selected := _held_effect_intent_selected(node)
@@ -3607,8 +3406,8 @@ const PRESENTATION_HOLD_OWNER := "board_presentation"
 const PRESENTATION_HOLD_FACTOR := 2.0
 
 func _presentation_busy() -> bool:
-	var banner_visible: bool = _phase_banner != null and _phase_banner.visible
-	return _rival_anim_busy or _phase_anim_busy or banner_visible or _turn_read_remaining > 0.0
+	var banner_visible: bool = _v2_enhancements.is_phase_transition_visible()
+	return _rival_anim_busy or _phase_anim_busy or banner_visible or _v2_enhancements.is_piece_anim_busy() or _v2_enhancements.is_card_play_anim_busy() or _turn_read_remaining > 0.0
 
 ## 会话路径的「行动读条」：(回合, 阶段, 行动者) 变化时开始计时，动画播放期间冻结、播完才继续走；
 ## 只读会话视图，不读全局规则状态。没有行动者（终局/空视图）时读条为 0。
@@ -3619,7 +3418,7 @@ func _tick_session_turn_read(delta: float) -> void:
 	if key != _turn_presentation_key:
 		_turn_presentation_key = key
 		_turn_read_remaining = TURN_ENTRY_SECONDS + TURN_READ_SECONDS if actor >= 0 else 0.0
-	elif not _rival_anim_busy and not _phase_anim_busy and not (_phase_banner != null and _phase_banner.visible):
+	elif not _rival_anim_busy and not _phase_anim_busy and not _v2_enhancements.is_phase_transition_visible() and not _v2_enhancements.is_piece_anim_busy() and not _v2_enhancements.is_card_play_anim_busy():
 		_turn_read_remaining = maxf(0.0, _turn_read_remaining - delta)
 
 func _hold_match_for_presentation(delta: float) -> void:
@@ -3627,7 +3426,7 @@ func _hold_match_for_presentation(delta: float) -> void:
 		return
 	_tick_session_turn_read(delta)
 	var busy: bool = _presentation_busy() and not _is_paused()
-	var limit: float = (PHASE_BANNER_FADE * 2.0 + PHASE_BANNER_HOLD + TURN_ENTRY_SECONDS + TURN_READ_SECONDS + RIVAL_SHIFT_SECONDS + GOLD_FRAME_FLY_SECONDS) * PRESENTATION_HOLD_FACTOR
+	var limit: float = (_v2_enhancements.phase_transition_duration() + _v2_enhancements.card_play_duration() + 0.6 + TURN_ENTRY_SECONDS + TURN_READ_SECONDS + RIVAL_SHIFT_SECONDS + GOLD_FRAME_FLY_SECONDS) * PRESENTATION_HOLD_FACTOR
 	network_session.hold_match_advance(PRESENTATION_HOLD_OWNER, busy, limit)
 
 func _check_effect_prompt() -> void:
@@ -3777,9 +3576,8 @@ func _layout_mana_cost_preview(panel: Control) -> void:
 	if _strips.get_child_count() == 0:
 		return
 	var self_rect := _self.get_global_rect()
-	var master_rect := (_master.get_node("Frame") as Control).get_global_rect()
 	var left := self_rect.end.x + HELD_GAP
-	var right := master_rect.position.x - HELD_GAP
+	var right := size.x * 0.5 - 210.0
 	var scroll_rect := (_strips.get_child(maxi(0, _main_area_index)) as Control).get_global_rect()
 	var skill_top := get_viewport_rect().end.y
 	for slot: Control in _hand.get_children():
@@ -3875,6 +3673,10 @@ func _flush_effect_messages() -> void:
 
 
 func _say_effect_batches(texts: Array) -> void:
+	var is_opening := _source != null and int(_source.read_view().get("round", 1)) <= 1
+	if _opening_digest != null and (is_opening or OpeningDigest.should_fold_batch(texts)):
+		_opening_digest.add_items(texts)
+		return
 	for text: String in texts:
 		_say(text)
 
@@ -4431,46 +4233,7 @@ func _sync_overlay(node: Control, show_overlay: bool, overlay_name: String, colo
 
 # --- 放大 / 说明面板 ---
 func _show_zoom_for(card: Control) -> void:
-	if _native_modal_visible():
-		return
-	if not is_instance_valid(card) or not card.is_visible_in_tree() or bool(card.get_meta("zoom_disabled", true)):
-		return
-	var img_path := str(card.get_meta("zoom_img", ""))
-	if img_path.is_empty() or not LoadHelper.texture_exists(img_path):
-		_hide_event_zoom(false)
-		return
-	var tex: Texture2D = LoadHelper.load_texture(img_path)
-	_hover_zoom_source = card
-	_zoom_hide_remaining = -1.0
-	# 说明面板与放大图共生：放大图换到别的展示位时，上一张牌的说明一起收，
-	# 不让说明停留在已经不再查看的牌上。
-	if _hover_desc != null and _hover_desc.visible and _desc_source_id != card.get_instance_id():
-		_close_card_desc()
-	# 图标左侧常显无背景小字“右键大图查看文字说明”（tscn 的 Hint/DefaultHint）；
-	# 需要额外文字说明的展示位用 zoom_hint 声明（显示在图标右侧），
-	# 没有说明的展示位（title 与 desc 都为空）整组提示都不显示，避免误导。
-	var hint := _hover_zoom.get_node("Hint") as Control
-	var hint_text := str(card.get_meta("zoom_hint", ""))
-	var hint_label := hint.get_node("Text") as Label
-	hint_label.text = hint_text
-	hint_label.visible = not hint_text.is_empty()
-	hint.visible = _can_show_card_desc(card)
-	(_hover_zoom.get_node("BigCard") as TextureRect).texture = tex
-	var vp := get_viewport_rect().size
-	# 提示图标叠在卡图右上角，不再占底部空间
-	var ratio := float(tex.get_width()) / maxf(1.0, tex.get_height())
-	var image_height := minf(ZOOM_PREVIEW_HEIGHT, vp.y - 16.0)
-	var width := minf(image_height * ratio, minf(ZOOM_PREVIEW_MAX_WIDTH, vp.x - 16.0))
-	var height := width / ratio
-	var src_rect := card.get_global_rect()
-	var px := src_rect.end.x + 14.0
-	if px + width > vp.x - 8.0:
-		px = src_rect.position.x - width - 14.0
-	px = clampf(px, 8.0, maxf(8.0, vp.x - width - 8.0))
-	var py := clampf(src_rect.get_center().y - height * 0.5, 8.0, maxf(8.0, vp.y - height - 8.0))
-	_hover_zoom.size = Vector2(width, height)
-	_hover_zoom.global_position = Vector2(px, py)
-	_hover_zoom.show()
+	SituationAndFlips.show_zoom_in_left_red_circle(self, card)
 
 func _hide_event_zoom(also_desc := true) -> void:
 	if _hover_zoom != null:
@@ -5326,8 +5089,7 @@ func _settle_end_command(attempt: Dictionary, ok: bool, reason: String) -> void:
 		refresh_all_ui()
 	_update_end_command_button()
 	_refresh_broadcast_continue()
-	# 部署成功与结束是两条独立权威命令；拒绝、退休、退出均不续发。
-	if ok and attempt.get("kind") == "deploy" and attempt.get("end_after_deploy", false) and attempt.get("epoch") == _battle_command_epoch and _end_command_available():
+	if ok and attempt.get("kind") == "deploy" and attempt.get("end_after_deploy", false) and not get_meta("tutorial_manual_phase", false) and attempt.get("epoch") == _battle_command_epoch and _end_command_available():
 		_submit_battle_command("end_action", {})
 
 func _retire_battle_commands(reason: String) -> void:
@@ -5477,9 +5239,10 @@ func _bind_residue_entries(entries: Array, observer: int, network: bool) -> void
 			pile.set_meta("expanded", false)
 			continue
 		if id == _local_player_id:
-			# 用户标注的右侧空位：提示下沿与技能牌上沿之间，不移动相邻面板。
-			var left := _master.get_rect().end.x + HELD_GAP
-			var right := _ops.get_rect().position.x - HELD_GAP
+			# 提示下沿与技能牌上沿之间的右侧空位，不移动相邻面板。
+			var left := size.x * 0.5 + 210.0
+			var play_btn := _ops.get_node_or_null("PlayButton") as Control
+			var right := (play_btn.get_global_rect().position.x if play_btn != null else _ops.get_rect().position.x) - HELD_GAP
 			var top := ($Hint as Control).get_rect().end.y + 8.0
 			var bottom := size.y - (_tpl.get_node("ZoneCard") as Control).size.y - HELD_GAP * 2.0
 			pile.position = Vector2(left, top)
@@ -5792,8 +5555,10 @@ func _update_fly_sizes(delta: float) -> void:
 			continue
 		# 保险：清掉滞留的飞牌。正常靠 tween 结束时 queue_free，
 		# 但 tween 被打断或帧率极低时它会一直留在满屏飞行层里（看着像"粒子没消失"）
+		if not fc.has_meta("spawn_at"):
+			continue
 		var age: float = Time.get_ticks_msec() / 1000.0 - float(fc.get_meta("spawn_at", 0.0))
-		if age > FLY_SECONDS * 4.0:
+		if age > _v2_enhancements.card_play_duration() * 4.0:
 			fc.queue_free()
 			continue
 		# 飞牌可见性跟随其所属战场：后台战场不可见，但 tween 仍在实时推进时间；
@@ -5801,6 +5566,8 @@ func _update_fly_sizes(delta: float) -> void:
 		var strip_idx: int = int(fc.get_meta("strip_idx", -1))
 		if strip_idx >= 0:
 			fc.visible = _strip_open(_strip_by_index(strip_idx))
+		if fc.has_meta("card_target_size"):
+			continue
 		if _play_card_target_size == Vector2.ZERO:
 			continue
 		if fc.size.distance_to(_play_card_target_size) < 0.5:
@@ -5848,7 +5615,7 @@ func _pump_fly_queue(strip_idx: int) -> void:
 	_fly_busy[strip_idx] = false
 	var left: Array = _fly_queues.get(strip_idx, [])
 	if not left.is_empty():
-		await get_tree().create_timer(FLY_INTERVAL, false).timeout
+		await get_tree().create_timer(_v2_enhancements.card_play_interval(), false).timeout
 		_pump_fly_queue(strip_idx)
 	else:
 		_restore_played_slots(strip_idx)
@@ -5975,45 +5742,7 @@ func _restore_played_slots(strip_idx: int) -> void:
 ## 切换过去时牌已推进到正确的时间位置；落位点每帧朝 slot 当前全局坐标插值，
 ## 这样飞行途中切换战场（卷轴移动）时，飞牌会追着正确落位点而不是飞向旧坐标。
 func _play_takeoff(slot: Control, card, pid: int, strip_idx: int) -> void:
-	if slot == null or not is_instance_valid(slot) or _fly_layer == null:
-		return
-	# 等这一帧的布局跑完再取尺寸：槽位的目标尺寸由布局阶段写入，
-	# 登记入队发生在布局之前，先取会拿到模板尺寸、落位时跳变
-	await get_tree().process_frame
-	if slot == null or not is_instance_valid(slot):
-		return
-	var fly := _spawn("PlayedCard", _fly_layer)
-	var img := fly.get_node("Img") as TextureRect
-	var src_img := slot.get_node("Img") as TextureRect
-	img.texture = src_img.texture      # 直接复用槽位贴图：明置/卡背/压暗都已经处理好
-	fly.size = slot.get_meta("layout_size_target", slot.size)
-	fly.set_meta("spawn_at", Time.get_ticks_msec() / 1000.0)
-	fly.set_meta("strip_idx", strip_idx)
-	var start_pos := _takeoff_origin(pid, card)
-	fly.global_position = start_pos
-	fly.scale = Vector2.ONE * FLY_START_SCALE
-	fly.visible = _strip_open(_strip_by_index(strip_idx))
-	slot.modulate.a = 0.0
-	var tw := create_tween()
-	tw.set_parallel(true)
-	tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	# 位置每帧朝 slot 当前落位点插值：飞行中切换战场时落位点跟着卷轴移动。
-	# 用 instance_from_id 而非直接捕获 slot/fly 引用：槽位在飞行途中可能被刷新释放，
-	# 直接捕获会让 Godot 每帧报 "Lambda capture was freed" 并塞 null
-	var slot_id := slot.get_instance_id()
-	var fly_id := fly.get_instance_id()
-	tw.tween_method(func(t: float) -> void:
-		var s := instance_from_id(slot_id) as Control
-		var f := instance_from_id(fly_id) as Control
-		if is_instance_valid(f) and is_instance_valid(s):
-			f.global_position = start_pos.lerp(s.global_position, t)
-	, 0.0, 1.0, FLY_SECONDS)
-	tw.tween_property(fly, "scale", Vector2.ONE, FLY_SECONDS)
-	await tw.finished
-	if is_instance_valid(fly):
-		fly.queue_free()
-	if is_instance_valid(slot):
-		slot.modulate.a = 1.0
+	await _v2_enhancements.play_card_takeoff(self, _fly_layer, slot, card, pid, strip_idx, _takeoff_origin(pid, card))
 
 
 ## 起飞点：自己的牌从它此刻在自身界面上的位置起飞（手牌或技能区卡位），
@@ -6023,39 +5752,17 @@ func _takeoff_origin(pid: int, card) -> Vector2:
 		for slot in _hand.get_children():
 			if _same_card(_meta_or(slot as Control, "card", null), card):
 				return (slot as Control).get_global_rect().get_center()
-		return (_master as Control).get_global_rect().get_center()
+		var mc := _self.get_node_or_null("MasterCard") as Control
+		return mc.get_global_rect().get_center() if mc != null else _self.get_global_rect().get_center()
 	for rival in _rivals.get_children():
 		if rival is Control and int((rival as Control).get_meta("turn_order_player_id", -1)) == pid:
 			return (rival as Control).get_global_rect().get_center()
 	return (_rivals as Control).get_global_rect().get_center()
 
 
-## 出牌区可用矩形：在卷轴内扣除标题带、事件列、双排席位与设计边距，
-## 得到"已打出牌"能用的空白区。只测量，不改动任何面板自身的位置与尺寸
+## 出牌区可用矩形：委托 HandAndFieldLayout 统一计算，避免重复扣除已隐藏标题与扇开态事件牌。
 func _play_area_rect(strip: Control) -> Rect2:
-	var top := PLAYED_AREA_TOP
-	var name_lbl := strip.get_node_or_null("Main/Name") as Control
-	if name_lbl != null:
-		top = maxf(top, name_lbl.position.y + name_lbl.size.y + 10.0)
-	var left := PLAYED_AREA_MARGIN
-	var events := strip.get_node_or_null("EventIcons") as Control
-	if events != null and events.visible and events.get_child_count() > 0:
-		for event_card: Control in events.get_children():
-			left = maxf(left, event_card.position.x + event_card.size.x * event_card.scale.x + PLAYED_AREA_MARGIN)
-	# 席位只占卷轴左下角：若出牌区起点已经在席位排右缘之外，就不必按席位高度扣减，
-	# 只在横向仍与席位重叠时才让位。这样右侧整条高度都能给出牌区用
-	var seat_right := 0.0
-	var seat_top := strip.size.y - PLAYED_AREA_MARGIN
-	for row_name in ["MeleeScroll", "SeatScroll"]:
-		var sc := strip.get_node_or_null("Seats/" + row_name) as Control
-		if sc != null and sc.visible:
-			seat_right = maxf(seat_right, sc.position.x + sc.size.x)
-			seat_top = minf(seat_top, sc.position.y - PLAYED_AREA_MARGIN)
-	var bottom := strip.size.y - PLAYED_AREA_MARGIN
-	if left < seat_right + PLAYED_AREA_MARGIN:
-		bottom = seat_top
-	var right := strip.size.x - PLAYED_AREA_MARGIN
-	return Rect2(Vector2(left, top), Vector2(maxf(1.0, right - left), maxf(1.0, bottom - top)))
+	return HandAndFieldLayout.play_area_rect(self, strip)
 
 
 ## 卡牌原始宽高比：优先读该排第一张牌的实际纹理，读不到时退回模板比例
@@ -6172,38 +5879,12 @@ func _tween_vec(node: Control, prop: StringName, target: Vector2, key: String, i
 ## 三条互不重叠的可用带：御主左侧、御主上方、御主右侧。
 ## 只让实际碰到席位的带缩短，不把两侧一并截在御主头顶。
 func _played_layout_bands(strip: Control, origin: Vector2, extent: Vector2) -> Array[Rect2]:
-	var master_rect := _master.get_global_rect().grow(HELD_GAP)
-	var left_end := clampf(master_rect.position.x - origin.x, 0.0, extent.x)
-	var right_start := clampf(master_rect.end.x - origin.x, left_end, extent.x)
-	var top_end := clampf(master_rect.position.y - origin.y, 0.0, extent.y)
-	var bands: Array[Rect2] = [
-		Rect2(0, 0, left_end, extent.y),
-		Rect2(left_end, 0, right_start - left_end, top_end),
-		Rect2(right_start, 0, extent.x - right_start, extent.y),
-	]
-	for i in range(bands.size()):
-		for row_name in ["MeleeScroll", "SeatScroll"]:
-			var seat := strip.get_node("Seats/" + row_name) as Control
-			if not seat.visible:
-				continue
-			var obstacle := seat.get_global_rect().grow(PLAYED_AREA_MARGIN)
-			obstacle.position -= origin
-			if bands[i].intersects(obstacle):
-				# 席位仅占左下局部：优先使用席位右缘与御主左缘之间的竖向空间。
-				if i == 0 and obstacle.end.x < bands[i].end.x:
-					var right := bands[i].end.x
-					bands[i].position.x = maxf(bands[i].position.x, obstacle.end.x)
-					bands[i].size.x = right - bands[i].position.x
-				else:
-					bands[i].size.y = maxf(0.0, obstacle.position.y)
-		var pad := minf(PLAYED_AREA_PADDING, minf(bands[i].size.x, bands[i].size.y) * 0.1)
-		bands[i] = bands[i].grow(-pad)
-	return bands
+	return HandAndFieldLayout.full_field_layout_bands(self, strip, origin, extent)
 
 
 ## 取分栏与跨栏逐行布局中能容纳更大卡面的方案。
-func _solve_played_bands(bands: Array[Rect2], units: Array[Vector2], card_aspect := 0.0) -> Dictionary:
-	return preload("res://scripts/game_scene/played_group_layout.gd").solve(self, bands, units, card_aspect)
+func _solve_played_bands(bands: Array[Rect2], units: Array[Vector2], card_aspect := 0.0, max_per_row: int = 3) -> Dictionary:
+	return preload("res://scripts/game_scene/played_group_layout.gd").solve(self, bands, units, card_aspect, max_per_row)
 
 
 func _layout_play_groups(groups: Control) -> void:
@@ -6217,8 +5898,9 @@ func _layout_play_groups(groups: Control) -> void:
 	var base_rect := _play_area_rect(owner_strip)
 	base_rect.size.y = maxf(1.0, owner_strip.size.y - PLAYED_AREA_MARGIN - base_rect.position.y)
 	var button_padding := _played_effect_top_padding()
-	groups.position = base_rect.position - Vector2(0, button_padding)
-	groups.size = base_rect.size + Vector2(0, button_padding)
+	var top_pad := minf(button_padding, maxf(0.0, base_rect.position.y))
+	groups.position = base_rect.position - Vector2(0, top_pad)
+	groups.size = base_rect.size + Vector2(0, top_pad)
 	if groups.size.x <= 1.0 or groups.size.y <= 1.0:
 		return
 	var rows: Array = []
@@ -6252,18 +5934,18 @@ func _layout_play_groups(groups: Control) -> void:
 			var stack_width := aspect + maxf(0.0, counts[i] - 1) * _played_step_ratio(group, counts[i], aspect)
 			var reserve := clampf(float(group.get_meta("collapsed_reserve_ratio")), 0.0, 1.0)
 			units.append(Vector2(lerpf(stack_width, expanded_width, reserve), 1.0 + minf(1.0, expanded_height - 1.0) * reserve))
-	var bands := _played_layout_bands(owner_strip, groups.global_position + Vector2(0, button_padding), base_rect.size)
+	var bands := _played_layout_bands(owner_strip, groups.global_position + Vector2(0, top_pad), base_rect.size)
 	groups.clip_contents = true
 	list.clip_contents = true
 	var max_per_row := maxi(1, int(groups.get_meta("max_groups_per_row")))
 	# 缓存必须包含预留空间与展开行数；换行也会改变统一尺寸。
-	var sig := "%s|%d|%d|%s" % [str(bands), row_count, max_per_row, button_padding]
+	var sig := "%s|%d|%d|%s" % [str(bands), row_count, max_per_row, top_pad]
 	for i in range(row_count):
 		sig += ",%d:%d:%s" % [counts[i], 1 if (rows[i] as Control).has_meta("shown") else 0, str(units[i])]
 	if str(groups.get_meta("layout_sig", "")) == sig:
 		return
 	groups.set_meta("layout_sig", sig)
-	var solution := _solve_played_bands(bands, units, aspect)
+	var solution := _solve_played_bands(bands, units, aspect, max_per_row)
 	var placements: Array[Rect2] = solution.placements
 	if placements.size() != row_count:
 		return
@@ -6297,7 +5979,7 @@ func _layout_play_groups(groups: Control) -> void:
 		var group_height := card_h * units[i].y
 		var grp_w := placements[i].size.x
 		var x := placements[i].position.x
-		var y := placements[i].position.y + button_padding
+		var y := placements[i].position.y + top_pad
 		used_h = maxf(used_h, y + group_height)
 		widest = maxf(widest, x + grp_w)
 

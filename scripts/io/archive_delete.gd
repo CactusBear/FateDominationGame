@@ -3,6 +3,7 @@ extends RefCounted
 ## 单个存档文件的原生身份登记与独占删除。
 ## 只做两件事：identify 登记“卷+文件号”（不占用文件），delete_owned 在写入已关闭后按同一身份删除。
 ## 不授权、不枚举、不解析存档；缺后端、接口不全一律拒绝，绝不退回 DirAccess.remove。
+const Paths = preload("res://server/scripts/recovery_path_safety.gd")
 const BACKEND:StringName = &"FateArchiveDelete"
 var error:String = ""
 
@@ -20,7 +21,9 @@ func _backend() -> Object:
 func identify(approved_root:String, target:String) -> String:
 	var backend:Object = _backend()
 	if backend == null: return ""
-	var result:Variant = backend.call("identify", ProjectSettings.globalize_path(approved_root), ProjectSettings.globalize_path(target))
+	var resolved_root:String = Paths.resolve_trusted_user_root(approved_root)
+	var resolved_target:String = Paths.resolve_trusted_user_root(target)
+	var result:Variant = backend.call("identify", resolved_root if not resolved_root.is_empty() else ProjectSettings.globalize_path(approved_root), resolved_target if not resolved_target.is_empty() else ProjectSettings.globalize_path(target))
 	if not result is Dictionary or result.get("ok") != true or not result.get("identity") is String or result.identity.is_empty():
 		error = "存档身份登记被拒绝：" + str(result.get("stage", "invalid_result") if result is Dictionary else "invalid_result")
 		if result is Dictionary and result.get("stage") == "linked_ancestor":
@@ -33,7 +36,9 @@ func identify(approved_root:String, target:String) -> String:
 func delete_owned(approved_root:String, target:String, expected_identity:String) -> Dictionary:
 	var backend:Object = _backend()
 	if backend == null: return {"ok":false, "stage":"backend_missing", "recovery_required":false, "reason":error}
-	var result:Variant = backend.call("delete_owned", ProjectSettings.globalize_path(approved_root), ProjectSettings.globalize_path(target), expected_identity)
+	var resolved_root:String = Paths.resolve_trusted_user_root(approved_root)
+	var resolved_target:String = Paths.resolve_trusted_user_root(target)
+	var result:Variant = backend.call("delete_owned", resolved_root if not resolved_root.is_empty() else ProjectSettings.globalize_path(approved_root), resolved_target if not resolved_target.is_empty() else ProjectSettings.globalize_path(target), expected_identity)
 	if not result is Dictionary or not result.get("ok") is bool or not result.get("stage") is String or not result.get("recovery_required") is bool:
 		return {"ok":false, "stage":"invalid_result", "recovery_required":false, "reason":"受保护存档删除回执无效"}
 	var receipt:Dictionary = result.duplicate(true)

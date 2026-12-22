@@ -19,7 +19,13 @@ var _font: Font
 var _index := 0
 var _elapsed := 0.0
 var _started := false
+var _award_sound_played := false
 var _portraits: Array[Portrait] = []
+
+func _play_sfx(sfx_id: String, overrides: Dictionary = {}) -> void:
+	var mgr := get_node_or_null("/root/SfxManager")
+	if mgr != null and mgr.has_method("play"):
+		mgr.call("play", sfx_id, overrides)
 
 func play(strips: Control, select: Callable, previous: int, details: Dictionary, font: Font, player_name: Callable) -> void:
 	name = "ScoreReveal"
@@ -38,8 +44,12 @@ func play(strips: Control, select: Callable, previous: int, details: Dictionary,
 	skip.size = Vector2(150, 58)
 	add_child(skip)
 	skip.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT, PRESET_MODE_KEEP_SIZE, 44)
-	skip.pressed.connect(finished.emit)
+	skip.pressed.connect(func() -> void:
+		_play_sfx(SfxIds.UI_CONFIRM_SFX)
+		finished.emit()
+	)
 	_elapsed = -INTRO
+	_play_sfx(SfxIds.PHASE_BATTLE, {"volume_db": -2.5})
 
 func _process(delta: float) -> void:
 	if is_queued_for_deletion(): return
@@ -55,8 +65,15 @@ func _process(delta: float) -> void:
 	if _elapsed < OPEN: return
 	if not _started:
 		_started = true
+		_award_sound_played = false
 		_focus_players(_strips.get_child(_index))
+		if not _portraits.is_empty():
+			_play_sfx(SfxIds.CARD_FLIP, {"volume_db": -2.0})
 	var time := (_elapsed - OPEN) * REVEAL_SPEED
+	if not _portraits.is_empty() and not _award_sound_played and time > 0.84:
+		_award_sound_played = true
+		_play_sfx(SfxIds.BUFF_SCORE)
+		# 逐区揭晓只播得分提示音；整轮战报的胜负曲与 BGM 在进入战报界面后统一播放。
 	if time >= (EMPTY_HOLD if _portraits.is_empty() else SCORE_HOLD):
 		_release_portraits()
 		_index += 1

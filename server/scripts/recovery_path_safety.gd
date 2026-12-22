@@ -69,16 +69,20 @@ static func contained(root:String, path:String) -> bool:
 static func checked(root:String, path:String, allow_missing:bool = false) -> bool:
 	if not contained(root, path): return false
 	var target:String = absolute(path)
+	var authorized_root:String = absolute(root)
+	if target.is_empty() or authorized_root.is_empty(): return false
 	var filesystem_root:String = "/"
 	if target.length() >= 3 and target[1] == ":" and target[2] == "/":
 		filesystem_root = target.substr(0, 3)
 	# 一个调用内只打开文件系统根；不持有跨调用批准或 DirAccess。
 	var directory := DirAccess.open(filesystem_root)
 	if directory == null: return false
+	var trusted_user_root:String = absolute(OS.get_user_data_dir().replace("\\", "/"))
 	var current:String = target
 	while current != filesystem_root:
+		var same_trusted_user_root:bool = not trusted_user_root.is_empty() and same(current, trusted_user_root) and contained(trusted_user_root, authorized_root)
 		# 绝对路径是 API 原生支持的，不拼接、不修复、不解析链接。
-		if directory.is_link(current): return false
+		if directory.is_link(current) and not same_trusted_user_root: return false
 		if not allow_missing and not directory.file_exists(current) and not directory.dir_exists(current):
 			return false
 		var parent:String = current.get_base_dir()
@@ -86,7 +90,7 @@ static func checked(root:String, path:String, allow_missing:bool = false) -> boo
 		if parent == current or parent.is_empty(): return false
 		current = parent
 	# 保留授权根必须存在；根本身也不省略检查。
-	return not directory.is_link(filesystem_root) and directory.dir_exists(absolute(root)) and not target.is_empty()
+	return not directory.is_link(filesystem_root) and directory.dir_exists(authorized_root)
 
 static func tree(root:String, directory:String, remaining:Array, depth:int = 0, maintenance:Callable = Callable()) -> bool:
 	if maintenance.is_valid(): maintenance.call()
@@ -110,3 +114,23 @@ static func tree(root:String, directory:String, remaining:Array, depth:int = 0, 
 		name = dir.get_next()
 	dir.list_dir_end()
 	return true
+## 若传入路径位于本机 user:// 之下，且系统把 OS.get_user_data_dir() 重定向为目录联接/符号链接（例如 AppData\Roaming\FateDomination -> E:\...），
+## 将该受信根前缀展开为其无重解析点的真实物理目录，使原生 C++ GDExtension（拒绝任何重解析点祖先）与 GDScript 落到同一真实磁盘路径。
+static func resolve_trusted_user_root(path:String) -> String:
+	var canonical:String = absolute(path)
+	if canonical.is_empty(): return ""
+	var user_root:String = absolute(OS.get_user_data_dir().replace("\\", "/"))
+	if user_root.is_empty() or not contained(user_root, canonical): return canonical
+	var fs_root:String = "/"
+	if user_root.length() >= 3 and user_root[1] == ":" and user_root[2] == "/":
+		fs_root = user_root.substr(0, 3)
+	var dir := DirAccess.open(fs_root)
+	if dir == null or not dir.is_link(user_root): return canonical
+	var link_target:String = dir.read_link(user_root).replace("\\", "/")
+	if link_target.begins_with("//?/"): link_target = link_target.substr(4)
+	elif link_target.begins_with("/??/"): link_target = link_target.substr(4)
+	var resolved_root:String = absolute(link_target)
+	if resolved_root.is_empty(): return canonical
+	if same(canonical, user_root): return resolved_root
+	var suffix:String = canonical.substr(user_root.trim_suffix("/").length())
+	return absolute(resolved_root.trim_suffix("/") + suffix)

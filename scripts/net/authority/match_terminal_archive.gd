@@ -27,8 +27,8 @@ static func settle(host) -> Dictionary:
 		host._terminal_archive_result = {"ok": false, "code": "archive_error", "reason": replay.error}
 		host._terminal_archive_settled = true
 		return host._terminal_archive_result
-	var cleaned:bool = replay.may_clean
-	if replay.may_clean:
+	var cleaned:bool = replay.may_clean and replay.lease.verify_read()
+	if cleaned:
 		var owned := preload("res://scripts/io/archive_delete.gd").new()
 		for claim in [host.recorder.retained_copy_claim, host.archive_claim]:
 			if claim.is_empty(): continue

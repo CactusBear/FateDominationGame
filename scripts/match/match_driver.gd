@@ -28,6 +28,8 @@ var _effect_force_map: Dictionary = {}
 var ai_search_budget: int = GroupSearchRef.NODE_BUDGET
 var ai_search_timeout_usec: int = GroupSearchRef.TIMEOUT_USEC
 var ai_fast_mode: bool = false
+## 教学模式下关闭人类席位的无动作自动结束阶段，让玩家自行阅读当前局面并点击「结束阶段」。
+var auto_end_human_phase: bool = true
 
 func _init(seat_table = null, captured_context: SessionContext = null) -> void:
 	if seat_table != null:
@@ -190,7 +192,7 @@ func prepare_step(delta: float) -> String:
 	_cooldown = step_interval
 	if seats.is_ai(id) and ai_fast_mode:
 		return "ai_turn"
-	if _has_no_available_action(id):
+	if (seats.is_ai(id) or auto_end_human_phase) and _has_no_available_action(id):
 		return "end_current_player_action"
 	return "ai_turn" if seats.is_ai(id) else ""
 

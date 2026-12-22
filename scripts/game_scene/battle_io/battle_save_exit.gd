@@ -44,12 +44,14 @@ var _leaving:bool = false
 var _last_notice:String = ""
 var _dismissed:String = ""
 const CloseGuard = preload("res://scripts/system/global/window_close_guard.gd")
+var _owner_force = preload("res://scripts/game_scene/battle_io/battle_owner_force_exit_ui.gd").new()
 var _attempted_vote:String = ""
 
 func _enter_tree() -> void:
 	CloseGuard.acquire(get_tree(), self)
 
 func _exit_tree() -> void:
+	_owner_force.cleanup()
 	if is_instance_valid(_overlay_layer):
 		_overlay_layer.queue_free()
 	CloseGuard.release(get_tree(), self)
@@ -70,8 +72,6 @@ func configure(board:Control, session, menu:Control) -> void:
 	_session = weakref(session)
 	name = "SaveExitVote"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# 独立高优先级 CanvasLayer（layer=120 > NetworkChoices 90 > ModalLayer 0），
-	# 彻底隔离 $ModalLayer 内效果弹窗/暂停菜单的 move_to_front() 抢鼠标。
 	_overlay_layer = CanvasLayer.new()
 	_overlay_layer.name = "SaveExitLayer"
 	_overlay_layer.layer = 120
@@ -143,6 +143,7 @@ func configure(board:Control, session, menu:Control) -> void:
 		if action == &"leave_unsaved": _leave_choice(false))
 	menu.get_node("Box/BtnMainMenu").pressed.connect(_ask_leave.bind(false))
 	menu.get_node("Box/BtnQuit").pressed.connect(_ask_leave.bind(true))
+	_owner_force.attach_to_battle_menu(self, board, session, menu, _overlay_layer)
 	session.request_completed.connect(_leave_request_completed)
 	session.request_rejected.connect(_leave_request_rejected)
 	session.request_associations_invalidated.connect(_leave_requests_invalidated)
@@ -318,7 +319,6 @@ func _vote() -> Dictionary:
 
 func _dismiss_notice() -> void:
 	var session = _session.get_ref() if _session != null else null
-	# 清理失败时先展示原因，确认后仍按请求回主菜单或退出应用。
 	if has_confirmed_unsaved_leave() or (session != null and session.local_solo and not session.read_discard_report().is_empty()):
 		var board = _board.get_ref()
 		if board != null: _leave(board)
@@ -338,7 +338,7 @@ func _confirm_force(quit_app:bool, reason:String) -> void:
 	_leave_prompt.hide()
 	_force_prompt.title = "强制退出游戏" if quit_app else "强制返回主菜单"
 	_force_prompt.ok_button_text = _force_prompt.title
-	_force_prompt.dialog_text = reason + "\n只离开本机，不代替其他玩家投票，未保存的进度可能丢失。\n若本机托管房间，其他玩家可能断线。"
+	_force_prompt.dialog_text = reason + "\n只离开本机，未保存进度可能丢失；若本机托管房间，其他玩家将断线。"
 	_confirmed_target_quit = quit_app
 	_force_prompt.popup_centered()
 
@@ -351,7 +351,10 @@ func _process(delta:float) -> void:
 	var session = _session.get_ref()
 	var board = _board.get_ref()
 	if session == null or board == null: return
-	# 作废结束后权威不再发布战局动作；最终回执优先于最后一帧的 saving/paused。
+	_owner_force.sync_button_state()
+	if not session.local_solo and not has_confirmed_unsaved_leave() and session.view.get("phase") == "lobby" and session.read_match().is_empty():
+		_set_overlay_visible(false)
+		return
 	var discard_report:Dictionary = session.read_discard_report()
 	var confirmed_leave := has_confirmed_unsaved_leave()
 	if confirmed_leave and discard_report.ok:
@@ -454,7 +457,6 @@ func _confirm_close(session, board, vote:Dictionary) -> void:
 			_leave(board)
 		elif not status.is_empty(): _last_notice = str(status.get("reason", "退出结果未知"))
 	elif not session._host:
-		# 客机仅结束自己的连接；不声明或执行远端进程释放。
 		_leave(board)
 
 func _leave(board) -> void:

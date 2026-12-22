@@ -128,10 +128,10 @@ script = ExtResource("3")
 
 [node name="PreviousPortrait" type="TextureRect" parent="Stage"]
 layout_mode = 0
-offset_left = 740.0
+offset_left = 763.0
 offset_top = 185.0
-offset_right = 1180.0
-offset_bottom = 735.0
+offset_right = 1157.0
+offset_bottom = 737.0
 mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5
@@ -139,10 +139,10 @@ modulate = Color(1, 1, 1, 0)
 
 [node name="Portrait" type="TextureRect" parent="Stage"]
 layout_mode = 0
-offset_left = 740.0
+offset_left = 763.0
 offset_top = 185.0
-offset_right = 1180.0
-offset_bottom = 735.0
+offset_right = 1157.0
+offset_bottom = 737.0
 mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5

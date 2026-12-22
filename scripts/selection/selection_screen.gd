@@ -10,6 +10,9 @@ const SUMMON_SCENE = preload("res://assets/scenes/selection_room/summoning.tscn"
 const DICE_ORDER_SCENE = preload("res://assets/scenes/selection_room/dice_order.tscn")
 const ArtResolver = preload("res://scripts/selection/visual/selection_art_resolver.gd")
 const LoadingOverlay = preload("res://scripts/selection/visual/battle_loading_overlay.gd")
+const InteractiveSelectionGuide = preload("res://scripts/selection/tutorial/interactive_selection_guide.gd")
+const TutorialPreset = preload("res://scripts/selection/tutorial/tutorial_preset.gd")
+const RuleRandom = preload("res://scripts/match/rule_random.gd")
 
 @onready var mode_picker: OptionButton = %Mode
 @onready var player_count: SpinBox = %Players
@@ -33,12 +36,16 @@ var _refresh_elapsed := 0.0
 var _active_view: Node = null
 var _stage := "setup"
 var _entering_battle := false
+var _interactive_guide: Control
 @export var roster_refresh_seconds := 1.0
 @export var tutorial := false
 const TUTORIAL_SEATS := 7
 
 func _ready() -> void:
 	if tutorial:
+		_interactive_guide = InteractiveSelectionGuide.new()
+		add_child(_interactive_guide)
+		_interactive_guide.setup(self)
 		$SetupLayer/Card/Content/Header/Title.text = "新手教程 · 七人单机"
 		$SetupLayer/Card/Content/Header/Subtitle.text = "战斗比威力　夺杯看累计战果"
 		mode_picker.disabled = true
@@ -158,10 +165,13 @@ func begin_selection() -> bool:
 		status.text = session.error
 		session = null
 		return false
-	# 合法本地 setup 后、任何选主前声明；复用可信启动边界，不在抽取口补种子。
-	if not GameStart.declare_local_random_stream():
-		session = null
-		return false
+	if tutorial:
+		RuleRandom.start_seed(TutorialPreset.MATCH_SEED)
+	else:
+		# 合法本地 setup 后、任何选主前声明；复用可信启动边界，不在抽取口补种子。
+		if not GameStart.declare_local_random_stream():
+			session = null
+			return false
 	_pick_order = session.player_ids.duplicate()
 	_next_player = 0
 	_enter_ritual_dice()
@@ -181,12 +191,16 @@ func _enter_ritual_dice() -> void:
 			"name": _local_player_label(int(pid)),
 			"ai": int(pid) != GameData.player_id,
 		})
-	view.configure(dice_players, {
+	var dice_opts := {
 		"local_player_id": GameData.player_id,
 		"remote_mode": false,
-		"can_proceed": false,
-		"auto_proceed_seconds": 1.5,
-	})
+		"can_proceed": tutorial,
+		"proceed_text": "继续 · 前往御主选取",
+		"auto_proceed_seconds": 0.0 if tutorial else 1.5,
+	}
+	if tutorial:
+		dice_opts["target_values"] = TutorialPreset.dice_target_values(session.player_ids, GameData.player_id)
+	view.configure(dice_players, dice_opts)
 	view.turn_order_decided.connect(func(order: Array):
 		if session != null:
 			_pick_order = order.duplicate()
@@ -231,13 +245,17 @@ func _enter_ritual_master_select() -> void:
 	for pid in _pick_order:
 		var lbl := _local_player_label(int(pid))
 		order_names.append(("▶ " + lbl) if int(pid) == current_id else lbl)
-	view.configure(entries, taken, {
+	var master_opts := {
 		"title": "%s · 御主选取（第 %d / %d 手）" % [_local_player_label(current_id), _next_player + 1, _pick_order.size()],
 		"subtitle": "选主顺位：" + " → ".join(order_names),
 		"hint": "排在你前面的 AI 已完成选取，标有「已选」的御主不可重复选择。" if not taken_owners.is_empty() else "你是第 1 顺位，优先选择你的御主！",
 		"taken_owners": taken_owners,
 		"confirm_text": "确认御主",
-	})
+	}
+	if tutorial:
+		master_opts["initial_master_id"] = TutorialPreset.PLAYER_MASTER
+		master_opts["hint"] = "教学预设：卫宫士郎"
+	view.configure(entries, taken, master_opts)
 	view.master_selected.connect(_on_visual_master_selected.bind(current_id))
 
 func _on_visual_master_selected(master_id: String, current_id: int) -> void:
@@ -257,6 +275,8 @@ func _on_visual_master_selected(master_id: String, current_id: int) -> void:
 	if session == null:
 		return
 	if session.is_complete():
+		if tutorial:
+			TutorialPreset.apply_fixed_servants(session, GameData.player_id, GameStart.get_servants_can_use())
 		_enter_ritual_summon()
 	else:
 		_enter_ritual_master_select()
@@ -266,7 +286,7 @@ func _advance_bots() -> void:
 		var bot_id: int = int(_pick_order[_next_player])
 		if bot_id == GameData.player_id:
 			break
-		var master = _bot.pick_master(session, bot_id)
+		var master = TutorialPreset.pick_bot_master(session, bot_id, GameData.player_id) if tutorial else _bot.pick_master(session, bot_id)
 		if master == null or not session.choose_master(bot_id, master):
 			status.text = "AI 无法选择御主：" + session.error
 			_return_to_setup()
@@ -286,10 +306,10 @@ func _enter_ritual_summon() -> void:
 	view.configure({
 		"servant_texture": servant_tex,
 		"servant_title": servant_title,
-		"status_text": "全员御主选定完毕 · 点击召唤你的从者",
+		"status_text": "全员御主选定完毕 · 点击召唤与你并肩作战的从者" if tutorial else "全员御主选定完毕 · 点击召唤你的从者",
 		"continue_text": "立即进入战局",
 		"auto_transition_to_waiting": false,
-		"auto_continue_seconds": 1.8,
+		"auto_continue_seconds": 0.0 if tutorial else 1.8,
 	})
 	view.continue_requested.connect(enter_battle)
 
@@ -314,6 +334,8 @@ func enter_battle() -> void:
 	if is_instance_valid(overlay):
 		overlay.set_status("正在初始化本机对局与存档…", 0.22)
 		await overlay.ensure_rendered()
+	if tutorial:
+		RuleRandom.start_seed(TutorialPreset.MATCH_SEED)
 	var room = LocalRoom.new()
 	var local_session = room.open(session, GameData.player_id, _local_player_label(GameData.player_id), {"selection_mode": str(modes[mode_picker.selected].get("id", ""))})
 	if local_session == null:
@@ -322,6 +344,8 @@ func enter_battle() -> void:
 		status.text = "阵容无效或对局已经启动" if room.error.is_empty() else room.error
 		_return_to_setup()
 		return
+	if tutorial and local_session.match_authority != null and local_session.match_authority.driver != null:
+		local_session.match_authority.driver.auto_end_human_phase = false
 	var board_scene: PackedScene = await overlay.load_scene_threaded(BATTLE_SCENE, "正在加载战板场景…", 0.45, 0.88) if is_instance_valid(overlay) else load(BATTLE_SCENE) as PackedScene
 	if board_scene == null:
 		local_session.close()
@@ -338,6 +362,7 @@ func enter_battle() -> void:
 	tree.root.add_child(board)
 	tree.current_scene = board
 	if tutorial:
+		board.set_meta("tutorial_manual_phase", true)
 		board.add_child(preload("res://scripts/game_scene/tutorial/guide.gd").new())
 	if is_instance_valid(overlay):
 		overlay.finish_and_fade(2)

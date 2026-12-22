@@ -2,6 +2,7 @@ extends RefCounted
 
 var max_clients: int = 96
 var accepting_rooms:bool = true
+var relay_enabled:bool = true
 var max_rooms: int = 16
 var rooms_per_ip:int = 16
 var max_packet_bytes: int = 256 * 1024
@@ -151,8 +152,11 @@ func _handle(id: int, message: Dictionary) -> void:
 	keys.sort()
 	match message.get("kind"):
 		"service_info":
-			if keys == ["kind"]: _send(id,{"kind":"fatedom_service","version":1})
+			if keys == ["kind"]: _send(id,{"kind":"fatedom_service","version":1,"relay":relay_enabled})
 		"create":
+			if not relay_enabled:
+				_reject(id, "此服务端未开放信令直连")
+				return
 			if keys != ["kind"] or not client.room.is_empty() or _rooms.size() >= max_rooms:
 				_reject(id, "不能创建信令房间")
 				return
@@ -188,6 +192,9 @@ func _handle(id: int, message: Dictionary) -> void:
 			for member in _clients.values():
 				if member.room == previous: member.room = next
 		"join":
+			if not relay_enabled:
+				_reject(id, "此服务端未开放信令直连")
+				return
 			var now := Time.get_ticks_msec()
 			var attempt:Dictionary = _wrong_codes.get(client.address,{})
 			if attempt.get("until",0)>now and attempt.get("count",0)>=12:

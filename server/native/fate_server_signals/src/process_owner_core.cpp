@@ -12,6 +12,8 @@
 #endif
 #include <windows.h>
 #include <bcrypt.h>
+#elif defined(__APPLE__)
+#include "process_owner_macos.hpp"
 #else
 #include <fcntl.h>
 #include <poll.h>
@@ -30,6 +32,8 @@ static std::string new_token() {
     std::array<unsigned char, 16> bytes{};
 #ifdef _WIN32
     if (BCryptGenRandom(nullptr, bytes.data(), static_cast<ULONG>(bytes.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return {};
+#elif defined(__APPLE__)
+    arc4random_buf(bytes.data(), bytes.size());
 #else
     size_t offset = 0;
     while (offset < bytes.size()) {
@@ -82,7 +86,7 @@ static void retire_created_root(HANDLE process, HANDLE thread) {
     if (thread && thread != INVALID_HANDLE_VALUE) CloseHandle(thread);
     if (process && process != INVALID_HANDLE_VALUE) CloseHandle(process);
 }
-#else
+#elif !defined(__APPLE__)
 static int wait_readable(int fd, int timeout_ms) {
     auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     pollfd descriptor{fd, POLLIN, 0};
@@ -117,6 +121,8 @@ static bool send_pidfd(int fd, int signal) {
 bool ProcessOwner::available() const {
 #ifdef _WIN32
     return !new_token().empty();
+#elif defined(__APPLE__)
+    return mac_owner::available();
 #elif defined(__linux__)
 #ifdef SYS_clone3
     errno = 0;
@@ -192,6 +198,12 @@ ProcessOwner::Spawn ProcessOwner::spawn(const std::string &executable, const std
         entries.erase(inserted.first);
         return result;
     }
+#elif defined(__APPLE__)
+    auto &entry = slot->second;
+    if (!mac_owner::spawn(executable, args, entry.pid, entry.handle, entry.control)) {
+        entries.erase(slot);
+        return result;
+    }
 #else
     std::vector<char *> argv;
     argv.push_back(const_cast<char *>(executable.c_str()));
@@ -250,6 +262,8 @@ ProcessOwner::State ProcessOwner::inspect(const Entry &entry) {
 #ifdef _WIN32
     DWORD status = WaitForSingleObject(reinterpret_cast<HANDLE>(entry.handle), 0);
     return status == WAIT_OBJECT_0 ? EXITED : status == WAIT_TIMEOUT ? RUNNING : UNKNOWN;
+#elif defined(__APPLE__)
+    return mac_owner::observe(entry.pid, entry.handle, entry.exited, 0);
 #else
     pollfd descriptor{static_cast<int>(entry.handle), POLLIN, 0};
     int status;
@@ -283,6 +297,9 @@ bool ProcessOwner::stop(const Entry &entry) {
     HANDLE handle = reinterpret_cast<HANDLE>(entry.handle);
     if (!TerminateProcess(handle, 1) && inspect(entry) != EXITED) return false;
     return WaitForSingleObject(handle, 5000) == WAIT_OBJECT_0;
+#elif defined(__APPLE__)
+    if (!mac_owner::send_command(entry.control, mac_owner::stop_command)) return inspect(entry) == EXITED;
+    return mac_owner::observe(entry.pid, entry.handle, entry.exited, 5000) == EXITED;
 #else
     int fd = static_cast<int>(entry.handle);
     if (!send_pidfd(fd, SIGKILL) && inspect(entry) != EXITED) return false;
@@ -298,6 +315,9 @@ void ProcessOwner::dispose(const Entry &entry) {
 #ifdef _WIN32
     if (entry.thread) CloseHandle(reinterpret_cast<HANDLE>(entry.thread));
     CloseHandle(reinterpret_cast<HANDLE>(entry.handle));
+#elif defined(__APPLE__)
+    close(entry.control);
+    close(static_cast<int>(entry.handle));
 #else
     siginfo_t info{};
     while (waitid(static_cast<idtype_t>(3), static_cast<id_t>(entry.handle), &info, WEXITED | WNOHANG) < 0 && errno == EINTR) {}

@@ -65,6 +65,8 @@ static func public_room_request(source: Dictionary) -> Dictionary:
 			"match_exit_start", "match_save_start", "match_discard_start", "match_exit_answer", "match_exit_cancel":
 				result["args"] = source.args.duplicate(true)
 				return result
+			"match_owner_force_exit": pass
+			"match_chat": allowed_args = ["text"]
 			"guard_continue", "guard_skip", "guard_restart", "guard_lobby": allowed_args = ["view_seq"]
 			"blob_request": allowed_args = ["key", "offset"]
 			"ready": allowed_args = ["ready"]

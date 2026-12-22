@@ -8,13 +8,18 @@ const ContentEnvironmentScope = preload("res://scripts/system/global/content_env
 const RestoreOps = preload("res://scripts/net/session/lobby_session_restore_ops.gd")
 const RecoveryLoader = preload("res://scripts/net/session/recovery_state_loader.gd")
 const LobbyMatchProjection = preload("res://scripts/net/session/lobby_match_projection.gd")
+const RecoveryWriter = preload("res://scripts/net/session/lobby_session_recovery_writer.gd")
+const OwnerForceExit = preload("res://scripts/net/session/match_owner_force_exit.gd")
+const MatchChatChannel = preload("res://scripts/net/session/match_chat_channel.gd")
 const RECOVERY_SCHEMA_VERSION:int = 2
 const APPROVED_DATA_SNAPSHOT_VERSION:int = 1
 const MATCH_COMMAND_RESULT_VERSION:int = 1
-const MATCH_RECEIPT_REQUEST_KINDS = ["match_command", "broadcast_confirm_absent", "match_finished_lobby", "match_exit_start", "match_save_start", "local_leave_unsaved", "match_discard_start", "match_exit_answer", "match_exit_cancel"]
+const MATCH_RECEIPT_REQUEST_KINDS = ["match_command", "broadcast_confirm_absent", "match_finished_lobby", "match_owner_force_exit", "match_exit_start", "match_save_start", "local_leave_unsaved", "match_discard_start", "match_exit_answer", "match_exit_cancel"]
 const RESTORE_COMMAND_REFUSAL := "对局正在切换，本次未执行"
 var match_exit = preload("res://scripts/net/session/match_exit_coordinator.gd").new()
 signal changed
+signal chat_received(entry: Dictionary)
+var chat_history: Array = []
 signal feedback_result(id:String, ok:bool)
 var feedback_instance := ''
 var _feedback = preload("res://scripts/feedback/feedback_protocol.gd").new()
@@ -753,6 +758,7 @@ func close() -> void:
 	room = Room.new()
 	selection = preload("res://scripts/net/authority/selection_authority.gd").new()
 	selection_view.clear()
+	chat_history.clear()
 	match_authority = preload("res://scripts/net/authority/match_authority.gd").new()
 	_match_inbox.reset()
 	_selection_config.clear()
@@ -953,6 +959,10 @@ func _receive(sender: int, message: Dictionary) -> void:
 			return
 		if _match_inbox.receive(message):
 			return
+		if message.get("kind") == "room_chat":
+			if MatchChatChannel.append_client_entry(chat_history, message):
+				chat_received.emit(chat_history.back())
+			return
 		var blob_result: Dictionary = blobs.receive_client(sender, message)
 		if blob_result.handled:
 			if blob_result.has("error"):
@@ -1034,6 +1044,18 @@ func _receive(sender: int, message: Dictionary) -> void:
 		return
 	if match_exit.blocked() and (message.kind in ["match_command", "match_finished_lobby", "broadcast_confirm_absent"] or _host_guard_inbox.handles(message.kind)):
 		_reject_request(connection, sender, message, "保存退出投票期间对局已暂停")
+		return
+	if message.kind == "match_owner_force_exit":
+		var force_res: Dictionary = OwnerForceExit.execute_authority_force_exit(self, sender, args)
+		if not force_res.ok:
+			_reject_request(connection, sender, message, str(force_res.reason))
+		else:
+			_deliver_match_result(connection, message.seq, true, str(force_res.reason))
+		return
+	if message.kind == "match_chat":
+		var chat_res: Dictionary = MatchChatChannel.forward_on_authority(self, sender, args)
+		if not chat_res.ok:
+			_fail(sender, str(chat_res.reason), _request_sequence(message))
 		return
 	# 全局授权顺序仍在上方；模块只收到已认证且在线的稳定成员编号。
 	if _host_room_inbox.handles(message.kind):
@@ -1836,95 +1858,11 @@ func decode_approved_data_snapshot(value:Variant) -> Dictionary:
 
 
 func _persist_recovery_state() -> bool:
-	if recovery_state_path.is_empty() or not _host: return false
-	var temporary:String = recovery_state_path + ".%d.tmp" % OS.get_process_id()
-	var paths = preload("res://server/scripts/recovery_path_safety.gd")
-	var directory:String = recovery_state_path.get_base_dir()
-	if not paths.checked(directory, recovery_state_path, true) or not paths.checked(directory, temporary, true):
-		_report_recovery_save_failure("path")
-		return false
-	var snapshot:Dictionary = room.snapshot()
-	if snapshot.settings.has("runtime_guard"):
-		snapshot.settings.runtime_guard = preload("res://scripts/match/rule_budget.gd").encode_json_config(snapshot.settings.runtime_guard)
-	var bindings:Dictionary = _recovery_bindings.duplicate()
-	var seat_kinds:Dictionary = _recovery_seat_kinds.duplicate()
-	if match_authority.started:
-		bindings = match_authority.controllers.duplicate()
-		if match_authority.recorder == null or not match_authority.recorder.initial.get("seat_kinds") is Dictionary:
-			_report_recovery_save_failure("seat")
-			return false
-		seat_kinds = match_authority.recorder.initial.seat_kinds.duplicate()
-	# 只保存存档显式类型；用同一 JSON 解码契约校验，失败不打开或覆盖恢复文件。
-	var seat_state:Dictionary = JSON.parse_string(JSON.stringify({"room":snapshot, "bindings":bindings, "seat_kinds":seat_kinds}))
-	var decoded_seats:Dictionary = preload("res://scripts/net/session/recovery_seat_json.gd").decode(seat_state)
-	if not decoded_seats.ok:
-		error = decoded_seats.error
-		_report_recovery_save_failure("seat")
-		return false
-	var approved:Dictionary = decode_approved_data_snapshot({"version":APPROVED_DATA_SNAPSHOT_VERSION, "revision":data_revision, "files":room_files.duplicate(true)})
-	if not approved.ok or (snapshot.phase in ["playing", "restoring"] and approved.snapshot.files.is_empty()):
-		error = "恢复状态缺少有效已采用数据快照"
-		_report_recovery_save_failure("snapshot")
-		return false
-	if authority_host_mode in ["lan","p2p","dedicated"] and match_authority.started and match_authority.recorder != null:
-		var recorder = match_authority.recorder
-		if recorder == null or not recorder.save.is_open():
-			_report_recovery_save_failure("snapshot")
-			return false
-		# 恢复身份作为附属记录写进存档文件（D90.19-47），每份存档只写一次；JSON 往返保持与旧 restore-identity.json 相同的数据形状。
-		if _archive_identity_path != recorder.save.path:
-			var identity_state:Dictionary = {"room":snapshot,"bindings":bindings,"seat_kinds":seat_kinds,"identity_binding_required":_identity_binding_required,"member_identities":_member_identities.duplicate(),"resume_hashes":_resume_hashes.duplicate(),"resume_previous":_resume_previous.duplicate(),"inheritance_sequences":_inheritance_sequences.duplicate(),"inheritance_audit":_inheritance_audit.duplicate(true),"approved_data_snapshot":approved.snapshot}
-			var record = JSON.parse_string(JSON.stringify(identity_state))
-			record["kind"] = RESTORE_IDENTITY_KIND
-			if not recorder.append_side_record(record) or not recorder.save.flush():
-				_report_recovery_save_failure("write", null, ERR_FILE_CANT_WRITE)
-				return false
-			_archive_identity_path = recorder.save.path
-	var file:=FileAccess.open(temporary, FileAccess.WRITE)
-	if file == null:
-		var open_error:Error = FileAccess.get_open_error()
-		_report_recovery_save_failure("write", null, open_error)
-		return false
-	var encoded:PackedByteArray = JSON.stringify({"recovery_schema_version":RECOVERY_SCHEMA_VERSION, "approved_data_snapshot":approved.snapshot, "room":snapshot, "room_password":room_password.verifier.duplicate(true), "management_paused":management_paused, "data_revision":data_revision, "resume_hashes":_resume_hashes.duplicate(), "resume_previous":_resume_previous.duplicate(), "bindings":bindings, "seat_kinds":seat_kinds, "identity_binding_required":_identity_binding_required, "member_identities":_member_identities.duplicate(), "inheritance_sequences":_inheritance_sequences.duplicate(), "inheritance_audit":_inheritance_audit.duplicate(true)}).to_utf8_buffer()
-	file.store_buffer(encoded)
-	file.flush()
-	var result:Error = file.get_error()
-	file.close()
-	var committed:bool = false
-	# 拆分只捕获原短路的首个失败；不重复检查、不推断系统错误。
-	if result != OK:
-		_report_recovery_save_failure("write", null, result)
-	elif not paths.checked(directory, temporary):
-		_report_recovery_save_failure("path")
-	elif not paths.checked(directory, recovery_state_path, true):
-		_report_recovery_save_failure("path")
-	elif not preload("res://scripts/io/validated_file_content.gd").matches_bytes(temporary, encoded):
-		_report_recovery_save_failure("hash")
-	else:
-		if FileAccess.file_exists(recovery_state_path):
-			var native_result:Dictionary = preload("res://scripts/io/atomic_file_replace.gd").replace_validated_file(temporary, recovery_state_path, encoded.size())
-			committed = native_result.get("ok", false) == true
-			if not committed: _report_recovery_save_failure("native_commit", native_result)
-		elif not DirAccess.dir_exists_absolute(recovery_state_path):
-			var rename_error:Error = DirAccess.rename_absolute(temporary, recovery_state_path)
-			committed = rename_error == OK
-			if not committed: _report_recovery_save_failure("initial_commit", null, rename_error)
-		else:
-			_report_recovery_save_failure("initial_commit")
-	if committed:
-		_recovery_bindings = decoded_seats.bindings.duplicate()
-		_recovery_seat_kinds = decoded_seats.seat_kinds.duplicate()
-		return true
-	if paths.checked(directory, temporary): DirAccess.remove_absolute(temporary)
-	return false
+	return RecoveryWriter.persist_recovery_state(self)
 
-## 本机同步失败事件，无 last-error 状态，不提供跨 request/process-instance 身份。
-## 输入只交纯投影器；不记录路径、payload、自由文本或任何恢复身份。
-func _report_recovery_save_failure(stage:String, result:Variant = null, godot_error:Variant = null) -> void:
-	var diagnostic:Dictionary = preload("res://server/scripts/recovery_save_diagnostic.gd").project(stage, result, godot_error)
-	if diagnostic.is_empty(): return
-	diagnostic["pid"] = OS.get_process_id()
-	print("RECOVERY_SAVE_DIAGNOSTIC ", JSON.stringify(diagnostic))
+func _accept_chat_entry(entry: Dictionary) -> void:
+	if MatchChatChannel.append_client_entry(chat_history, {"entry": entry}):
+		chat_received.emit(chat_history.back())
 
 ## 崩溃自动恢复的许可来自当前 worker 身份 IPC 活连接账本，不来自旧 connected 标志。
 func authenticated_crash_recovery_ready() -> bool:

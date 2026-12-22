@@ -1,7 +1,7 @@
 extends RefCounted
 
-## 选人/召唤/等待界面通用图片与立绘解析器。
-## 不写死具体角色名，自动按「显式立绘 → 同目录 *_portrait/portrait.png → 卡面 → 头像」回退，兼容本地与联机缓存路径。
+## 选人/召唤/等待界面通用图片解析器。
+## 御主主展示与从者召唤统一使用总览卡（_master_card_img / _servant_card_img），不加载抠图立绘；圆形头像位仍优先 _header_img。
 
 static var _texture_cache: Dictionary = {}
 
@@ -45,6 +45,7 @@ static func resolve_master_avatar(master) -> String:
 		return card
 	return header
 
+## 御主主展示：固定使用御主总览卡（_master_card_img），缺失时才回退头像。
 static func resolve_master_portrait(master) -> String:
 	if master == null:
 		return ""
@@ -56,19 +57,16 @@ static func resolve_master_portrait(master) -> String:
 		return header
 	return card if not card.is_empty() else header
 
+## 从者召唤展示：固定使用从者总览卡（_servant_card_img），不检索 *_portrait 抠图。
 static func resolve_servant_portrait(servant) -> String:
 	if servant == null:
 		return ""
 	var card := str(servant.get("_servant_card_img"))
-	var header := str(servant.get("_header_img"))
-	var portrait := _find_portrait_near(card)
-	if not portrait.is_empty():
-		return portrait
-	portrait = _find_portrait_near(header)
-	if not portrait.is_empty():
-		return portrait
 	if not card.is_empty() and _exists(card):
 		return card
+	var header := str(servant.get("_header_img"))
+	if not header.is_empty() and _exists(header):
+		return header
 	return header
 
 static func resolve_master_avatar_texture(master) -> Texture2D:
@@ -98,24 +96,6 @@ static func build_master_roster_entries(masters: Array) -> Array:
 			"portrait": resolve_master_portrait(master),
 		})
 	return rows
-
-static func _find_portrait_near(anchor_path: String) -> String:
-	if anchor_path.is_empty():
-		return ""
-	var dir := anchor_path.get_base_dir()
-	if dir.is_empty():
-		return ""
-	var folder_name := dir.get_file()
-	var candidates: Array[String] = []
-	if not folder_name.is_empty():
-		candidates.append(dir.path_join(folder_name + "_portrait.png"))
-		candidates.append(dir.path_join(folder_name + "_portrait.webp"))
-	candidates.append(dir.path_join("portrait.png"))
-	candidates.append(dir.path_join("portrait.webp"))
-	for candidate in candidates:
-		if _exists(candidate):
-			return candidate
-	return ""
 
 static func _exists(path: String) -> bool:
 	var resolved := LoadHelper.image_path(path)

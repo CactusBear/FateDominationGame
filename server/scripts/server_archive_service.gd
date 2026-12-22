@@ -38,7 +38,7 @@ func receive(actor:int, kind:String, args:Dictionary, trusted:Dictionary, sequen
 	if not resolved.get("ok",false):
 		_reply(actor,sequence,{"ok":false,"error":"档号未授权、已失效或文件已更换"})
 		return
-	var saved:Dictionary = Archive.read_metadata(resolved.directory)
+	var saved:Dictionary = Archive.read_metadata(resolved.directory,resolved.lease)
 	var decoded:Dictionary = Decode.decode(saved)
 	if not decoded.ok:
 		_reply(actor,sequence,{"ok":false,"error":"存档座位声明无效"})
@@ -50,7 +50,7 @@ func receive(actor:int, kind:String, args:Dictionary, trusted:Dictionary, sequen
 		var preview:Dictionary = preload("res://scripts/net/identity/archive_player_match.gd").describe(saved,session.room.members,session._member_identities)
 		_reply(actor,sequence,{"ok":true,"operation":"inspect","id":args.id,"bindings":seats,"candidates":labels,"preview":preview,"revision":session.room.revision})
 		return
-	var parsed:Dictionary = preload("res://scripts/match/save_file.gd").read(resolved.directory)
+	var parsed:Dictionary = preload("res://scripts/match/save_file.gd").read(resolved.directory,Callable(),resolved.lease)
 	if not parsed.ok:
 		_reply(actor,sequence,{"ok":false,"error":"存档内容不可读取"})
 		return
@@ -62,6 +62,7 @@ func receive(actor:int, kind:String, args:Dictionary, trusted:Dictionary, sequen
 	var original:Dictionary = session.room.snapshot().duplicate(true)
 	session._restore_in_progress = true
 	var snapshot:String = control.restore_snapshot.call(resolved.directory,Crypto.new().generate_random_bytes(16).hex_encode())
+	if not resolved.lease.verify_read(): snapshot = ""
 	resolved.lease.close_read()
 	session._restore_in_progress = false
 	if snapshot.is_empty() or session.room.snapshot() != original:

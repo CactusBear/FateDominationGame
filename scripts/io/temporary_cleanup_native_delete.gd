@@ -13,8 +13,10 @@ static func remove_verified(request:Dictionary) -> Dictionary:
 		return _blocked("native_interface_unavailable")
 	# 先严格校验 caller 原始路径，再做 OS 分隔符表示转换；不 simplify/resolve。
 	# native core 的 root pin 比较使用 Windows preferred path，不能混用 / 与 \\。
-	var root:String = request.approved_root
-	var path:String = request.path
+	var root:String = Paths.resolve_trusted_user_root(request.approved_root)
+	var path:String = Paths.resolve_trusted_user_root(request.path)
+	if root.is_empty(): root = request.approved_root
+	if path.is_empty(): path = request.path
 	if OS.get_name() == "Windows":
 		root = root.replace("/", "\\")
 		path = path.replace("/", "\\")

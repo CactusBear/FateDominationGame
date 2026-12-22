@@ -11,6 +11,10 @@ const Differ := preload("res://scripts/audio/battle_sfx_differ.gd")
 
 const META_BRIDGE_ATTACHED := &"_sfx_battle_bridge_attached"
 const META_HAND_HOVER_BOUND := &"_sfx_hand_hover_bound"
+const ANIM_ALIGNED_SFX := [
+	SfxIds.CARD_PLAY_SLAM, SfxIds.CARD_SET_HIDDEN,
+	SfxIds.PIECE_DEPLOY, SfxIds.PIECE_MOVE,
+]
 
 var _board: Control = null
 var _sfx: Node = null
@@ -174,6 +178,12 @@ func _emit_match_sfx(sfx_id: String, overrides: Dictionary = {}) -> void:
 	_last_emitted_id = sfx_id
 	if _sfx != null and _sfx.has_method("play"):
 		_sfx.call("play", sfx_id, overrides)
+
+
+## 供表现层动画在落地帧回调：仅当本机处于允许发声状态（非快进/非静音回放）时播放；
+## 并同步把冷却计时交给 SfxManager 统一节流。
+func emit_anim_landing_sfx(sfx_id: String, overrides: Dictionary = {}) -> void:
+	_emit_match_sfx(sfx_id, overrides)
 
 
 func _emit_ui_sfx(sfx_id: String, overrides: Dictionary = {}) -> void:
@@ -344,10 +354,18 @@ func _poll_snapshot() -> void:
 		view,
 		_seen_notice_ids,
 		_is_replay(),
-		_own_has_manual_interaction()
+		_own_has_manual_interaction(),
+		ANIM_ALIGNED_SFX if _board_handles_landing_sfx() else []
 	)
 	_schedule_match_events(events)
 	_adopt_baseline(view)
+
+
+func _board_handles_landing_sfx() -> bool:
+	if _board == null or not is_instance_valid(_board):
+		return false
+	var enh = _board.get("_v2_enhancements")
+	return enh != null and enh.has_method("handles_landing_sfx") and bool(enh.call("handles_landing_sfx"))
 
 
 func _own_has_manual_interaction() -> bool:

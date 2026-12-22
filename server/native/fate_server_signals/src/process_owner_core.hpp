@@ -30,6 +30,10 @@ private:
         intptr_t thread = 0;
         std::unique_ptr<WindowsJobLease> lease;
         WindowsJobLease::Binding binding;
+#ifdef __APPLE__
+        int control = -1;
+        mutable bool exited = false;
+#endif
     };
     mutable std::mutex mutex;
     std::map<std::string, Entry> entries;

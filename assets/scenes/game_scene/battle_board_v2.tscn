@@ -1043,7 +1043,7 @@ color = Color(0.5412, 0.4157, 0.1961, 1)
 layout_mode = 0
 offset_left = 252.0
 offset_top = 8.0
-offset_right = 1552.0
+offset_right = 1510.0
 offset_bottom = 38.0
 mouse_filter = 2
 theme_override_constants/separation = 16
@@ -2438,11 +2438,11 @@ theme_type_variation = &"Outline"
 layout_mode = 0
 offset_top = 6.0
 offset_right = 172.0
-offset_bottom = 20.0
+offset_bottom = 22.0
 theme_type_variation = &"Gold"
-theme_override_fonts/font = SubResource("LatR3")
-theme_override_font_sizes/font_size = 11
-text = "BUFF"
+theme_override_fonts/font = SubResource("CnR2")
+theme_override_font_sizes/font_size = 12
+text = "我方BUFF"
 horizontal_alignment = 1
 
 [node name="List" type="VBoxContainer" parent="Ops/BuffBox" unique_id=118200871]

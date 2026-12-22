@@ -27,13 +27,13 @@ static func bindings(header:Dictionary, member:int) -> Dictionary:
 
 ## 本机主管经私有 IPC 显式批准无身份单机档；不是远程补身份入口。
 ## 已带身份的档仍交原密钥门处理，本方法不替换档内身份。
-static func approved_state(session, source:String) -> Dictionary:
+static func approved_state(session, source:String, lease = null) -> Dictionary:
 	if session.room.members.size() != 1 or session.room.owner <= 0: return {}
 	var actor:int = session.room.owner
 	if not session.room.members[actor].get("connected",false) or session.room.members[actor].get("spectator",true): return {}
 	var key:String = str(session._member_identities.get(actor,""))
 	if key.is_empty(): return {}
-	var parsed:Dictionary = SaveFile.read(source)
+	var parsed:Dictionary = SaveFile.read(source, Callable(), lease)
 	if not parsed.ok: return {}
 	var seats:Dictionary = bindings(parsed.header,actor)
 	if not seats.ok: return {}

@@ -8,8 +8,8 @@ const Paths = preload("res://server/scripts/recovery_path_safety.gd")
 static func replace_validated_file(temporary: String, target: String, validated_size: int) -> Dictionary:
 	if validated_size < 0:
 		return _failure("invalid_size")
-	var temporary_absolute: String = Paths.absolute(temporary)
-	var target_absolute: String = Paths.absolute(target)
+	var temporary_absolute: String = Paths.resolve_trusted_user_root(temporary)
+	var target_absolute: String = Paths.resolve_trusted_user_root(target)
 	if temporary_absolute.is_empty() or target_absolute.is_empty():
 		return _failure("invalid_path")
 	if not ClassDB.class_exists("FateAtomicFileReplace"):

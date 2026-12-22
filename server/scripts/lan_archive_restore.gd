@@ -24,16 +24,16 @@ const RESTORE_IDENTITY_KIND := "restore_identity"
 const ARCHIVE_EXTENSION := "fatesave"
 
 ## 读存档文件里的恢复身份记录（去掉类别字段后与旧 restore-identity.json 同形）；读不到返回空字典。
-static func read_metadata(archive:String) -> Dictionary:
-	return inspect_metadata(archive).saved
+static func read_metadata(archive:String, lease = null) -> Dictionary:
+	return inspect_metadata(archive,lease).saved
 
 static func interruption_notice(archive:String, truncated:bool) -> String:
 	if truncated: return "上次记录未写完"
 	if preload("res://scripts/match/managed_archive_claim.gd").interrupted(archive): return "上次对局未正常结束"
 	return ""
 
-static func inspect_metadata(archive:String) -> Dictionary:
-	var found:Dictionary = SaveFile.read_first(archive, RESTORE_IDENTITY_KIND)
+static func inspect_metadata(archive:String, lease = null) -> Dictionary:
+	var found:Dictionary = SaveFile.read_first(archive, RESTORE_IDENTITY_KIND, Callable(), lease)
 	var saved:Dictionary = found.record.duplicate(true) if found.ok else {}
 	saved.erase("kind")
 	return {"saved":saved,"truncated":found.truncated}
@@ -42,26 +42,31 @@ static func inspect_metadata(archive:String) -> Dictionary:
 static func safe_archive(source:String) -> bool:
 	return source.is_absolute_path() and source.get_extension() == ARCHIVE_EXTENSION and Paths.checked(source.get_base_dir(),source) and FileAccess.file_exists(source)
 
-static func register_local(directory:String, binding:Dictionary, archive_id:String, source:String) -> bool:
+static func register_local(directory:String, binding:Dictionary, archive_id:String, source:String, previous = null) -> bool:
 	if not Channel.valid_id(archive_id) or not Paths.checked(directory,directory): return false
 	if not safe_archive(source): return false
 	var lease = ReadGuard.new()
-	if not lease.open_read(source.get_base_dir(),source): return false
+	var expected := ""
+	if OS.get_name() == "macOS" and previous != null:
+		if not previous.verify_read(): return false
+		expected = previous.identity
+	if not lease.open_read(source.get_base_dir(),source,expected): return false
 	var path:String = directory.path_join("archive-"+archive_id+".json")
 	if not Paths.checked(directory,path,true) or not Paths.checked(directory,path+".tmp",true) or FileAccess.file_exists(path): return false
-	var archive_hash:String = FileAccess.get_sha256(source)
+	var archive_hash:String = lease.sha256(source)
 	if archive_hash.is_empty(): return false
 	var entry:Dictionary = {"binding":binding,"archive_id":archive_id,"source":source,"archive_hash":archive_hash,"source_identity":lease.identity}
 	return Channel.write_json(path,entry) == OK
 
 func submit(host, session, source:String, selected:Dictionary = {}) -> bool:
-	var saved:Dictionary = read_metadata(source)
+	var lease = ReadGuard.new()
+	var saved:Dictionary = read_metadata(source,lease)
 	if not saved.get("bindings") is Dictionary: return reject_local(session,"恢复元数据缺少有效座位绑定")
 	var seats:Dictionary = selected.duplicate(true) if not selected.is_empty() else saved.get("bindings",{}).duplicate(true)
-	return await submit_registered(host,session,source,seats,"restore")
+	return await submit_registered(host,session,source,seats,"restore",lease)
 
 ## 只接本机组合根的动作；不注册到远端消息派发。
-func submit_registered(host, session, source:String, seats:Dictionary, action:String) -> bool:
+func submit_registered(host, session, source:String, seats:Dictionary, action:String, previous = null) -> bool:
 	if action not in ["restore","restore_local_solo"]: return false
 	if busy: return false
 	error = ""
@@ -72,7 +77,7 @@ func submit_registered(host, session, source:String, seats:Dictionary, action:St
 	var process_binding:Dictionary = host.gateway.manager.instance_binding(host.room_id).duplicate()
 	var directory:String = str(target.directory).path_join("control")
 	var archive_id:String = Crypto.new().generate_random_bytes(16).hex_encode()
-	if not register_local(directory,binding,archive_id,source): return reject_local(session,"本机存档登记失败：要求无链接路径的 .fatesave 存档文件")
+	if not register_local(directory,binding,archive_id,source,previous): return reject_local(session,"本机存档登记失败：要求无链接路径且未变化的 .fatesave 存档文件")
 	var sequence:int = Sequence.new().reserve(host.gateway.manager,host.room_id)
 	if sequence <= 0: return reject_local(session,"恢复序号保存失败")
 	var request:Dictionary = binding.duplicate()
@@ -134,10 +139,10 @@ func _execute(control, request:Dictionary, local_solo:bool) -> Dictionary:
 	if not safe_archive(source): return rejection("unsafe_archive")
 	var lease = ReadGuard.new()
 	if not entry.get("source_identity") is String or not lease.open_read(source.get_base_dir(),source,entry.source_identity): return rejection("archive_replaced_or_unprotected")
-	if not entry.get("archive_hash") is String or FileAccess.get_sha256(source) != entry.archive_hash: return rejection("archive_changed")
-	var saved:Dictionary = read_metadata(source)
+	if not entry.get("archive_hash") is String or entry.archive_hash.is_empty() or lease.sha256(source) != entry.archive_hash: return rejection("archive_changed")
+	var saved:Dictionary = read_metadata(source,lease)
 	if local_solo:
-		var local_state:Dictionary = preload("res://scripts/net/session/local_archive_seats.gd").approved_state(session,source)
+		var local_state:Dictionary = preload("res://scripts/net/session/local_archive_seats.gd").approved_state(session,source,lease)
 		if local_state.is_empty(): return rejection("invalid_local_seats")
 		if saved.is_empty(): saved = local_state
 	if not Keys.valid_state(saved,true) or not saved.get("bindings") is Dictionary or not saved.get("seat_kinds") is Dictionary: return rejection("missing_member_key_bindings")
@@ -179,9 +184,9 @@ func _execute(control, request:Dictionary, local_solo:bool) -> Dictionary:
 	if not prepared.get("authorized",false): return prepared.merged({"ok":false})
 	# 现有原子恢复仍验证逐文件固定数据快照、初始 seat_kinds、全部在线真人和最终 ACK。
 	var approved:Dictionary = session.decode_approved_data_snapshot(saved.get("approved_data_snapshot",{}))
-	var parsed_source:Dictionary = SaveFile.read(source)
+	var parsed_source:Dictionary = SaveFile.read(source,Callable(),lease)
 	if not approved.get("ok",false) or not parsed_source.ok or not preload("res://scripts/net/session/archive_rule_manifest.gd").matches_header(parsed_source.header,approved.snapshot.files): return rejection("approved_data_mismatch")
-	if not safe_archive(source) or FileAccess.get_sha256(source) != entry.archive_hash: return rejection("archive_changed")
+	if not safe_archive(source) or lease.sha256(source) != entry.archive_hash: return rejection("archive_changed")
 	if not control.restore_snapshot.is_valid() or not control.restore_transaction.is_valid(): return rejection("snapshot_callback_unavailable")
 	var receipt_path:String = control.directory.path_join("restore-authorized."+control.instance_id+"."+str(int(request.request_seq))+".json")
 	if not Paths.checked(control.directory,receipt_path,true) or not Paths.checked(control.directory,receipt_path+".tmp",true) or FileAccess.file_exists(receipt_path): return rejection("unsafe_or_existing_restore_receipt")
@@ -192,6 +197,7 @@ func _execute(control, request:Dictionary, local_solo:bool) -> Dictionary:
 	var room_before:Dictionary = session.room.snapshot().duplicate(true)
 	session._restore_in_progress = true
 	var snapshot:String = control.restore_snapshot.call(source,request.archive_id)
+	if not lease.verify_read(): snapshot = ""
 	lease.close_read()
 	session._restore_in_progress = false
 	if snapshot.is_empty():

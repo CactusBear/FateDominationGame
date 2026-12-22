@@ -3,8 +3,9 @@ extends RefCounted
 
 ## 从规则约定、对象属性、地图与卡库汇集编辑器候选项。
 
-const SELECTION_MODES_PATH := "res://data/selection_modes.json"
-const TAG_LIST_CACHE_PATH := "res://data/tag_list.json"
+static func _card_file(name:String) -> String:
+	return LoadHelper.resolve_path("data/" + name)
+
 const ReplayStatePolicy = preload("res://scripts/match/replay_state_policy.gd")
 
 var _maker_ref:WeakRef
@@ -295,8 +296,8 @@ func value_source_groups(kind:String) -> Array:
 		for card_kind in rule.get("kinds", []):
 			for file in _maker.list_files(str(card_kind)):
 				_collect_field(_maker.read_json(str(file.path)), field, found)
-		if kind == "card_tag" and FileAccess.file_exists(TAG_LIST_CACHE_PATH):
-			_collect_field(_maker.read_json(TAG_LIST_CACHE_PATH), "tag", found)
+		if kind == "card_tag" and FileAccess.file_exists(_card_file("tag_list.json")):
+			_collect_field(_maker.read_json(_card_file("tag_list.json")), "tag", found)
 		var items:Array = []
 		var ids := found.keys()
 		ids.sort()
@@ -352,7 +353,7 @@ func _dynamic_servant_classes() -> Array:
 	var seen := {}
 	for c in out:
 		seen[str(c.v)] = true
-	var modes = _maker.read_json(SELECTION_MODES_PATH)
+	var modes = _maker.read_json(_card_file("selection_modes.json"))
 	if modes is Dictionary:
 		for key in modes:
 			if modes[key] is Dictionary:

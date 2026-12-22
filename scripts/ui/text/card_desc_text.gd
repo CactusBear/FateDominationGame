@@ -76,6 +76,12 @@ static func card_desc(obj) -> String:
 		if es.size() > 0:
 			# 效果不带前缀标签，多条换行缩进罗列
 			lines.append("\n　　".join(es))
+	else:
+		var rel = obj.get("_relate_buff")
+		if rel != null and bool(rel.get("_is_active")):
+			var rel_desc := token_desc(rel)
+			if not rel_desc.is_empty():
+				lines.append(rel_desc)
 	return "\n".join(lines)
 
 static func token_desc(obj) -> String:

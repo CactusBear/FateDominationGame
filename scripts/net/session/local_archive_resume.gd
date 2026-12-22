@@ -69,7 +69,7 @@ func _open_archive(source:String) -> bool:
 	if not Archive.safe_archive(source) or not _source_guard.open_read(source.get_base_dir(),source):
 		error = _source_guard.error if not _source_guard.error.is_empty() else "请选择无链接路径的 .fatesave 存档"
 		return false
-	var parsed:Dictionary = preload("res://scripts/match/save_file.gd").read(source)
+	var parsed:Dictionary = preload("res://scripts/match/save_file.gd").read(source, Callable(), _source_guard)
 	if not parsed.ok:
 		error = parsed.error
 		return false
@@ -134,7 +134,7 @@ func _open_archive(source:String) -> bool:
 	var submitted:bool = false
 	for attempt in 3:
 		if not _active(): return false
-		submitted = await _restore.submit_registered(host,session,source,payload_bindings,"restore_local_solo")
+		submitted = await _restore.submit_registered(host,session,source,payload_bindings,"restore_local_solo",_source_guard)
 		if submitted: break
 		if _restore.error != "stale_revision" or attempt >= 2:
 			error = _restore.error

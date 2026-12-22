@@ -1,6 +1,6 @@
 extends Control
 
-## 从者召唤光柱演出视图：支持任意从者透明立绘或卡面回退，以及可选衔接等待页/下一步按钮。
+## 从者召唤光柱演出视图：统一以从者总览卡降临呈现，并支持可选衔接等待页/下一步按钮。
 
 signal summoning_started
 signal summoning_finished
@@ -55,6 +55,7 @@ func _ready() -> void:
 	sigil.material.set_shader_parameter("angle", 0.0)
 	_set_power(0.0)
 	portrait.modulate.a = 0.0
+	_ensure_card_frame(portrait)
 	servant_title.modulate.a = 0.0
 	continue_button.visible = false
 	summon_button.pressed.connect(start_summon)
@@ -158,6 +159,8 @@ func start_summon() -> bool:
 	summon_button.text = "召唤中"
 	status_label.text = ""
 	portrait.modulate.a = 0.0
+	portrait.pivot_offset = portrait.size * 0.5
+	portrait.scale = Vector2(0.86, 0.86)
 	servant_title.modulate.a = 0.0
 	_set_power(0.0)
 	if is_instance_valid(_reveal):
@@ -175,6 +178,7 @@ func start_summon() -> bool:
 	_reveal = create_tween().set_parallel(true)
 	var reveal_dur := minf(maxf(reveal_seconds, 0.01), fade)
 	_reveal.tween_property(portrait, "modulate:a", 1.0, reveal_dur).set_delay(charge + hold).set_trans(Tween.TRANS_SINE)
+	_reveal.tween_property(portrait, "scale", Vector2.ONE, reveal_dur * 0.85).set_delay(charge + hold).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_reveal.tween_property(servant_title, "modulate:a", 1.0, reveal_dur).set_delay(charge + hold).set_trans(Tween.TRANS_SINE)
 	summoning_started.emit()
 	return true
@@ -182,8 +186,31 @@ func start_summon() -> bool:
 func _apply_portrait() -> void:
 	var tex: Texture2D = portrait_texture if portrait_texture != null else Art.load_texture(portrait_path)
 	portrait.texture = tex
+	_ensure_card_frame(portrait)
 	if tex == null:
-		status_label.text = "从者已回应契约（暂无立绘素材）"
+		status_label.text = "从者已回应契约（暂无总览卡素材）"
+
+## 给总览卡补一层克制的暗金卡片边与深色投影，确保矩形卡面与魔法阵背景层次分明。
+func _ensure_card_frame(target: TextureRect) -> void:
+	if target == null:
+		return
+	var frame := target.get_node_or_null("CardFrame") as Panel
+	if frame == null:
+		frame = Panel.new()
+		frame.name = "CardFrame"
+		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.show_behind_parent = true
+		frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.02, 0.03, 0.05, 0.94)
+		sb.border_color = Color(0.92, 0.80, 0.50, 0.92)
+		sb.set_border_width_all(2)
+		sb.set_expand_margin_all(3.0)
+		sb.shadow_color = Color(0.0, 0.0, 0.0, 0.72)
+		sb.shadow_size = 24
+		frame.add_theme_stylebox_override("panel", sb)
+		target.add_child(frame)
+	frame.visible = target.texture != null
 
 func _set_power(value: float) -> void:
 	summon_power = clampf(value, 0.0, 1.0)
@@ -193,6 +220,7 @@ func _set_power(value: float) -> void:
 func _finish_summon() -> void:
 	_set_power(0.0)
 	portrait.modulate.a = 1.0
+	portrait.scale = Vector2.ONE
 	servant_title.modulate.a = 1.0
 	busy = false
 	summoned = true
