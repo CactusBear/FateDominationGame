@@ -7,19 +7,15 @@ const RecoveryPaths = preload("res://server/scripts/recovery_path_safety.gd")
 
 static func prepare_and_load(worker, config:Dictionary, root:String, isolated:String, has_recovery_state:bool, arguments:PackedStringArray, stage:String) -> Dictionary:
 	stage = worker._startup_next(stage, "selection_mode")
-	var modes = JSON.parse_string(FileAccess.get_file_as_string(root.path_join("selection_modes.json")))
-	if not modes is Dictionary or not modes.get("modes") is Array:
-		worker._fail("服务端本机选人配置无效", stage)
+	var catalog = preload("res://scripts/net/content/data_catalog.gd").new()
+	var content := catalog.base_content(root, "server", config.settings.get("selection_mode", ""), has_recovery_state)
+	if not content.ok:
+		worker._fail(content.error, stage)
 		return {"ok":false}
-	var mode: Dictionary = {}
-	for candidate in modes.modes:
-		if candidate is Dictionary and candidate.get("id") == config.settings.get("selection_mode"):
-			mode = candidate
-	if mode.is_empty():
-		worker._fail("服务端未声明所选选人模式", stage)
-		return {"ok":false}
+	var modes: Dictionary = content.modes
+	var mode: Dictionary = content.mode
 	var entries: Array = []
-	var base: Array = []
+	var base: Array = content.files
 	var plan: Dictionary = {}
 	if has_recovery_state:
 		stage = worker._startup_next(stage, "recovery_plan")
@@ -27,16 +23,12 @@ static func prepare_and_load(worker, config:Dictionary, root:String, isolated:St
 		plan = {"ok":true, "files":worker.session.room_files.duplicate(true), "sources":[]}
 	else:
 		stage = worker._startup_next(stage, "catalog_scan")
-		var catalog = preload("res://scripts/net/content/data_catalog.gd").new()
 		var scanned_entries: Array = catalog.scan(root, "server").filter(func(entry): return entry.category != "command_spells")
 		if not catalog.errors.is_empty():
 			worker._fail("\n".join(catalog.errors), stage)
 			return {"ok":false}
 		stage = worker._startup_next(stage, "data_plan")
 		entries = scanned_entries
-		for path in catalog._files(root, "card_backs") + catalog._files(root, "command_spells") + ["selection_modes.json"]:
-			if path.get_extension() not in catalog.EXTENSIONS: continue
-			base.append({"provider": "server", "path": path, "hash": FileAccess.get_sha256(root.path_join(path)), "size": FileAccess.get_file_as_bytes(root.path_join(path)).size()})
 		plan = preload("res://scripts/net/content/room_data_plan.gd").new().build(entries, base)
 		if not plan.ok:
 			worker._fail(plan.error, stage)

@@ -211,17 +211,75 @@ func _collect_flat_assets(root: String, base_dir: String, value, seen: Dictionar
 			_collect_flat_assets(root, base_dir, item, seen, out)
 
 
-func _files(root: String, relative: String) -> Array:
+## 主机和专服批准的基础内容。恢复时只解析固定副本的选人声明，文件清单由存档提供。
+func base_content(root: String, provider: String, selection: String, restoring := false) -> Dictionary:
+	const Cache = preload("res://scripts/net/content/content_cache.gd")
+	const Selection = preload("res://scripts/selection/selection_catalog.gd")
+	var dir := DirAccess.open(root)
+	if provider not in ["host", "server"] or dir == null or dir.is_link("selection_modes.json"):
+		return _base_error("请检查权威内容目录和 selection_modes.json 来源")
+	var groups := {"maps":{}, "rulesets":{}, "game_modes":{}}
+	var paths: Array = []
+	if not restoring:
+		var existing := dir.get_directories()
+		var before := errors.size()
+		for folder in ["card_backs", "command_spells"] + groups.keys():
+			if dir.is_link(folder): return _base_error("基础目录不能是链接：" + folder)
+			if dir.file_exists(folder): return _base_error("基础目录被同名文件占用：" + folder)
+			if folder not in existing: continue
+			paths.append_array(_files(root, folder, true))
+			if errors.size() > before: return _base_error(errors[before])
+	paths.append("selection_modes.json")
+	var files := []
+	var limit: int = Cache.new().max_file_bytes
+	var selection_bytes: PackedByteArray
+	for path in paths:
+		var ext: String = path.get_extension().to_lower()
+		if ext not in EXTENSIONS: continue
+		var file := FileAccess.open(root.path_join(path), FileAccess.READ)
+		if file == null or file.get_length() <= 0 or file.get_length() > limit:
+			return _base_error("基础文件不可读、为空或过大，请检查：" + path)
+		var size := file.get_length()
+		var bytes := file.get_buffer(size)
+		file.close()
+		if bytes.size() != size: return _base_error("基础文件读取不完整，请重试：" + path)
+		if path == "selection_modes.json": selection_bytes = bytes
+		var kind: String = path.get_slice("/", 0)
+		if groups.has(kind) and ext == "json":
+			var data = JSON.parse_string(bytes.get_string_from_utf8())
+			if not data is Dictionary or not data.get("id") is String or data.id.is_empty() or data.id.strip_edges() != data.id:
+				return _base_error(path + " 的 id 无效，请填写非空标识")
+			if groups[kind].has(data.id): return _base_error("%s 的 id '%s' 重复，请改为唯一标识" % [path,data.id.left(100)])
+			groups[kind][data.id] = {"path":path, "data":data}
+		if not restoring:
+			files.append({"provider":provider,"path":path,"hash":Cache.digest(bytes),"size":size})
+	var selected := Selection.resolve(selection_bytes, selection)
+	if not selected.ok: return selected
+	var targets := {"map":groups.maps, "ruleset":groups.rulesets, "selection":selected.by_id}
+	for entry in groups.game_modes.values():
+		for key in targets:
+			var id = entry.data.get(key)
+			if not id is String or not targets[key].has(id):
+				return _base_error("%s 的 %s 引用 '%s' 无效，请补齐声明或更正标识" % [entry.path,key,str(id).left(100)])
+	return {"ok":true,"files":files,"modes":selected.config,"mode":selected.mode}
+
+
+static func _base_error(message: String) -> Dictionary:
+	return {"ok":false,"error":message}
+
+
+func _files(root: String, relative: String, required := false) -> Array:
 	var result: Array = []
 	if not safe_path(relative):
 		errors.append("目录路径无效 " + relative)
 		return result
 	var dir := DirAccess.open(root.path_join(relative))
 	if dir == null:
+		if required: errors.append("无法打开基础目录，请检查读取权限：" + relative)
 		return result
 	for folder in dir.get_directories():
 		if not folder.begins_with(".") and not dir.is_link(folder):
-			result.append_array(_files(root, relative.path_join(folder)))
+			result.append_array(_files(root, relative.path_join(folder), required))
 	for file in dir.get_files():
 		if not dir.is_link(file):
 			result.append(relative.path_join(file))

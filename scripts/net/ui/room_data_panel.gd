@@ -164,15 +164,10 @@ func _apply() -> void:
 		status.text = "所选条目已共享，等待房主选择。" if session.share_catalog(source_root, selected) else session.error
 		return
 	var catalog = preload("res://scripts/net/content/data_catalog.gd").new()
-	var base: Array = []
-	for relative in catalog._files(source_root, "card_backs") + catalog._files(source_root, "command_spells") + ["selection_modes.json"]:
-		if relative.get_extension().to_lower() not in catalog.EXTENSIONS:
-			continue
-		var handle := FileAccess.open(source_root.path_join(relative), FileAccess.READ)
-		if handle == null:
-			status.text = "基础集合文件不可读：" + relative
-			return
-		base.append({"provider": "host", "path": relative, "hash": FileAccess.get_sha256(source_root.path_join(relative)), "size": handle.get_length()})
+	var content := catalog.base_content(source_root, "host", session.room.settings.selection_mode)
+	if not content.ok:
+		status.text = content.error
+		return
 	if $Margin/Content/Budget/Seconds.value <= 0:
 		status.text = "数据校验时间预算必须大于零"
 		return
@@ -182,7 +177,7 @@ func _apply() -> void:
 	_preparation.source_root = source_root
 	_preparation.source_provider = "host"
 	_preparation.files_per_poll = files_per_frame
-	if not _preparation.start(selected, base, $Margin/Content/Budget/Seconds.value):
+	if not _preparation.start(selected, content.files, $Margin/Content/Budget/Seconds.value):
 		status.text = _preparation.error
 		return
 	_plan = _preparation.plan

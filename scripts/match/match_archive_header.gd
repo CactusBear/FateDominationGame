@@ -6,22 +6,10 @@ const Journal = preload("res://scripts/match/match_journal.gd")
 static func resolve_selection(jsons: Dictionary, selection: String, legacy := false) -> Dictionary:
 	var bytes = jsons.get("selection_modes.json")
 	if not bytes is PackedByteArray: return _failure("缺少 selection_modes.json，请检查内容包")
-	var config = JSON.parse_string(bytes.get_string_from_utf8())
-	if not config is Dictionary or not config.get("modes") is Array:
-		return _failure("selection_modes.json 的 modes 应为数组，请检查内容包格式")
-	if legacy and config.modes.size() != 1:
-		return _failure("旧档缺少 match_choice，selection_modes.json 有 %d 个候选，无法唯一恢复，请用原版本打开" % config.modes.size())
-	if selection.is_empty():
-		if config.get("default_mode") is String: selection = config.default_mode
-	if selection.is_empty() or selection.strip_edges() != selection:
-		return _failure("selection_modes.json 的选人标识不能为空或带首尾空白")
-	var count := 0
-	for item in config.modes:
-		if item is Dictionary and item.get("id") == selection: count += 1
-	if count != 1:
-		return _failure("match_choice.selection '%s' 在 selection_modes.json 的 modes[].id 中匹配 %d 项，请提供唯一声明" % [selection.left(100),count])
+	var result := preload("res://scripts/selection/selection_catalog.gd").resolve(bytes, selection, true, legacy)
+	if not result.ok: return result
 	var identity := preload("res://scripts/system/global/default_match_rules.gd").IDENTITY.duplicate()
-	identity["selection"] = selection
+	identity["selection"] = result.mode.id
 	return {"ok":true, "value":identity}
 
 
