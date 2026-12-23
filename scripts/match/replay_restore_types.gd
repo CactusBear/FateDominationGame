@@ -18,7 +18,7 @@ static func create(type_name:String, operation:String = "") -> Object:
 		"BaseBuff": return BaseBuff.new("","",false)
 		"BaseEffect": return BaseEffect.new("",[],0,false,false,false)
 		"BaseLocation": return BaseLocation.new(null,null)
-		"BaseMapArea": return BaseMapArea.new("",null,null,null,false)
+		"BaseMapArea": return BaseMapArea.new("")
 		"BaseFunc":
 			var script = LoadHelper.registered_script(operation)
 			if script == null: return null

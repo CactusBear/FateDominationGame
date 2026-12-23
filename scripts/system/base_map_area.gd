@@ -82,18 +82,15 @@ var _battle_override:Dictionary = {}:
 		_battle_override = value
 		ReplayChanges.track(self, "BaseMapArea._battle_override", before, value)
 
-func _init(area_name:String, score:BaseNumber = null, move_cost:BaseNumber = null, linked_map_area:BaseMapArea = null, register_object:bool = true):
+# 模板、回放占位和运行期实例共用，只有建区操作把完整实例发布到本局。
+func _init(area_name:String, score:BaseNumber = null, move_cost:BaseNumber = null, linked_map_area:BaseMapArea = null):
 	_area_name = area_name
+	_display_name = area_name
 	_score = score.clone_value(null) if score != null else BaseNumber.new(0)
 	_printed_score = _score.clone_value(null)
 	_linked_map_area = linked_map_area
 	_move_cost = move_cost.clone_value(null) if move_cost != null else BaseNumber.new(0)
 	_printed_move_cost = _move_cost.clone_value(null)
-	#MapData自己的成员初始化阶段就会构造地区，此时单例还未就绪，那些地区由MapData._init()自行登记
-	if register_object and MapData != null:
-		MapData.areas.append(self)
-		# 战区总表原地追加：对局中途新增战区要记一条总表内容变化（D90.19-97）。
-		ReplayChanges.track_container(MapData.areas)
 
 
 func set_map_area_score_need_win(T_or_F:bool):

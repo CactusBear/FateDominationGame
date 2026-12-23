@@ -138,9 +138,12 @@ static func load_map_areas(host, map_areas:Array, from) -> Array:
 		var move_cost = host.load_number(area["move_cost"])
 		var map_area = BaseMapArea.new(area_name, score, move_cost)
 		map_area._can_deploy = bool(area.get("can_deploy", false))
+		map_area._score_need_win = area.get("score_need_win", true)
+		map_area._can_move_to = area.get("can_move_to", true)
+		map_area._magic_source = area.get("magic_source", "")
 		var locations = load_locations(host, area["locations"], map_area)
 		map_area.set_map_area_locations(locations)
-		var linked_map_area_name = area["linked_map_area_name"]
+		var linked_map_area_name = area.get("linked_map_area_name", "")
 		map_links.append({map_area : linked_map_area_name})
 		map_area.from = from
 		map_area_arr.append(map_area)
@@ -160,7 +163,7 @@ static func load_locations(host, locations:Array, from) -> Array:
 		var benefit = host.load_number(loc["benefit"])
 		var pl_num_limit = loc["player_num_limit"]
 		var will_move_to = loc["will_move_to"]
-		var location = BaseLocation.new(magic, benefit, pl_num_limit, will_move_to)
+		var location = BaseLocation.new(magic, benefit, pl_num_limit, will_move_to, loc.get("can_deploy", true))
 		location_arr.append(location)
 		location.from = from
 	return location_arr

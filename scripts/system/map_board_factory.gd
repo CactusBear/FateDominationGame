@@ -48,7 +48,7 @@ static func original(root: String) -> Dictionary:
 
 static func _area(data: Dictionary) -> BaseMapArea:
 	var key: String = data.aliases[0] if not data.aliases.is_empty() else data.id
-	var area := BaseMapArea.new(key, BaseNumber.new(int(data.score)), BaseNumber.new(int(data.move_cost)), null, false)
+	var area := BaseMapArea.new(key, BaseNumber.new(int(data.score)), BaseNumber.new(int(data.move_cost)))
 	area._area_id = data.id
 	area._area_aliases = data.aliases.duplicate()
 	area._display_name = data.name
