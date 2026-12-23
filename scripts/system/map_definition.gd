@@ -30,6 +30,7 @@ static func validate(data: Variant, path: String) -> Dictionary:
 	var aliases := {}
 	var references := {}
 	var edges := {}
+	var step_choices := {"step_forward":{}, "step_reverse":{}}
 	for i in data.areas.size():
 		var area = data.areas[i]
 		var at := path + ".areas[%d]" % i
@@ -56,6 +57,13 @@ static func validate(data: Variant, path: String) -> Dictionary:
 		for key in ["from", "to"]:
 			if not areas.has(edge[key]):
 				return _error(at + "." + key, "找不到 '%s'，请引用已有战区 id" % edge[key].left(100))
+		for key in step_choices:
+			if not edge.has(key): continue
+			if not edge[key] is bool: return _error(at + "." + key, "请使用布尔值")
+			if not edge[key]: continue
+			var node: String = edge.from if key == "step_forward" else edge.to
+			if step_choices[key].has(node): return _duplicate(at + "." + key, node, step_choices[key][node])
+			step_choices[key][node] = at + "." + key
 		# 未指定费用时沿用离开战区的当前费用，显式零费有独立语义。
 		if edge.has("cost") and not _valid(edge.cost, "cost"):
 			return _error(at + ".cost", "请填写非负整数或移除费用覆盖")

@@ -34,20 +34,40 @@ static func original(root: String) -> Dictionary:
 		if outgoing.has(edge.from) or i + 1 >= ids.size() or edge.to != ids[i + 1]:
 			return {"ok":false, "error":path + ".edges 请恢复原版单向连接：" + edge.id}
 		outgoing[edge.from] = edge
-	var board := {"areas":[]}
+	var graph := _assemble(data)
+	var board := {"areas":graph.areas}
 	for area in data.areas:
-		var obj := _area(area)
-		board.areas.append(obj)
+		var obj: BaseMapArea = graph.by_id[area.id]
 		board[area.id] = obj
 		for i in area.locations.size():
 			board[area.locations[i].id] = obj._locations[i]
-	for id in outgoing:
-		var edge: Dictionary = outgoing[id]
-		board[id]._linked_map_area = board[edge.to]
+	return {"ok":true, "board":board}
+
+
+# 不把用户 ID 写作回放根键，构造任意有向图时始终隔离于当前局。
+static func build(data: Dictionary, path: String) -> Dictionary:
+	var parsed := Definition.validate(data, path)
+	if not parsed.ok: return parsed
+	return _assemble(parsed.data)
+
+
+static func _assemble(data: Dictionary) -> Dictionary:
+	var by_id := {}
+	var areas := []
+	for item in data.areas:
+		var area := _area(item)
+		areas.append(area)
+		by_id[item.id] = area
+	for edge in data.edges:
 		var route := {"id":edge.id, "to":edge.to}
 		if edge.has("cost"): route.cost = int(edge.cost)
-		board[id]._edges.append(route)
-	return {"ok":true, "board":board}
+		for key in ["step_forward", "step_reverse"]:
+			if edge.get(key, false): route[key] = true
+		by_id[edge.from]._edges.append(route)
+	for area in areas:
+		var next := preload("res://scripts/system/move_route.gd").step_edge(area._edges, false)
+		if not next.is_empty(): area._linked_map_area = by_id[next.to]
+	return {"ok":true, "areas":areas, "by_id":by_id}
 
 
 static func _area(data: Dictionary) -> BaseMapArea:

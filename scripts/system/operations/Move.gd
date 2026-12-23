@@ -1,7 +1,7 @@
 class_name Move
 extends RefCounted
 
-func exec(move_num:BaseNumber, player_id:int = -1, ignore_limit:bool = false, ignore_battle:bool = false, context:Variant = null):
+func exec(move_num:BaseNumber, player_id:int = -1, ignore_limit:bool = false, ignore_battle:bool = false, context:Variant = null, edges:Array = []):
 	# 显式旧句柄不能被当前帧洗票；缺省只继承执行器已验的原函数帧。
 	context = RegisterObjectEffects.captured_context(context)
 	if not RegisterObjectEffects.source_is_current(context):
@@ -27,7 +27,7 @@ func exec(move_num:BaseNumber, player_id:int = -1, ignore_limit:bool = false, ig
 		return
 	if not _origin_is_current(origin, magic, player_data.get("location")):
 		return null
-	var route := MoveLocation.Route.by_steps(player_data, move_num)
+	var route := MoveLocation.Route.by_steps(player_data, move_num, edges)
 	if not route.ok:
 		EffectManager.push_message(route.error, player_id)
 		return null

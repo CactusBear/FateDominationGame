@@ -47,10 +47,13 @@ var _score:BaseNumber:
 var _score_need_win:bool = true
 var _printed_score:BaseNumber
 var _buffs:Array = []
+# 旧卡读取的单步目标。通过弱引用保留原接口，双向边不会互相保活。
+var _linked_ref:WeakRef
 var _linked_map_area:BaseMapArea:
+	get: return _linked_ref.get_ref() if _linked_ref != null else null
 	set(value):
-		var before = _linked_map_area
-		_linked_map_area = value
+		var before = _linked_ref.get_ref() if _linked_ref != null else null
+		_linked_ref = weakref(value) if value != null else null
 		ReplayChanges.track(self, "BaseMapArea._linked_map_area", before, value)
 var _move_cost:BaseNumber:
 	set(value):

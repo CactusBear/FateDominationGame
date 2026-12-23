@@ -2,7 +2,7 @@ extends RefCounted
 
 const MAX_EXACT := 9007199254740991
 
-## 只读路线。动态插区改写的单向连接优先于原始边，不能继承已断边的报价。
+## 只读路线。单出边沿用旧效果的断链语义，多出边不隐选一条。
 static func outgoing(area: BaseMapArea) -> Array:
 	if area._edges.size() > 1: return area._edges
 	var target := area._linked_map_area
@@ -31,11 +31,12 @@ static func total_cost(data: Dictionary, start: BaseMapArea, subtotal: int) -> i
 	return subtotal
 
 
-static func by_steps(data: Dictionary, count: BaseNumber) -> Dictionary:
+static func by_steps(data: Dictionary, count: BaseNumber, edges: Array = []) -> Dictionary:
 	if count == null or not is_finite(count.number) or floor(count.number) != count.number or count.number == 0:
 		return reject("移动步数无效")
 	if absf(count.number) >= MapData.areas.size(): return reject("没有足够的可用连线")
-	return _walk(data, int(count.number), null, [])
+	if not edges.is_empty() and edges.size() != absf(count.number): return reject("连线数与移动步数不符")
+	return _walk(data, int(count.number), null, edges)
 
 
 static func to_target(data: Dictionary, target: BaseMapArea, edges: Array = []) -> Dictionary:
@@ -54,7 +55,11 @@ static func _walk(data: Dictionary, steps: int, target: BaseMapArea, requested: 
 	var path := []
 	var subtotal := 0
 	while area != target:
-		var options := outgoing(area) if steps >= 0 else _incoming(area)
+		var options := outgoing(area) if steps >= 0 else incoming(area)
+		if steps != 0 and requested.is_empty() and options.size() > 1:
+			var declared := step_edge(options, steps < 0)
+			if declared.is_empty(): return reject("请指定按步移动的连线")
+			options = [declared]
 		var chosen := {}
 		for edge in options:
 			if not requested.is_empty() and (path.size() >= requested.size() or requested[path.size()] != edge.id): continue
@@ -72,16 +77,29 @@ static func _walk(data: Dictionary, steps: int, target: BaseMapArea, requested: 
 		area = next
 		if steps != 0 and path.size() == absi(steps): break
 	if path.is_empty() or (not requested.is_empty() and path.size() != requested.size()): return reject("移动路线与目标不匹配")
-	var total := total_cost(data, start, subtotal)
+	# 负步数是沿前驱退回的效果，沿用原版零价。地图反向边按其自身正向声明收费。
+	var total := total_cost(data, start, subtotal) if steps >= 0 else 0
 	if total < 0: return reject("路线费用超出范围")
 	return {"ok":true, "error":"", "start":start, "target":area, "edges":path, "cost":total}
 
 
-static func _incoming(area: BaseMapArea) -> Array:
+static func step_edge(options: Array, reverse: bool) -> Dictionary:
+	if options.size() == 1: return options[0]
+	var key := "step_reverse" if reverse else "step_forward"
+	var selected := {}
+	for edge in options:
+		if not edge.get(key, false): continue
+		if not selected.is_empty(): return {}
+		selected = edge
+	return selected
+
+
+static func incoming(area: BaseMapArea) -> Array:
 	var result := []
 	for other in MapData.areas:
 		for edge in outgoing(other):
-			if edge.to == area._area_id: result.append({"id":edge.id, "to":other._area_id})
+			if edge.to == area._area_id:
+				result.append({"id":edge.id, "to":other._area_id, "step_reverse":edge.get("step_reverse", false)})
 	return result
 
 

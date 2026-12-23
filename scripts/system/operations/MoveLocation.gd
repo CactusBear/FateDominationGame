@@ -4,14 +4,14 @@ extends RefCounted
 const Route = preload("res://scripts/system/move_route.gd")
 
 # 效果可免费移动。付费入口在落位前另行核对交战状态和余额。
-func exec(move_num:BaseNumber, player_id:int = -1, ignore_limit:bool = false, context:Variant = null):
+func exec(move_num:BaseNumber, player_id:int = -1, ignore_limit:bool = false, context:Variant = null, edges:Array = []):
 	context = RegisterObjectEffects.captured_context(context)
 	if not RegisterObjectEffects.source_is_current(context): return null
 	var resolved:Dictionary = RegisterObjectEffects.resolved_player_id(player_id, context)
 	if not resolved.ok: return null
 	var origin := SetLocation.capture_location_origin(resolved.id, context)
 	if origin.is_empty(): return null
-	var route := Route.by_steps(origin.player, move_num)
+	var route := Route.by_steps(origin.player, move_num, edges)
 	return place(origin, route, ignore_limit)
 
 
