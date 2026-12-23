@@ -17,7 +17,18 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() != 3 or args[0] != "--ai-card-baseline" or args[1] != "--load-check": return
 	if args[2].length() != 32 or not args[2].is_valid_hex_number(false): return
-	_root = OS.get_temp_dir().path_join("fate_load_" + args[2])
+	run_isolated(OS.get_temp_dir().path_join("fate_load_" + args[2]))
+
+## 一次性 MCP 进程已经隔离。复用该进程时仍按同一清单加载，并恢复其路径和牌池。
+func run_isolated(root:String) -> void:
+	var previous_root := LoadHelper.session_data_dir
+	var previous_pool = LoadAttack._attack_datas
+	_root = root
+	_load_staged()
+	LoadAttack._attack_datas = previous_pool
+	LoadHelper.session_data_dir = previous_root
+
+func _load_staged() -> void:
 	var input := Paths.resolve(_root, "input.json")
 	if input == "" or not FileAccess.file_exists(input): return
 	var request = JSON.parse_string(FileAccess.get_file_as_string(input))

@@ -32,6 +32,11 @@ func _run(root:String, key:String, candidates:Array, id:String, assets:Array, ti
 	if not file or not file.store_string(JSON.stringify({"id":id, "cards":rows}, "", false, true)):
 		return _failure("stage_failed", "候选卡库写入失败")
 	file.close()
+	if OS.get_cmdline_args().has("res://assets/scenes/main_menu/ai_card_mcp.tscn") and DisplayServer.get_name() == "headless":
+		var worker := preload("res://scripts/ai_card/load_worker.gd").new()
+		worker.run_isolated(root)
+		worker.free()
+		return _read_report(root, id, rows)
 	var args := PackedStringArray(["--headless", "--path", ProjectSettings.globalize_path("res://"), "--scene", SCENE, "--", "--ai-card-baseline", "--load-check", key])
 	var pid := OS.create_process(OS.get_executable_path(), args)
 	if pid <= 0: return _failure("launch_failed", "加载进程启动失败")
@@ -43,6 +48,9 @@ func _run(root:String, key:String, candidates:Array, id:String, assets:Array, ti
 			while OS.is_process_running(pid) and Time.get_ticks_msec() < grace: OS.delay_msec(20)
 			return _failure("timeout", "加载超时，未完成核对")
 		OS.delay_msec(20)
+	return _read_report(root, id, rows)
+
+func _read_report(root:String, id:String, rows:Array) -> Dictionary:
 	var path := root.path_join("result.json")
 	if not FileAccess.file_exists(path): return _failure("missing_result", "加载进程没有返回完整结果")
 	var report = JSON.parse_string(FileAccess.get_file_as_string(path))
