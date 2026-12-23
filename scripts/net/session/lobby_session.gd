@@ -1215,11 +1215,11 @@ func _receive(sender: int, message: Dictionary) -> void:
 				var entry = _feedback.record(command,request_authority,sender,sequence)
 				entry.ok = request_authority.submit(sender,sequence,command,params)
 				return entry.ok
-			var command_result:Dictionary = _host_match_request_inbox.receive(message.kind,args,submit,request_authority.get.bind("error"))
-			ok = command_result.ok
-			if command_result.dispatched and (ok or request_authority.current_revision() != rev_before): _publish_match()
+			var reply:Dictionary = _host_match_request_inbox.receive(message.kind,args,submit,request_authority.get.bind("error"))
+			ok = reply.ok
+			if reply.dispatched and (ok or args.command == "move" or request_authority.current_revision() != rev_before): _publish_match()
 			if not ok:
-				_reject_request(connection, sender, message, command_result.reason)
+				_reject_request(connection, sender, message, reply.reason)
 				return
 			_deliver_match_result(connection, message.seq, true, "")
 		"broadcast_confirm_absent":

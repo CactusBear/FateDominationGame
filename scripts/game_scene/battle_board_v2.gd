@@ -3339,10 +3339,10 @@ func _on_tactical_confirm_execute() -> void:
 		_tactical_confirm.hide()
 		_say("局面已更新，请重新选择战区并确认")
 		return
-	var area_id: int = int(_pending_tactical_action.get("area", -1))
+	var params: Dictionary = _pending_tactical_action.get("route", {"area": _pending_tactical_action.get("area", -1)})
 	_tactical_confirm.hide()
 	_pending_tactical_action.clear()
-	_submit_battle_command(act_type, {"area": area_id}, act_type == "deploy")
+	_submit_battle_command(act_type, params, act_type == "deploy")
 
 
 func _on_tactical_confirm_cancel() -> void:
@@ -4920,17 +4920,16 @@ func _prepare_battlefield_move_confirm(target_area_idx: int) -> void:
 	if not pl_data.get("ignore_engagement_for_move", false) and IsEngaged.new().exec(_local_player_id):
 		_show_tactical_confirm("处于交战状态，无法移动", true)
 		return
-	var route := MoveLocation.Route.to_target(pl_data, MapData.areas[target_area_idx])
-	if not route.ok:
-		_show_tactical_confirm(route.error, true)
-		return
-	var step_diff: int = route.edges.size()
-	var target_area_name: String = MapData.areas[target_area_idx]._display_name
+	var view: Dictionary = _source.read_view()
+	var target: Dictionary = view.areas[target_area_idx]
+	var route: Dictionary = _source.read_actions().get("move_routes", {}).get(str(target.id), {})
+	if route.is_empty(): return
+	var target_area_name: String = target.name
 	var cost: int = route.cost
 	if not AreaActionRules.magic_enough_for_move(pl_data, cost):
 		_show_tactical_confirm("移动至【%s】\n所需资源：魔力 %d\n当前魔力不足" % [target_area_name, cost], true)
 		return
-	_pending_tactical_action = {"type": "move", "step_diff": step_diff, "target_area_idx": target_area_idx, "target_area_name": target_area_name}
+	_pending_tactical_action = {"type":"move", "area":target.id, "view_seq":view.seq, "route":route}
 	var cost_parts: Array[String] = []
 	if cost > 0:
 		cost_parts.append("魔力 %d" % cost)

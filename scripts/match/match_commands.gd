@@ -92,11 +92,14 @@ func _legacy_deploy_value(result:Dictionary) -> Variant:
 	return result.status == "COMPLETED"
 
 
-func move(step: int, player_id: int, context: Variant = null) -> Variant:
+func move(intent: Dictionary, player_id: int, context: Variant = null) -> Variant:
 	var source: SessionContext = _action_context(context)
-	if source == null:
-		return null
-	return operation_router.exec_registered("move", [BaseNumber.new(step), player_id, false, false, source], source)
+	if source == null or not intent.get("edges") is Array or intent.edges.is_empty() or not intent.get("target") is BaseMapArea:
+		return false
+	var quote := AreaActionRules.move_quote(player_id, intent.target, source, intent.edges)
+	if not quote.ok or quote.origin != intent.get("origin") or quote.seat != intent.get("landing") or quote.cost != intent.get("cost"):
+		return false
+	return operation_router.exec_registered("move", [BaseNumber.new(quote.edges.size()), player_id, false, false, source, quote.edges], source)
 
 
 func deploy_to_area(area: BaseMapArea, player_id: int, context: Variant = null) -> Variant:
