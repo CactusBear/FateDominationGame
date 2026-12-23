@@ -22,6 +22,13 @@ func submit(input:Dictionary, expected_revision = null) -> Dictionary:
 	var prepared := store.prepare(input)
 	if not prepared.ok: return _failure(prepared)
 	var result := _evaluate(prepared.draft)
+	if result.code == "validation_failed" and expected_revision != null:
+		var saved_before := store.load_draft(input.draft_id)
+		if saved_before.ok and saved_before.draft.revision == expected_revision and JsonCodecEncoder.same(saved_before.draft.metadata, prepared.draft.metadata) and JsonCodecEncoder.same(saved_before.draft.content, prepared.draft.content):
+			result.draft = saved_before.draft
+			result.repair = "stop"
+			result.message = "内容和错误未改变。停止自动重试，交还当前草稿和诊断。"
+			return result
 	if not result.ok and result.code != "validation_failed":
 		result.draft = {}
 		return result
