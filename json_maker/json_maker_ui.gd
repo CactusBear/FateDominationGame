@@ -4,6 +4,7 @@ extends Control
 
 const Maker := preload("res://json_maker/json_maker.gd")
 const Codec := preload("res://json_maker/json_codec.gd")
+const AiPromptPanel := preload("res://json_maker/ui/ai_prompt_panel.gd")
 
 const FIELD_EDITORS := {
 	"dict": preload("res://json_maker/fields/dict_field.gd"),
@@ -108,6 +109,8 @@ var issues_export:JsonMakerIssuesAndExport
 var image_picker_ui:JsonMakerImagePicker
 var card_wizard:JsonMakerCardWizard
 var tutorial_runner:JsonMakerTutorialRunner
+var ai_prompt_panel:AiPromptPanel
+var ai_prompt_host:Window
 
 @onready var help_title:Label = %HelpTitle
 @onready var help_body:RichTextLabel = %HelpBody
@@ -183,6 +186,7 @@ func _ready() -> void:
 	image_picker_ui = JsonMakerImagePicker.new(self)
 	card_wizard = JsonMakerCardWizard.new(self)
 	tutorial_runner = JsonMakerTutorialRunner.new(self)
+	ai_prompt_host = AiPromptPanel.attach(self)
 	_setup_scene()
 	history_layout.load_layout()
 	if kind_button.item_count > 0:
@@ -209,6 +213,7 @@ func _setup_scene() -> void:
 
 
 func _input(event:InputEvent) -> void:
+	if ai_prompt_host != null and ai_prompt_host.visible: return
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo: return
 	if not (event.ctrl_pressed or event.meta_pressed) or save_dialog.visible or is_instance_valid(image_picker) or zip_dialog.visible: return
 	match event.keycode:

@@ -1,0 +1,261 @@
+class_name JsonMakerAiPromptPanel
+extends VBoxContainer
+
+const Authoring = preload("res://scripts/ai_card/authoring.gd")
+const PromptContext = preload("res://scripts/ai_card/prompt_context.gd")
+const Templates = preload("res://json_maker/ai_prompt_templates.gd")
+var _api:Authoring
+var _builder:PromptContext
+var _editor
+var _dialog:Window
+var _base := {}
+var _source_path := ""
+var _revisions := {}
+var _result := {}
+var _before := {}
+var _applied = null
+var _mode := OptionButton.new()
+var _kind := OptionButton.new()
+var _request := TextEdit.new()
+var _prompt := TextEdit.new()
+var _response := TextEdit.new()
+var _report := TextEdit.new()
+var _id := LineEdit.new()
+var _apply_button:Button
+var _undo_button:Button
+
+static func attach(editor) -> Window:
+	var toggle := Button.new()
+	toggle.text = "AI 提示词制卡"
+	toggle.tooltip_text = "复制上下文、导入 AI 草稿并预览到积木编辑区"
+	editor.get_node("%TutorialButton").get_parent().add_child(toggle)
+	var dialog := Window.new()
+	dialog.name = "AiPromptHost"
+	dialog.title = toggle.text
+	dialog.transient = true
+	dialog.exclusive = true
+	dialog.visible = false
+	editor.add_child(dialog)
+	dialog.close_requested.connect(dialog.hide)
+	var scroll := ScrollContainer.new()
+	dialog.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for edge in ["left", "right", "top", "bottom"]: margin.add_theme_constant_override("margin_" + edge, 16)
+	scroll.add_child(margin)
+	toggle.pressed.connect(func():
+		if editor.ai_prompt_panel == null:
+			editor.ai_prompt_panel = JsonMakerAiPromptPanel.new()
+			margin.add_child(editor.ai_prompt_panel)
+			editor.ai_prompt_panel.setup(editor, dialog)
+		editor.ai_prompt_panel.open_panel())
+	return dialog
+
+func setup(editor, dialog:Window) -> void:
+	_editor = editor
+	_dialog = dialog
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_theme_constant_override("separation", 8)
+	var bar := HFlowContainer.new()
+	add_child(bar)
+	for label in ["新建", "修改当前卡", "另存当前卡"]: _mode.add_item(label)
+	bar.add_child(_mode)
+	bar.add_child(_kind)
+	_id.placeholder_text = "草稿标识"
+	_id.custom_minimum_size.x = 190
+	bar.add_child(_id)
+	_button(bar, "新草稿", _new_draft)
+	_button(bar, "恢复草稿", _resume)
+	_add_text(_request, "卡面需求", "描述要实现的效果。修改时先在制卡器打开目标卡，进入需要修改的子牌。", 74)
+	var actions := HFlowContainer.new()
+	add_child(actions)
+	_button(actions, "生成提示词", _generate)
+	_button(actions, "复制提示词", func(): DisplayServer.clipboard_set(_prompt.text))
+	_button(actions, "刷新规则与原卡", _refresh)
+	_add_text(_prompt, "给网页 AI 的资料 · 复制前请检查内容", "这里显示模板、规则和必要示例。", 118, false)
+	_add_text(_response, "AI 返回的草稿 JSON", "粘贴完整草稿。导入只保存到草稿区，可修正后再次导入。", 125)
+	var buttons := HFlowContainer.new()
+	add_child(buttons)
+	_button(buttons, "导入并诊断", _submit)
+	_button(buttons, "复制修复资料", _repair)
+	_apply_button = _button(buttons, "应用到积木区", _apply)
+	_undo_button = _button(buttons, "撤销应用", _undo)
+	_undo_button.disabled = true
+	_add_text(_report, "校验结果与原生差异", "尚未检查。应用到编辑器不会写入正式卡库。", 145, false)
+	_response.text_changed.connect(_invalidate)
+	_request.text_changed.connect(_invalidate)
+	_id.text_changed.connect(func(_value): _invalidate())
+	_kind.item_selected.connect(func(_i): _invalidate())
+	_mode.item_selected.connect(func(_i): _invalidate())
+	_new_draft()
+
+func _add_text(box:TextEdit, title:String, hint:String, height:int, editable := true) -> void:
+	var label := Label.new()
+	label.text = title
+	add_child(label)
+	box.placeholder_text = hint
+	box.editable = editable
+	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	box.custom_minimum_size.y = height
+	add_child(box)
+
+func _button(parent:Control, title:String, callback:Callable) -> Button:
+	var button := Button.new()
+	button.text = title
+	button.pressed.connect(callback)
+	parent.add_child(button)
+	return button
+
+func _invalidate() -> void:
+	_result = {}
+	_apply_button.disabled = true
+	_report.text = ""
+
+func _new_draft() -> void:
+	_id.text = "ai-" + Crypto.new().generate_random_bytes(8).hex_encode()
+	_request.text = ""
+	_response.text = ""
+	_prompt.text = ""
+	_refresh()
+
+func _refresh() -> void:
+	_invalidate()
+	_api = Authoring.new()
+	_builder = PromptContext.new(_api)
+	_base.clear()
+	_source_path = _editor.path
+	_kind.clear()
+	for root in _api.catalog.maker.file_kinds():
+		_kind.add_item(root.shown)
+		_kind.set_item_metadata(_kind.item_count - 1, root.id)
+		if root.id == _editor.card_kind: _kind.select(_kind.item_count - 1)
+	for root in _api.catalog.maker.file_kinds():
+		for child in _api.catalog.slots(root.id):
+			_kind.add_item(str(root.shown) + " · " + str(_api.catalog.maker.kind_spec(child).shown))
+			_kind.set_item_metadata(_kind.item_count - 1, root.id + "/" + child)
+	if _editor.path != "":
+		var snapshot := _api.patch.library_snapshot()
+		if snapshot.ok:
+			for row in snapshot.cards:
+				if snapshot.paths[row.id] == _editor.path:
+					_base = {"id":row.id,"version":row.version,"path":_editor.focus_path.duplicate()}
+					break
+	_mode.select(0 if _base.is_empty() else 1)
+	_kind.disabled = false
+	_prompt.text = ""
+	if _editor.dirty: _report.text = "当前编辑尚未保存。修改提示词使用磁盘版，应用前请先处理手工改动。"
+
+func open_panel() -> void:
+	if _response.text.is_empty(): _refresh()
+	_dialog.popup_centered_clamped(Vector2i(850, 870), 0.94)
+
+func _input_template() -> Dictionary:
+	var mode:String = ["create", "modify", "save_as"][_mode.selected]
+	var kind:String = _kind.get_item_metadata(_kind.selected)
+	var input := {"draft_id":_id.text.strip_edges(), "card_kind":kind, "host":"", "mode":mode, "request":_request.text}
+	if mode == "create" and kind.contains("/"):
+		input.host = kind.get_slice("/", 0)
+		input.card_kind = kind.get_slice("/", 1)
+	if mode != "create":
+		if _base.is_empty() or _editor.path == "" or _editor.path != _source_path or not JsonCodecEncoder.same(_editor.focus_path, _base.path):
+			_report.text = "请先打开目标文件和子牌，再刷新规则与原卡。"
+			return {}
+		input.base = _base.duplicate(true)
+		input.card_kind = _editor.card_kind
+		if not _base.path.is_empty() and _api.catalog.slots(_editor.card_kind).has(_editor.focus_item):
+			input.host = _editor.card_kind
+			input.card_kind = _editor.focus_item
+	return input
+
+func _generate() -> void:
+	var input := _input_template()
+	_prompt.text = ""
+	if input.is_empty(): return
+	var text := _builder.build(input)
+	if text.begins_with("unknown："): _report.text = text
+	else: _prompt.text = text
+
+func _submit() -> void:
+	_invalidate()
+	var input := _input_template()
+	if input.is_empty(): return
+	var parsed := Templates.parse_reply(_response.text, input)
+	if not parsed.ok:
+		_report.text = parsed.message
+		return
+	var reply:Dictionary = parsed.input
+	var result := _api.submit(reply, _revisions.get(reply.draft_id))
+	if result.draft.has("revision"): _revisions[reply.draft_id] = result.draft.revision
+	_present(result)
+
+func _resume() -> void:
+	_invalidate()
+	var saved := _api.store.load_draft(_id.text.strip_edges())
+	if not saved.ok:
+		_report.text = saved.message
+		return
+	var meta:Dictionary = saved.draft.metadata
+	if meta.mode != "create":
+		var snapshot := _api.patch.library_snapshot()
+		if not snapshot.ok or snapshot.paths.get(meta.base.id) != _editor.path or not JsonCodecEncoder.same(meta.base.path, _editor.focus_path):
+			_report.text = "请先打开草稿对应的原卡和子牌，再恢复。"
+			return
+		_base = meta.base.duplicate(true)
+		_source_path = _editor.path
+	_revisions[meta.draft_id] = saved.draft.revision
+	_request.text = meta.request
+	_response.text = JSON.stringify(meta.merged({"content":saved.draft.content}), "\t", false, true)
+	_mode.select(["create", "modify", "save_as"].find(meta.mode))
+	for i in _kind.item_count:
+		if _kind.get_item_metadata(i) == (meta.card_kind if meta.host == "" else meta.host + "/" + meta.card_kind): _kind.select(i)
+	_present(_api.evaluate(saved.draft))
+
+func _present(result:Dictionary) -> void:
+	_result = result
+	_apply_button.disabled = not result.ok or result.preview.is_empty()
+	_report.text = Templates.describe(result)
+	if result.code == "material_request":
+		_prompt.text = _builder.build(result.draft.metadata, result.draft.content)
+
+func _repair() -> void:
+	if _result.is_empty(): return
+	DisplayServer.clipboard_set(_builder.repair(_request.text, _result.diagnostics))
+
+func _apply() -> void:
+	if _result.is_empty() or _apply_button.disabled: return
+	if _editor.dirty or _editor.tutorial_practice:
+		_report.text = "请先处理当前未保存的改动或退出教程。草稿仍保留在本地。"
+		return
+	var draft:Dictionary = _result.draft
+	if draft.metadata.mode != "create" and (_editor.path != _source_path or not JsonCodecEncoder.same(_editor.focus_path, draft.metadata.base.path)):
+		_report.text = "目标已切换，请重新选择原卡和子牌。"
+		return
+	var current := Authoring.new()
+	var saved := current.store.load_draft(draft.metadata.draft_id)
+	if not saved.ok or saved.draft.revision != draft.revision:
+		_apply_button.disabled = true
+		_report.text = "草稿已变化，请先恢复并重新审阅。"
+		return
+	var check := current.evaluate(saved.draft)
+	if not check.ok or check.preview.text != _result.preview.text:
+		_present(check)
+		_apply_button.disabled = true
+		_report.text += "\n预览有变化，请重新导入。"
+		return
+	_before = Templates.snapshot(_editor)
+	Templates.install(_editor, check.preview)
+	_applied = _editor.data
+	_undo_button.disabled = false
+	_dialog.hide()
+
+func _undo() -> void:
+	if _before.is_empty(): return
+	if not is_same(_editor.data, _applied) or _editor.history_index != 0 or not _editor.dirty:
+		_report.text = "应用后已编辑或切换文件，不能覆盖后续工作。"
+		return
+	Templates.restore(_editor, _before)
+	_before = {}
+	_applied = null
+	_undo_button.disabled = true
+	_dialog.hide()
