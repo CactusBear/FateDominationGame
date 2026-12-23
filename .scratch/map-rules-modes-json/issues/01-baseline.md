@@ -1,6 +1,9 @@
 # 01 · P1 原版逐步对照
 
 blocked-by: none
+status: closed
+
+[复跑证据](../../../docs/data-audit/baseline.md) · 170 个驱动输入，166 条状态逐步一致。规范审查通过，规格审查提出的输入、过程战果和效果名已补录并复核。
 
 ## 验收 · T1
 
