@@ -64,6 +64,7 @@ func validate(preview: Dictionary, context: Dictionary, publish := false) -> Dic
 				_issue(result, "renamed_reference", at if target else ["cards", item.id] + at, "仍存在的名称", now.lookups[at], "核对改名或删除对动态查找的影响", "warning")
 		if target:
 			if not now.diagnostics.any(func(d): return d.code in UNVERIFIED_IMAGES):
+				result["resources_checked"] = true
 				Resources.check(result, context, preview.resources, now.images, past.get("images", {}), publish)
 		for diagnostic in now.diagnostics:
 			if diagnostic in past.get("diagnostics", []):

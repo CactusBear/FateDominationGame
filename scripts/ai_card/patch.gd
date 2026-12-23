@@ -23,6 +23,19 @@ func read_card(id: String) -> Dictionary:
 			return _read(entry)
 	return _error("unknown_card", "卡牌标识不存在，请刷新卡库重新比较")
 
+## 只供本地校验器使用。路径来自枚举，不可作为协议返回值。
+func library_snapshot() -> Dictionary:
+	var cards := []
+	var paths := {}
+	var hashes := {}
+	for entry in _entries(""):
+		var row := _read(entry)
+		if not row.ok: return row
+		cards.append(row)
+		paths[entry.id] = entry.path
+		hashes[entry.path] = row.text.sha256_text()
+	return {"ok":true, "cards":cards, "paths":paths, "library":JSON.stringify(hashes).sha256_text()}
+
 func _entries(kind: String) -> Array:
 	var entries := []
 	for root in _maker.file_kinds():
@@ -48,7 +61,7 @@ func _read(entry: Dictionary) -> Dictionary:
 func _error(code: String, message: String) -> Dictionary:
 	return {"ok":false, "code":code, "message":message}
 
-func preview(draft: Dictionary) -> Dictionary:
+func preview(draft: Dictionary, snapshot:Dictionary = {}) -> Dictionary:
 	if not draft.get("metadata") is Dictionary or not draft.get("content") is Dictionary:
 		return _error("invalid_draft", "需要已保存的可编辑草稿")
 	var meta: Dictionary = draft.metadata
@@ -68,19 +81,27 @@ func preview(draft: Dictionary) -> Dictionary:
 		return _error("invalid_mode", "不支持此模式")
 	if not meta.get("base") is Dictionary or not meta.base.get("id") is String or not meta.base.get("path") is Array:
 		return _error("invalid_base", "请提供原卡标识、版本和路径")
-	var source := read_card(meta.base.id)
+	var source := _source(meta.base.id, snapshot)
 	if not source.ok: return source
 	if source.version != meta.base.get("version"):
-		return _error("stale_base", "原卡版本已改变，请重新读取并比较")
+		return _error("stale_base", "原卡版本已改变，请重新读取并比较").merged({
+			"path":["metadata", "base", "version"], "expected":source.version, "actual":meta.base.get("version")})
 	if source.kind != kind:
 		return _error("invalid_host", "原卡与指定宿主不匹配")
 	var selected := _resolve(source.card, meta.base.path)
 	if selected.is_empty() or not selected.value is Dictionary:
-		return _error("invalid_path", "对象路径失效，请重新比较")
+		return _error("invalid_path", "对象路径失效，请重新比较").merged({
+			"path":["metadata", "base", "path"], "expected":"存在的对象路径", "actual":meta.base.path})
 	var slot: Array = slots[meta.card_kind]
 	if host != "" and (selected.path.slice(0, slot.size()) != slot or selected.path.size() <= slot.size() or not selected.path[slot.size()] is int):
 		return _error("invalid_path", "请用宿主字段和数组下标指定子牌")
 	return _apply(meta, draft.content, source, selected.path)
+
+func _source(id:String, snapshot:Dictionary) -> Dictionary:
+	if snapshot.is_empty(): return read_card(id)
+	for row in snapshot.cards:
+		if row.id == id: return row
+	return _error("unknown_card", "原卡不存在，请刷新并重新选择")
 
 ## JSON 回读后整数下标可能是 float。字符串只作字典键，绝不按名字检索数组。
 func _resolve(value, path: Array) -> Dictionary:
@@ -105,7 +126,9 @@ func _apply(meta: Dictionary, content: Dictionary, source: Dictionary, path: Arr
 		if not change is Dictionary or not change.get("path") is Array or not change.has("value"):
 			return _error("invalid_patch", "每项修改需要相对路径和原生值")
 		var target := _resolve(source.card, path + change.path)
-		if target.is_empty(): return _error("invalid_path", "字段路径失效，请重新比较")
+		if target.is_empty():
+			return _error("invalid_path", "字段路径失效，请重新比较").merged({
+				"path":path + change.path, "expected":"存在的字段", "actual":"未找到"})
 		var keys: Array = target.path
 		for i in keys.size() + 1:
 			var prefix := keys.slice(0, i)
@@ -123,6 +146,16 @@ func _apply(meta: Dictionary, content: Dictionary, source: Dictionary, path: Arr
 	if text.is_empty():
 		return _error("unsafe_patch", "无法无损保留原文，请重新比较")
 	return _result(meta, source.kind, source.card, card, text).duplicate(true)
+
+func compiled_preview(preview:Dictionary, card:Dictionary, snapshot:Dictionary) -> Dictionary:
+	var original := {}
+	if preview.mode != "create":
+		var source := _source(preview.base.id, snapshot)
+		if not source.ok: return source
+		original = source.card
+	var text := PatchText.new().render(preview.text, preview.card, card)
+	if text.is_empty(): return _error("unsafe_patch", "原文与编译结果不一致，请重新比较")
+	return _result(preview, preview.kind, original, card, text)
 
 func _result(meta: Dictionary, kind: String, original: Dictionary, card: Dictionary, text: String) -> Dictionary:
 	var changes := PatchText.diff(original, card)

@@ -21,7 +21,7 @@ func _init(root: String = "user://ai_card_authoring/drafts") -> void:
 func save_draft(input: Dictionary, expected_revision: Variant = null) -> Dictionary:
 	if expected_revision != null and not _revision_valid(expected_revision, 0):
 		return _error("invalid_revision", "expected_revision 必须为非负整数")
-	var checked := _validate_input(input)
+	var checked := prepare(input)
 	if not checked.ok:
 		return checked
 	var draft_id := str(input.draft_id)
@@ -29,11 +29,19 @@ func save_draft(input: Dictionary, expected_revision: Variant = null) -> Diction
 	var lock := _acquire_lock(path)
 	if not lock.ok:
 		return lock
-	var result := _save_locked(input, expected_revision, path)
+	var result := _save_locked(checked.draft, expected_revision, path)
 	_release_lock(path)
 	return result
 
-func _save_locked(input:Dictionary, expected_revision, path:String) -> Dictionary:
+func prepare(input:Dictionary) -> Dictionary:
+	var checked := _validate_input(input)
+	if not checked.ok: return checked
+	var stored := _build_stored(input, 0)
+	if _depth(stored) > MAX_DEPTH: return _error("too_deep", "草稿包装后嵌套深度超限")
+	if JSON.stringify(stored).to_utf8_buffer().size() > MAX_BYTES: return _error("too_large", "草稿超过大小限制")
+	return {"ok":true, "draft":stored}
+
+func _save_locked(stored:Dictionary, expected_revision, path:String) -> Dictionary:
 	var existing := _read_file(path)
 	if not existing.ok and existing.code != "missing":
 		return existing
@@ -46,9 +54,7 @@ func _save_locked(input:Dictionary, expected_revision, path:String) -> Dictionar
 			return _error("stale_revision", "草稿版本已过期", {"expected": int(expected_revision), "actual": current_revision})
 	elif expected_revision != null and int(expected_revision) != 0:
 		return _error("stale_revision", "新草稿的基准 revision 必须为 0")
-	var stored := _build_stored(input, current_revision + 1)
-	if _depth(stored) > MAX_DEPTH:
-		return _error("too_deep", "草稿包装后嵌套深度超限")
+	stored.revision = current_revision + 1
 	var encoded := JSON.stringify(stored, "\t", false, true) + "\n"
 	if encoded.to_utf8_buffer().size() > MAX_BYTES:
 		return _error("too_large", "草稿超过大小限制")
