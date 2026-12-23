@@ -27,13 +27,13 @@ static func original(root: String) -> Dictionary:
 		var area: Dictionary = data.areas[i]
 		if area.id != ids[i] or area.locations.map(func(loc): return loc.id) != LEGACY_SLOTS[ids[i]]:
 			return {"ok":false, "error":path + ".areas[%d] 请恢复原版区域和席位顺序 %s" % [i, ids[i]]}
-	# 旧移动命令依赖单向顺序。接入图路线前禁止静默丢弃岔路或费用覆盖。
+	# 原版入口保持单向链，费用可按边覆盖。
 	var outgoing := {}
 	for edge in data.edges:
 		var i := ids.find(edge.from)
-		if outgoing.has(edge.from) or i + 1 >= ids.size() or edge.to != ids[i + 1] or edge.has("cost"):
-			return {"ok":false, "error":path + ".edges 请恢复原版离区计费单向连接：" + edge.id}
-		outgoing[edge.from] = edge.to
+		if outgoing.has(edge.from) or i + 1 >= ids.size() or edge.to != ids[i + 1]:
+			return {"ok":false, "error":path + ".edges 请恢复原版单向连接：" + edge.id}
+		outgoing[edge.from] = edge
 	var board := {"areas":[]}
 	for area in data.areas:
 		var obj := _area(area)
@@ -42,7 +42,11 @@ static func original(root: String) -> Dictionary:
 		for i in area.locations.size():
 			board[area.locations[i].id] = obj._locations[i]
 	for id in outgoing:
-		board[id]._linked_map_area = board[outgoing[id]]
+		var edge: Dictionary = outgoing[id]
+		board[id]._linked_map_area = board[edge.to]
+		var route := {"id":edge.id, "to":edge.to}
+		if edge.has("cost"): route.cost = int(edge.cost)
+		board[id]._edges.append(route)
 	return {"ok":true, "board":board}
 
 

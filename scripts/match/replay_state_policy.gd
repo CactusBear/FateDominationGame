@@ -16,7 +16,7 @@ const TYPES := {
 	"BaseEffect": [preload("res://scripts/system/base_effect.gd"), ["_power_query","_time_points","_time_points_require_all","_funcs","_is_pure_passive","_reveal_source_on_effect","_activation_prompt","_source_bound","_expire_time_points","_need_activate","_allow_while_concealed","_is_residue","_self_vars","_priority","_using_numbers","_cost","_once_per_game","_is_manual","_disabled","_options","_max_choices","_max_total_uses","_chosen_selection","_option_use_counts","_option_quantities","_reset_counts_each_round","_consumes_source_resource","_remove_after_trigger","_selected_cards","_selected_location","_selected_players","_selected_player","_trigger_player_id","_event_player_id","_trigger_time_points"]],
 	"BaseFunc": [preload("res://scripts/system/base_func.gd"), ["_parameters","_var_index","_func_used","_if_affect_power","_priority","_func_target_player","_func_target_property","_condition","_self_var_index","_method_name"]],
 	"BaseLocation": [preload("res://scripts/system/base_location.gd"), ["from","_players","_magic","_printed_magic","_benefit","_printed_benefit","_pl_num_limit","_printed_pl_num_limit","_will_move_to","_can_deploy","_placed_cards"]],
-	"BaseMapArea": [preload("res://scripts/system/base_map_area.gd"), ["from","_locations","_area_name","_area_id","_display_name","_area_aliases","_events","_score","_score_need_win","_printed_score","_buffs","_linked_map_area","_move_cost","_printed_move_cost","_can_move_to","_printed_can_move_to","_can_deploy","_magic_source","_battle_override"]],
+	"BaseMapArea": [preload("res://scripts/system/base_map_area.gd"), ["from","_locations","_area_name","_area_id","_display_name","_area_aliases","_edges","_events","_score","_score_need_win","_printed_score","_buffs","_linked_map_area","_move_cost","_printed_move_cost","_can_move_to","_printed_can_move_to","_can_deploy","_magic_source","_battle_override"]],
 }
 const GLOBAL_FIELDS := {
 	"GameData": ["player_num","player_max","player_id","player_data_library","skill_zone_magic_limit","magic_limit","hand_limit","default_master","default_servant","default_player_name_pattern","objects","effects","loaded_masters","loaded_servants","ingame_masters","ingame_servants"],
@@ -173,6 +173,7 @@ const FIELD_POLICY := {
 	"BaseMapArea._area_id": "birth_only",
 	"BaseMapArea._display_name": "birth_only",
 	"BaseMapArea._area_aliases": "birth_only",
+	"BaseMapArea._edges": "birth_only",
 	"BaseMapArea._score_need_win": "birth_only",
 	"BaseMapArea._printed_score": "birth_only",
 	"BaseMapArea._buffs": "birth_only",

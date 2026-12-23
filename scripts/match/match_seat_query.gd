@@ -143,10 +143,10 @@ func actions(seat: int) -> Dictionary:
 	if GameProgress.is_phase_for(seat, "action"):
 		for area in MapData.areas:
 			if AreaActionRules.block_reason(seat, MapData.areas.find(area), _context).is_empty():
+				var route := MoveLocation.Route.to_target(data, area)
+				if not route.ok: continue
 				result.move_areas.append(builder.ids.id_for(area))
-				var origin: BaseLocation = data.get("location")
-				var steps: int = MapData.areas.find(area) - MapData.areas.find(origin.get_from())
-				result.move_costs[str(builder.ids.id_for(area))] = AreaActionRules.estimate_move_cost(data, steps)
+				result.move_costs[str(builder.ids.id_for(area))] = route.cost
 		for card in RegularPlay.candidates(seat):
 			var modes: Array = RegularPlay.modes(seat, card, quote)
 			if not modes.is_empty():

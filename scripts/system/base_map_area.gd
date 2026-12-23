@@ -31,6 +31,8 @@ var _area_name:String
 var _area_id:String = ""
 var _display_name:String = ""
 var _area_aliases:Array = []
+# 定义中的出边只保存标识和费用，不用强引用把环形地图连成引用环。
+var _edges:Array = []
 
 func matches_reference(value:String) -> bool:
 	return value != "" and (value == _area_id or value == _area_name or _area_aliases.has(value))

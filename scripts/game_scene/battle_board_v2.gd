@@ -4917,21 +4917,16 @@ func _prepare_battlefield_deploy_confirm(target_area_idx: int) -> void:
 
 func _prepare_battlefield_move_confirm(target_area_idx: int) -> void:
 	var pl_data: Dictionary = GameDataManager.get_player_data(_local_player_id)
-	if IsEngaged.new().exec(_local_player_id):
+	if not pl_data.get("ignore_engagement_for_move", false) and IsEngaged.new().exec(_local_player_id):
 		_show_tactical_confirm("处于交战状态，无法移动", true)
 		return
-	var curr_area: BaseMapArea = AreaActionRules.current_area(pl_data)
-	if curr_area == null:
+	var route := MoveLocation.Route.to_target(pl_data, MapData.areas[target_area_idx])
+	if not route.ok:
+		_show_tactical_confirm(route.error, true)
 		return
-	var current_idx: int = MapData.areas.find(curr_area)
-	if current_idx == -1:
-		return
-	var step_diff: int = target_area_idx - current_idx
-	if step_diff <= 0:
-		_show_tactical_confirm("移动只能沿单方向前进", true)
-		return
+	var step_diff: int = route.edges.size()
 	var target_area_name: String = MapData.areas[target_area_idx]._display_name
-	var cost: int = AreaActionRules.estimate_move_cost(pl_data, step_diff)
+	var cost: int = route.cost
 	if not AreaActionRules.magic_enough_for_move(pl_data, cost):
 		_show_tactical_confirm("移动至【%s】\n所需资源：魔力 %d\n当前魔力不足" % [target_area_name, cost], true)
 		return

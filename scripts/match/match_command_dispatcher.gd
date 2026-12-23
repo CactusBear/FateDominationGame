@@ -199,8 +199,9 @@ func _dispatch(seat: int, kind: String, args: Dictionary):
 			if not reason.is_empty():
 				return _reject(reason)
 			var origin: BaseLocation = data.get("location")
-			var steps: int = target_index - MapData.areas.find(origin.get_from())
-			var outcome = _invoke("move", [steps, seat])
+			var route := MoveLocation.Route.to_target(data, target)
+			if not route.ok: return _reject(route.error)
+			var outcome = _invoke("move", [route.edges.size(), seat])
 			var landed: BaseLocation = data.get("location") as BaseLocation
 			var moved_ok: bool = _accepted(outcome) or (outcome == null and landed != null and landed != origin and landed.get_from() == target)
 			if not moved_ok:
