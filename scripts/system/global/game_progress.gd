@@ -161,6 +161,13 @@ var phases:Array:
 	get: return _model.read(&"phases", [])
 	set(value): _write_progress(&"phases", value)
 
+#选路策略："player" 由玩家逐段选路，"auto" 由规则自动按总费用、步数、稳定边 ID 决胜
+var route_mode:String:
+	get: return _model.read(&"route_mode", DefaultRules.ROUTE_MODE_PLAYER)
+	set(value):
+		if value in DefaultRules.ROUTE_MODES:
+			_write_progress(&"route_mode", value)
+
 
 #按order排序的玩家顺位，顺位可被ChangePlOrder改动
 func get_ordered_player_ids() -> Array:
@@ -353,55 +360,8 @@ func _clear_progress_values(requires_confirm:bool, context:SessionContext) -> bo
 
 
 #把每名玩家从者的_specials按card_deal_rules发放到对应区域。
-#发出去的是克隆体、模板留在从者身上：否则牌堆里的牌会改到同一组数字和效果，
-#重开一局也会带着上一局的状态。
-#player_id 传具体玩家时只发给他一个人——换从者这类效果只需重发当事玩家的牌，
-#不能顺手把其他玩家已有的牌堆也重置掉。
-#缺省 -1 不是“全体”：效果调用由 DealPlayerCards 先解析触发玩家，这里解析不到就拒绝；
-#全员发牌只给开局显式逐人调用。
 func deal_player_cards(player_id: int = -1, source_context:Variant = null) -> Dictionary:
-	if SessionGeneration.in_private_frame(): return {"ok":false, "context":null, "reason":&"unsupported_domain_runtime_factory"}
-	var context:SessionContext = source_context as SessionContext
-	if not _progress_context_valid(context):
-		return {"ok":false, "context":context, "reason":&"unbound_origin"}
-	if player_id < 0:
-		return {"ok":false, "context":context, "reason":&"missing_player"}
-	var ids: Array = [player_id]
-	var retired_total:int = 0
-	for id in ids:
-		if not _progress_context_valid(context): return {"ok":false, "context":context, "reason":&"stale_session"}
-		var player_data:Dictionary = GameDataManager.find_player_data(id)
-		if player_data.is_empty(): return {"ok":false, "context":context, "reason":&"unknown_player"}
-		#重发前先把该玩家各牌区里属于“他曾经持有、现已被替换的从者”的牌移出游戏（用户 2026-10-18 口径）。
-		var retired:Dictionary = ServantCardRetirement.retire(id, player_data, context)
-		if not retired.ok: return retired
-		retired_total += int(retired.get("retired", 0))
-		var servant = player_data.get("servant")
-		if servant == null or not "_specials" in servant: continue
-		var prepared:Dictionary = {}
-		for rule in card_deal_rules:
-			if rule.get("shuffle", false) and not ShuffleArray.can_shuffle():
-				return {"ok":false, "context":context, "reason":&"unknown_random_stream"}
-			prepared[rule.area] = servant._specials.get(rule.special_key, [])
-		# 角色已由 S0 工厂生产；这里只继承 runtime，绝不重配模板/补票。
-		var copied:Dictionary = CloneContext.new().copy_result(prepared, context)
-		if not copied.ok: return copied
-		# 全部洗牌先验成功后再发布区域，未知流拒绝不留下先发布的非洗牌区。
-		for rule in card_deal_rules:
-			var cards:Array = copied.object[rule.area]
-			if rule.get("shuffle", false) and ShuffleArray.new().exec(cards) == null:
-				return {"ok":false, "context":context, "reason":&"unknown_random_stream"}
-		for rule in card_deal_rules:
-			var cards:Array = copied.object[rule.area]
-			for card in cards:
-				if not _progress_context_valid(context): return {"ok":false, "context":context, "reason":&"stale_session"}
-				if rule.get("concealed", false): card.set_concealed(true)
-			player_data[rule.area] = cards
-			for card in cards:
-				if not RegisterObjectEffects.can_register_object(card, id, context): return {"ok":false, "context":context, "reason":&"operation_rejected"}
-				preload("res://scripts/system/operation_router.gd").exec_registered("register_object_effects", [card, id, context], context)
-				if not _progress_context_valid(context): return {"ok":false, "context":context, "reason":&"stale_session"}
-	return {"ok":true, "context":context, "reason":&"current", "retired":retired_total}
+	return Flow.deal_player_cards(self, player_id, source_context)
 
 
 # 通用 runtime 复制入口：必须显式原来源；拒绝与空数组分开。

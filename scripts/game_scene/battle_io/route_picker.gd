@@ -15,6 +15,7 @@ var scroll: ScrollContainer
 var summary: Label
 var digest: Control
 var restore_digest := false
+var auto_route := false
 
 static func open(owner_board: Control, view: Dictionary, actions: Dictionary, area_id: int) -> void:
 	var route: Dictionary = actions.get("move_routes", {}).get(str(area_id), {})
@@ -69,15 +70,29 @@ func setup(owner_board: Control, view: Dictionary, snapshot: Dictionary, route: 
 	options.add_theme_constant_override("separation", 6)
 	scroll.add_child(options)
 	panel.visibility_changed.connect(_visibility)
-	# 原版单链直接给出完整预览。出现可选分支时从起点逐段选择。
+	# 自动选路或原版单链直接给出完整预览；规则允许玩家选路且存在分支时从起点逐段选择。
+	auto_route = str(graph.get("route_mode", Preview.Route.ROUTE_MODE_PLAYER)) == Preview.Route.ROUTE_MODE_AUTO
 	var cursor: String = graph.start
 	for id in offer.edges:
-		var links: Array = graph.nodes[cursor].edges
-		if links.size() != 1 or links[0].id != id:
+		if not graph.nodes.has(cursor):
 			path.clear()
 			break
-		path.append(links[0])
-		cursor = links[0].to
+		var links: Array = graph.nodes[cursor].edges
+		var matched := {}
+		for link in links:
+			if link.id == id:
+				matched = link
+				break
+		if matched.is_empty() or (not auto_route and links.size() != 1):
+			path.clear()
+			break
+		path.append(matched)
+		cursor = matched.to
+	if auto_route:
+		if path.size() != offer.edges.size() or cursor != target:
+			dismiss()
+			return
+		undo.visible = false
 	_render()
 
 
@@ -106,6 +121,7 @@ func dismiss() -> void:
 
 
 func _undo() -> void:
+	if auto_route: return
 	if not path.is_empty():
 		path.pop_back()
 		_render()
@@ -130,13 +146,14 @@ func _render() -> void:
 		subtotal += edge.cost
 	var total := Preview.Route.adjusted_cost(subtotal, graph.discount) if not path.is_empty() else 0
 	var complete := current == target and not path.is_empty()
-	undo.disabled = path.is_empty()
+	undo.disabled = auto_route or path.is_empty()
 	confirm.disabled = not complete
 	var action := {"type":"move", "area":offer.area, "view_seq":sequence}
 	if complete:
 		var request := offer.duplicate(true)
-		request.edges = path.map(func(edge): return edge.id)
-		request.cost = total
+		if not auto_route:
+			request.edges = path.map(func(edge): return edge.id)
+			request.cost = total
 		action.route = request
 	board._pending_tactical_action = action
 	summary.text = "  →  ".join(stops)
@@ -144,7 +161,7 @@ func _render() -> void:
 	for child in options.get_children():
 		options.remove_child(child)
 		child.queue_free()
-	var choices := Preview.choices(graph, path, target)
+	var choices := [] if auto_route else Preview.choices(graph, path, target)
 	var counts := {}
 	for choice in choices: counts[choice.edge.to] = counts.get(choice.edge.to, 0) + 1
 	for choice in choices:

@@ -2,6 +2,9 @@ extends RefCounted
 
 # P1 仅声明随引擎提供的原版组合，供无独立模式定义的内容包使用。
 const IDENTITY := {"mode":"standard", "map":"fuyuki", "ruleset":"standard"}
+const ROUTE_MODE_PLAYER := "player"
+const ROUTE_MODE_AUTO := "auto"
+const ROUTE_MODES := [ROUTE_MODE_PLAYER, ROUTE_MODE_AUTO]
 
 # 新开局和初次初始化共用。深拷贝容器仍会共享内部的 BaseNumber。
 static func create() -> Dictionary:
@@ -25,5 +28,6 @@ static func create() -> Dictionary:
 			{"name":"outpost", "start":TimePoints.OUTPOST_PHASE_START, "mid":TimePoints.OUTPOST_PHASE, "end":TimePoints.OUTPOST_PHASE_END},
 			{"name":"action", "start":TimePoints.ACTION_PHASE_START, "mid":TimePoints.ACTION_PHASE, "end":TimePoints.ACTION_PHASE_END},
 			{"name":"battle", "start":TimePoints.BATTLE_PHASE_START, "mid":TimePoints.BATTLE_PHASE, "end":TimePoints.BATTLE_PHASE_END}
-		]
+		],
+		"route_mode": ROUTE_MODE_PLAYER
 	}

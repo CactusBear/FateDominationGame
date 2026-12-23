@@ -88,7 +88,14 @@ static func move_quote(player_id:int, target_area:BaseMapArea, context:Variant, 
 	if current_area(pl_data) == null: return Route.reject("你还没有部署到任何战区")
 	if not pl_data.get("ignore_engagement_for_move", false) and IsEngaged.new().exec(player_id):
 		return Route.reject("处于交战状态，无法移动")
-	var quote := Route.landing(player_id, Route.to_target(pl_data, target_area, edges))
+	var resolved_edges := edges
+	if GameProgress.route_mode == Route.ROUTE_MODE_AUTO:
+		var expected: Array = Route.auto_edges(pl_data, target_area)
+		if expected.is_empty(): return Route.reject("没有可用的移动路线")
+		if not resolved_edges.is_empty() and resolved_edges != expected:
+			return Route.reject("自动选路模式下必须使用规则决胜路线")
+		resolved_edges = expected
+	var quote := Route.landing(player_id, Route.to_target(pl_data, target_area, resolved_edges))
 	if not quote.ok: return quote
 	if !magic_enough_for_move(pl_data, quote.cost):
 		return Route.reject("魔力不足，无法移动至【%s】" % target_area._display_name)

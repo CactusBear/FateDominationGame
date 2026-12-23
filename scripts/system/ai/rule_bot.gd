@@ -6,6 +6,7 @@ const Search = preload("res://scripts/system/ai/group_search.gd")
 const Planner = preload("res://scripts/system/ai/effect_planner.gd")
 const Evaluator = preload("res://scripts/system/ai/bot_tactical_evaluator.gd")
 const Snapshot = preload("res://scripts/system/ai/regular_play_snapshot.gd")
+const MovePlanner = preload("res://scripts/system/ai/bot_move_planner.gd")
 const SeatsQuery = preload("res://scripts/match/match_seat_query.gd")
 const Builder = preload("res://scripts/match/view_builder.gd")
 
@@ -39,7 +40,8 @@ static var _phase_attempted_effect_ids:Dictionary = {}
 ## 同进程状态令牌：递归复制容器，不克隆 Object；正式集合只存实例 ID 与布尔值。
 static func capture_attempts() -> Dictionary:
 	return {"scope": _phase_attempt_scope,
-		"attempted_effect_ids": _phase_attempted_effect_ids.duplicate(true)}
+		"attempted_effect_ids": _phase_attempted_effect_ids.duplicate(true),
+		"move_scope": MovePlanner.get_attempt_scope()}
 
 
 ## 恢复时再次复制，避免实时状态与输入令牌共享容器；空令牌恢复为空状态。
@@ -47,12 +49,14 @@ static func restore_attempts(state:Dictionary) -> void:
 	_phase_attempt_scope = state.get("scope", "")
 	var attempts:Dictionary = state.get("attempted_effect_ids", {})
 	_phase_attempted_effect_ids = attempts.duplicate(true)
+	MovePlanner.set_attempt_scope(str(state.get("move_scope", "")))
 
 
 ## 仅清理 AI 的尝试记忆，不推进阶段、不执行效果、不改变决策节奏。
 static func clear_attempts() -> void:
 	_phase_attempt_scope = ""
 	_phase_attempted_effect_ids.clear()
+	MovePlanner.clear_attempts()
 
 
 ## 只负责从模式提供的合法候选中决策，不在 AI 中重复选人规则。
@@ -77,6 +81,8 @@ func step(host, bot_id: int) -> void:
 		fulfill_action_requirements(bot_id)
 		activate_phase_abilities(bot_id)
 		if EffectManager.is_waiting_for_choice(): return
+		if not fast_mode and MovePlanner.execute_move(bot_id, source_context):
+			if EffectManager.is_waiting_for_choice(): return
 		_play_regular_cards(host, bot_id)
 		acted = true
 	if not acted and (phase_name == "battle" or phase_name == "prepare"):
@@ -124,12 +130,14 @@ static func replay_attempts() -> Dictionary:
 		var object = instance_from_id(int(instance))
 		if object != null:
 			attempted.append(object)
-	return {"scope":_phase_attempt_scope, "attempted":attempted}
+	return {"scope":_phase_attempt_scope, "attempted":attempted, "move_scope":MovePlanner.get_attempt_scope()}
 
 
 ## 回放写回用：对象引用换回本进程实例号。
 static func write_replay_attempts(value:Dictionary) -> bool:
 	if not value.get("scope") is String or not value.get("attempted") is Array:
+		return false
+	if value.has("move_scope") and not value.move_scope is String:
 		return false
 	var attempts := {}
 	for object in value.attempted:
@@ -137,6 +145,7 @@ static func write_replay_attempts(value:Dictionary) -> bool:
 		attempts[object.get_instance_id()] = true
 	_phase_attempt_scope = value.scope
 	_phase_attempted_effect_ids = attempts
+	MovePlanner.set_attempt_scope(str(value.get("move_scope", "")))
 	return true
 
 
@@ -365,6 +374,8 @@ func step_async(host,bot_id:int,tree:SceneTree) -> void:
 		await fulfill_action_requirements_async(bot_id,tree)
 		await activate_phase_abilities_async(bot_id,tree)
 		if EffectManager.is_waiting_for_choice(): return
+		if not fast_mode and MovePlanner.execute_move(bot_id, source_context):
+			if EffectManager.is_waiting_for_choice(): return
 		if not RegularPlay.completed(bot_id):
 			var search = make_search(bot_id)
 			var started:int = Time.get_ticks_usec()

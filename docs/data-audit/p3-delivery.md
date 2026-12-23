@@ -30,4 +30,14 @@
 
 在 [岔路选择](p3-views/choose.png) 中从工房选侦察，先走 [深山町](p3-views/first.png)，选到终点后撤销两次，改走 [新都并确认](p3-views/confirm.png)，[抵达侦察](p3-views/landed.png) 后魔力 8 → 5。放回工房，选路期间重新发布视图，旧弹窗关闭且未扣费。另在无头测试确认经深山町抵达侦察，魔力 5 → 2。两次均核对提交的具体边 ID。零费回到起点不会作为可选项出现。
 
-只传本座位折后边价，按已选路径排除重复区域，反向最短路筛选可支付且能抵达的候选。原生 Vulkan Mobile 窗口 1280×720 检查发现开局摘要遮挡标题，已改为选路时暂时隐藏并重拍。未测跨机及鼠标硬件。分层检查仍报已有服务端引用制卡场景。后续从 14 自动选路与 AI 接续。
+只传本座位折后边价，按已选路径排除重复区域，反向最短路筛选可支付且能抵达的候选。原生 Vulkan Mobile 窗口 1280×720 检查发现开局摘要遮挡标题，已改为选路时暂时隐藏并重拍。未测跨机及鼠标硬件。分层检查仍报已有服务端引用制卡场景。
+
+## 14 自动选路与 AI
+
+2026-12-23，基于 `cbca972`（含前序 P3 提交 `52b456f`）。Godot 4.7.2 Windows headless 临时场景。按「总费用（含起点折扣）→ 步数 → 稳定边 ID 序列字典序」全序实现 [自动选路](../../scripts/system/move_route.gd)，并由 [RoutePreview](../../scripts/match/route_preview.gd)、[AreaActionRules](../../scripts/system/area_action_rules.gd) 与 [BotMovePlanner](../../scripts/system/ai/bot_move_planner.gd) 共用同一建图与决胜入口。
+
+等价候选测试覆盖：同费同步多分支在正反录入顺序下均选 `["e_a", "c_t"]`；同费不同步时 1 步胜过字典序更小的 2 步；零费环不死循环且短步胜出；起点折扣截断为 0 时，总费同为 0 的 1 步路径与字典序更小的同阶路径均按真实折后总费用胜出；不可达目标不返回候选。规则新增 `GameProgress.route_mode`（默认 `"player"`，仅接受 `"player"`/`"auto"`，纳入默认规则与 `replay_state_policy.gd`，新开局自动复位）。
+
+在四人录制权威局（种子 1223）与正式战板 `LocalRoom.open` 场景中：切为 `"auto"` 后，`RoutePicker` 直接展示完整决胜路径并隐藏分支选择与撤销，`_undo()` 为空操作；经 `MoveRequest.resolve` 与 `AreaActionRules.move_quote` 提交另一条同价分支均被权威拒绝；正式 AI（`ai_fast_mode=false`）从工房通过权威录制通道完成移动至更优区域并正常结束行动（同回合仅移动一次），清空全图边与魔力后无路线也能正常出牌退出；录像回放完整还原 `route_mode` 与移动落点，跨局新开回 `"player"`。原版种子 1223 对照（`ai_fast_mode=true`）仍为 11 轮、165 步、34 个效果、战果 `[35, 10, 30, 6]`、0 号胜（为保持原版快速模拟基线，`ai_fast_mode=true` 暂不触发常规移动）。
+
+双轴审查修复了权威未拦截 `"auto"` 非决胜路径、起点折扣截断排序失真、AI 移动失败重试死循环、浮点容差破坏传递性、地利按真实有效值计算及术语规范，并因文件大小钩子将 `deal_player_cards` 迁至 `game_progress_flow.gd`。未测跨机联网。分层检查仍仅报既有服务端引用制卡场景。后续从 15 环路与回放接续。

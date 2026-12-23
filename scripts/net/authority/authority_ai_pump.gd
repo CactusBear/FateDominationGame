@@ -41,6 +41,14 @@ static func step_recorded(host, delta: float) -> bool:
 				if not prereq.is_empty():
 					driver.remember_effect_force(prereq.effect, bool(prereq.get("force", false)))
 					return bool(host._run_command("request_manual_activation", [prereq.effect, pid]))
+				var move_intent: Dictionary = driver.take_action_move(pid)
+				if not move_intent.is_empty():
+					driver.BotMovePlanner.mark_attempted(pid)
+					var outcome: Variant = host._run_command("move", [move_intent, pid])
+					if driver.BotMovePlanner.move_succeeded(outcome, data, move_intent):
+						return true
+					if not host.error.is_empty():
+						return false
 				if driver.start_ai_regular_play(pid):
 					return false
 			host._run_recorded_driver(action, [pid])

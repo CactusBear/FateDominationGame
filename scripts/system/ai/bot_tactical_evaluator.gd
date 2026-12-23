@@ -300,10 +300,28 @@ static func _funcs_touch_command_spell_cost(funcs: Array) -> bool:
 
 
 static func _has_affordable_hand_faceup(pl_data: Dictionary, magic_num: float) -> bool:
+	return has_affordable_hand_faceup(pl_data, magic_num)
+
+
+static func has_affordable_hand_faceup(pl_data: Dictionary, magic_num: float) -> bool:
 	for card in RegularPlay.play_zone_cards(pl_data):
 		if card is BaseHandCard and RegularPlay.cost(card, pl_data) <= magic_num:
 			return true
 	return false
+
+
+static func rival_count_in_area(player_id: int, area: BaseMapArea) -> int:
+	if area == null: return 0
+	var count := 0
+	var self_rep: int = GameDataManager.represented_id(player_id)
+	for other in GameDataManager.get_board_player_ids():
+		var other_id: int = int(other)
+		if other_id == player_id or GameDataManager.represented_id(other_id) == self_rep: continue
+		var od: Dictionary = GameDataManager.get_player_data_readonly(other_id)
+		if bool(od.get("is_out", false)): continue
+		var oloc = od.get("location")
+		if oloc != null and oloc.get_from() == area: count += 1
+	return count
 
 
 static func _has_awakened_skill_zone_card(pl_data: Dictionary) -> bool:
