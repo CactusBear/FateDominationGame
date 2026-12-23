@@ -2287,6 +2287,8 @@
     "array_length": {
       "say": "{arr} 有几个",
       "help": "返回数组或字典的长度；传入空值返回 0。",
+      "accepts": {"arr": "Array|Dictionary"},
+      "null_labels": {"arr": "长度为 0"},
       "result": "int"
     },
     "is_in_array": {
@@ -2819,6 +2821,7 @@
       "result": "Array"
     },
     "while_func": {
+      "loop_condition": "condition",
       "say": "当 {condition} 时重复",
       "help": "最多重复次数是防止写错卡死的保险。",
       "script": [
@@ -2827,6 +2830,7 @@
       "result": "Array"
     },
     "store_value": {
+      "result_from": "value",
       "say": "记下 {value}",
       "help": "原样给出放进来的东西。常在「对每一个」里先记下当前这一个。",
       "shape": "reporter",
