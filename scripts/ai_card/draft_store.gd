@@ -1,0 +1,194 @@
+class_name AiCardDraftStore
+extends RefCounted
+
+## AI 制卡草稿存储。规则与卡库版本由调用方提供，不读取游戏正式卡库。
+
+const FORMAT := 1
+const PROTOCOL_VERSION := "ai-card-draft/v1"
+const MAX_BYTES := 512 * 1024
+const MAX_DEPTH := 32
+const DRAFT_KINDS := ["material_request", "clarification", "capability_gap", "editable_draft"]
+const REQUIRED_FIELDS := ["draft_id", "protocol_version", "rules", "library", "kind", "card_kind", "host", "mode", "request", "content", "resources", "assumptions", "scenarios"]
+const Catalog := preload("res://scripts/ai_card/catalog.gd")
+
+var _root: String
+
+func _init(root: String = "user://ai_card_authoring/drafts") -> void:
+	_root = root
+
+func save_draft(input: Dictionary, expected_revision: Variant = null) -> Dictionary:
+	var checked := _validate_input(input)
+	if not checked.ok:
+		return checked
+	var draft_id := str(input.draft_id)
+	var path := _path_for(draft_id)
+	var lock := _acquire_lock(path)
+	if not lock.ok:
+		return lock
+	var existing := _read_file(path)
+	if not existing.ok and existing.code != "missing":
+		_release_lock(path)
+		return existing
+	var current_revision := 0
+	if existing.ok:
+		current_revision = int(existing.draft.get("revision", 0))
+		if expected_revision == null:
+			_release_lock(path)
+			return _error("stale_revision", "草稿已存在，保存更新必须提供基准 revision")
+		if int(expected_revision) != current_revision:
+			_release_lock(path)
+			return _error("stale_revision", "草稿版本已过期", {"expected": int(expected_revision), "actual": current_revision})
+	elif expected_revision != null and int(expected_revision) != 0:
+		_release_lock(path)
+		return _error("stale_revision", "新草稿的基准 revision 必须为 0")
+	var stored := _build_stored(input, current_revision + 1)
+	var encoded := JSON.stringify(stored, "\t") + "\n"
+	if encoded.to_utf8_buffer().size() > MAX_BYTES:
+		_release_lock(path)
+		return _error("too_large", "草稿超过大小限制")
+	var write_result := _write_atomic(path, encoded)
+	_release_lock(path)
+	if not write_result.ok:
+		return write_result
+	return {"ok": true, "draft": stored}
+
+func load_draft(draft_id: String) -> Dictionary:
+	if not _valid_id(draft_id):
+		return _error("invalid_id", "草稿标识无效")
+	return _read_file(_path_for(draft_id))
+
+func _build_stored(input: Dictionary, revision: int) -> Dictionary:
+	var content:Dictionary = input.content.duplicate(true)
+	return {
+		"format": FORMAT,
+		"revision": revision,
+		"metadata": {
+			"draft_id": str(input.draft_id),
+			"protocol_version": str(input.protocol_version),
+			"rules": str(input.rules),
+			"library": str(input.library),
+			"kind": str(input.kind),
+			"card_kind": str(input.card_kind),
+			"host": str(input.host),
+			"mode": str(input.mode),
+			"request": str(input.request),
+			"base": input.base.duplicate(true) if input.has("base") else null,
+			"resources": input.resources.duplicate(true),
+			"assumptions": input.assumptions.duplicate(true),
+			"scenarios": input.scenarios.duplicate(true)
+		},
+		"content": content
+	}
+
+func _read_file(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return _error("missing", "草稿不存在")
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return _error("read_failed", "无法读取草稿")
+	var text := file.get_as_text()
+	file.close()
+	if text.to_utf8_buffer().size() > MAX_BYTES:
+		return _error("too_large", "草稿超过大小限制")
+	var parsed = JSON.parse_string(text)
+	if not parsed is Dictionary:
+		return _error("corrupt_input", "草稿 JSON 损坏")
+	if int(parsed.get("format", -1)) != FORMAT:
+		return _error("unsupported_format", "不支持的草稿格式")
+	if not parsed.get("metadata") is Dictionary or not parsed.get("content") is Dictionary:
+		return _error("corrupt_input", "草稿缺少元数据或内容")
+	if _depth(parsed) > MAX_DEPTH:
+		return _error("too_deep", "草稿嵌套深度超限")
+	var metadata:Dictionary = parsed.metadata
+	if not _valid_id(str(metadata.get("draft_id", ""))):
+		return _error("corrupt_input", "草稿标识无效")
+	var result:Dictionary = parsed.duplicate(true)
+	result["draft"] = {"revision": int(parsed.get("revision", 0)), "metadata": metadata.duplicate(true), "content": parsed.content.duplicate(true)}
+	return {"ok": true, "draft": result.draft}
+
+func _validate_input(input: Dictionary) -> Dictionary:
+	if str(input.get("protocol_version", "")) != PROTOCOL_VERSION:
+		return _error("unsupported_protocol", "不支持的协议版本")
+	if input.has("format") and int(input.format) != FORMAT:
+		return _error("unsupported_format", "不支持的草稿格式")
+	if _depth(input) > MAX_DEPTH:
+		return _error("too_deep", "草稿嵌套深度超限")
+	for field in REQUIRED_FIELDS:
+		if not input.has(field):
+			return _error("invalid_input", "缺少字段：" + field)
+	if not _valid_id(str(input.draft_id)):
+		return _error("invalid_id", "草稿标识无效")
+	if not DRAFT_KINDS.has(str(input.kind)):
+		return _error("invalid_kind", "草稿类型无效")
+	if not input.content is Dictionary or not input.resources is Array or not input.assumptions is Array or not input.scenarios is Array:
+		return _error("invalid_input", "内容、资源、假设和场景必须是对应容器")
+	var host := str(input.host)
+	var card_kind := str(input.card_kind)
+	if not Catalog.new().slots(host).has(card_kind):
+		return _error("invalid_host", "卡种不属于指定宿主")
+	if str(input.mode) == "modify":
+		if not input.get("base") is Dictionary:
+			return _error("missing_base", "修改草稿必须提供 base")
+		var base:Dictionary = input.base
+		for field in ["id", "version", "path"]:
+			if not base.has(field) or str(base[field]).is_empty():
+				return _error("invalid_base", "base 缺少字段：" + field)
+	return {"ok": true}
+
+func _acquire_lock(path: String) -> Dictionary:
+	var lock_path := path + ".lock"
+	if FileAccess.file_exists(lock_path):
+		return _error("write_conflict", "草稿正在被其他进程保存")
+	var lock := FileAccess.open(lock_path, FileAccess.WRITE)
+	if lock == null:
+		return _error("write_conflict", "无法获得草稿保存锁")
+	lock.store_string(str(OS.get_process_id()))
+	lock.close()
+	return {"ok": true}
+
+func _release_lock(path: String) -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path + ".lock"))
+
+func _write_atomic(path: String, text: String) -> Dictionary:
+	var directory := path.get_base_dir()
+	var made := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory))
+	if made != OK and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(directory)):
+		return _error("write_failed", "无法创建草稿目录")
+	var temp_path := path + ".tmp"
+	var file := FileAccess.open(temp_path, FileAccess.WRITE)
+	if file == null:
+		return _error("write_failed", "无法写入临时草稿")
+	file.store_string(text)
+	file.close()
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(temp_path), ProjectSettings.globalize_path(path)) != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+		return _error("write_failed", "无法替换草稿文件")
+	return {"ok": true}
+
+func _path_for(draft_id: String) -> String:
+	return _root.trim_suffix("/") + "/" + draft_id + ".json"
+
+func _valid_id(value: String) -> bool:
+	if value.is_empty() or value.length() > 96:
+		return false
+	for character in value:
+		if not (character.to_lower() in "abcdefghijklmnopqrstuvwxyz0123456789_-") and character != ".":
+			return false
+	return true
+
+func _depth(value, current: int = 0) -> int:
+	if current > MAX_DEPTH:
+		return current
+	var deepest := current
+	if value is Dictionary:
+		for key in value:
+			deepest = maxi(deepest, _depth(value[key], current + 1))
+	elif value is Array:
+		for item in value:
+			deepest = maxi(deepest, _depth(item, current + 1))
+	return deepest
+
+func _error(code: String, message: String, details: Dictionary = {}) -> Dictionary:
+	var result := {"ok": false, "code": code, "message": message}
+	result.merge(details)
+	return result
