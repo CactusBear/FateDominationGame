@@ -2,9 +2,9 @@ extends Node
 
 const InitialStateCapture = preload("res://scripts/match/replay_initial_state.gd")
 const Flow = preload("res://scripts/system/global/game_progress_flow.gd")
+const DefaultRules = preload("res://scripts/system/global/default_match_rules.gd")
 
 var _model = SessionGeneration.ModelBacking.new({
-	"total_rounds":BaseNumber.new(11),
 	"current_round":0,
 	"current_phase_index":-1,
 	"current_phase_player_index":0,
@@ -24,49 +24,21 @@ var _model = SessionGeneration.ModelBacking.new({
 	"_battle_broadcast_confirmed":[],
 	"_deploy_time_points_dispatched":{},
 	"skipped_phases":{},
-	"climax_keep_counts":{
-	8: BaseNumber.new(4),
-	9: BaseNumber.new(3),
-	10: BaseNumber.new(2)
-},
-	"card_deal_rules":[
-	{"special_key" : "ATTACKS", "area" : "deck", "shuffle" : true, "concealed" : false},
-	{"special_key" : "SKILLS", "area" : "servant_skills", "shuffle" : false, "concealed" : false}
-],
-	"event_placements":[
-	{"area_name" : "深山町", "concealed" : false},
-	{"area_name" : "新都", "concealed" : true}
-],
-	"phases":[
-	{
-		"name" : "prepare",
-		"start" : TimePoints.PREPARE_PHASE_START,
-		"mid" : TimePoints.PREPARE_PHASE,
-		"end" : TimePoints.PREPARE_PHASE_END
-	},
-	{
-		"name" : "outpost",
-		"start" : TimePoints.OUTPOST_PHASE_START,
-		"mid" : TimePoints.OUTPOST_PHASE,
-		"end" : TimePoints.OUTPOST_PHASE_END
-	},
-	{
-		"name" : "action",
-		"start" : TimePoints.ACTION_PHASE_START,
-		"mid" : TimePoints.ACTION_PHASE,
-		"end" : TimePoints.ACTION_PHASE_END
-	},
-	{
-		"name" : "battle",
-		"start" : TimePoints.BATTLE_PHASE_START,
-		"mid" : TimePoints.BATTLE_PHASE,
-		"end" : TimePoints.BATTLE_PHASE_END
-	}
-],
 	"_round_start_state":{},
 	"_round_end_running":false,
 	"_session_serial":0
-})
+}.merged(DefaultRules.create()))
+
+
+func install_new_match_rules(context:SessionContext) -> bool:
+	# 开局完成后，已编号的规则对象只能由局内操作修改。
+	if not _progress_context_valid(context) or GameStart.startup_context() != null: return false
+	var recorder = ReplayChanges.active()
+	if recorder != null and not recorder.error.is_empty(): return false
+	var rules := DefaultRules.create()
+	for key in rules:
+		_write_progress(key, rules[key])
+	return recorder == null or recorder.error.is_empty()
 
 
 const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
