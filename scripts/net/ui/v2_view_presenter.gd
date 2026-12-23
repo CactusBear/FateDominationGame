@@ -533,13 +533,7 @@ func _bind_hand() -> void:
 	board._update_held_cards(0.0)
 
 func default_area_index() -> int:
-	var view: Dictionary = session.read_match()
-	for i in view.get("areas", []).size():
-		for location in view.areas[i].locations:
-			if location.players.has(view.observer):
-				return i
-	var fallback:int = MapData.areas.find(MapData.magic_workshop)
-	return fallback if fallback >= 0 and fallback < view.get("areas", []).size() else -1
+	return preload("res://scripts/match/map_view.gd").focus(session.read_match())
 
 func area_input(event: InputEvent, strip: Control) -> void:
 	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:

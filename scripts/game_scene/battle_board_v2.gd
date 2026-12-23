@@ -10,15 +10,7 @@ extends Control
 ## 规则数字全部读引擎（GameData / GameProgress / MapData / RegularPlay），界面不写死。
 
 ## ---------- 声明：数据到装饰文案的映射 ----------
-## 战区底图按现有 MapData.areas 顺序声明；来源及替代说明见 board_alternatives/selected_sources.json。
-## 这些原作相关图仅用于内部参考，正式发布前需确认授权。
-const AREA_IMAGES: Array = [
-	"res://assets/images/game_scene/v2/board_alternatives/summoning.png",
-	"res://assets/images/game_scene/v2/board_alternatives/bridge.png",
-	"res://assets/images/game_scene/v2/board_alternatives/shinto.png",
-	"res://assets/images/game_scene/v2/board_alternatives/castle.png",
-]
-const AREA_LATIN := {"魔术工房": "MAGIC WORKSHOP", "深山町": "MIYAMA", "新都": "SHINTO", "侦察": "SCOUT"}
+const MapPresentation = preload("res://scripts/game_scene/battle_io/map_presentation.gd")
 const PHASE_NAMES := {"prepare": "准备", "outpost": "前哨", "action": "行动", "battle": "战斗"}
 
 ## ---------- 声明：随数据变化的坐标公式用到的常量（静态坐标都在 tscn） ----------
@@ -429,8 +421,7 @@ func _open_game_log() -> void:
 func _default_area_index() -> int:
 	if network_session != null:
 		return _network_presenter.default_area_index()
-	var area := _player_area(_local_player_id)
-	return MapData.areas.find(area if area != null else MapData.magic_workshop)
+	return MapPresentation.MapView.focus(_source.read_view())
 
 
 func _return_to_network_lobby() -> void:
@@ -552,7 +543,6 @@ func refresh_all_ui() -> void:
 	if key != _turn_presentation_key:
 		_turn_read_remaining = TURN_ENTRY_SECONDS + TURN_READ_SECONDS if GameProgress.current_player_id >= 0 else 0.0
 		_turn_presentation_key = key
-	_main_area_index = clampi(_main_area_index, -1, MapData.areas.size() - 1)
 	_breathing.clear()
 	_bind_top()
 	_bind_rivals()
@@ -669,10 +659,6 @@ func _phase_name() -> String:
 
 func _phase_cn(key: String) -> String:
 	return str(PHASE_NAMES.get(key, key))
-
-
-func _area_image(index: int) -> String:
-	return str(AREA_IMAGES[index]) if index >= 0 and index < AREA_IMAGES.size() else ""
 
 
 func _back(type_name: String) -> String:
@@ -1577,6 +1563,7 @@ func _bind_situation_and_piles() -> void:
 	var row := _route.get_node("Row")
 	var areas: Array = view.get("areas", [])
 	var needed := maxi(0, areas.size() * 2 - 1)
+	var focused := MapPresentation.remap(self, view)
 	while row.get_child_count() > needed:
 		var last := row.get_child(row.get_child_count() - 1)
 		row.remove_child(last)
@@ -1585,9 +1572,9 @@ func _bind_situation_and_piles() -> void:
 		_spawn("RouteNode" if row.get_child_count() % 2 == 0 else "RouteArrow", row)
 	for i in areas.size():
 		var area: Dictionary = areas[i]
-		var on := i == _main_area_index
+		var on := i == focused
 		var node := row.get_child(i * 2) as Control
-		_bind_avatar(node.get_node("Circle"), _area_image(i), "AvatarGold2" if on else "AvatarThin")
+		_bind_avatar(node.get_node("Circle"), MapPresentation.image(area), "AvatarGold2" if on else "AvatarThin")
 		_set_text(node, "Name", str(area.get("name", "")))
 		node.get_node("Name").theme_type_variation = "Gold2" if on else "Text"
 		if i < areas.size() - 1:
@@ -1606,9 +1593,7 @@ func _bind_pile(pile: Control, back: String, count: int) -> void:
 
 ## 组合根保留原有标题与按钮开合约定；浏览逻辑不感知传输或规则对象。
 func _bind_event_discard_controls(title_format: String, toggle: bool) -> void:
-	_piles.get_node("EventPile/Open").pressed.connect(_open_event_discard_menu.bind(toggle))
-	for entry in [["Shinto", "shinto", "新都"], ["Miyama", "miyama", "深山町"], ["Other", "other", "其他"]]:
-		$EventDiscardMenu.get_node("Choices/" + entry[0]).pressed.connect(_open_event_discard.bind(entry[1], title_format % entry[2]))
+	MapPresentation.bind_discard(self, title_format, toggle)
 
 
 func _open_event_discard_menu(toggle: bool) -> void:
@@ -1694,7 +1679,7 @@ func _close_card_browser() -> void:
 ## ---------- 3 主战区内容，复用同一场景模板 ----------
 
 func _bind_main(area: Dictionary, content: Control) -> void:
-	_set_text(content, "Latin", str(AREA_LATIN.get(str(area.get("name", "")), "")))
+	_set_text(content, "Latin", MapPresentation.latin(area))
 	_set_text(content, "Name", str(area.get("name", "")))
 	_bind_groups(area, content)
 
@@ -1916,7 +1901,7 @@ func _select_scroll(index: int) -> void:
 	$AreaTitle.visible = index >= 0
 	if index >= 0:
 		_set_text($AreaTitle, "Name", area_name)
-		_set_text($AreaTitle, "Latin", str(AREA_LATIN.get(area_name, "")))
+		_set_text($AreaTitle, "Latin", _strips.get_child(index).get_meta("latin"))
 	if _scroll_tween != null:
 		_scroll_tween.kill()
 	_scroll_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
@@ -1960,6 +1945,8 @@ func _bind_strips() -> void:
 	var areas: Array = view.get("areas", [])
 	var actions: Dictionary = _source.read_actions() if _source != null else {}
 	var pending: Dictionary = _source.read_pending() if _source != null else {}
+	var selected := MapPresentation.remap(self, view)
+	MapPresentation.update_discard(self, areas)
 	_sync_items($Background, "AreaBackdrop", areas.size())
 	var previous_count := _strips.get_child_count()
 	_sync_items(_strips, "Strip", areas.size())
@@ -1982,9 +1969,11 @@ func _bind_strips() -> void:
 				var sc := seats.get_node(row_name) as ScrollContainer
 				sc.gui_input.connect(_on_hscroll_wheel.bind(sc))
 		strip.set_meta("area_id", area.get("id", 0))
+		strip.set_meta("area_key", area.area_key)
+		strip.set_meta("latin", MapPresentation.latin(area))
 		strip.set_meta("area_name", area.get("name", ""))
 		strip.set_meta("location_count", area.get("locations", []).size())
-		_set_img(strip, "Background", _area_image(i))
+		_set_img(strip, "Background", MapPresentation.image(area))
 		($Background.get_child(i) as TextureRect).texture = (strip.get_node("Background") as TextureRect).texture
 		_bind_main(area, strip.get_node("Main"))
 		_bind_seat_rows(area, strip.get_node("Seats"))
@@ -1992,7 +1981,7 @@ func _bind_strips() -> void:
 		for ch in str(area.name):
 			chars.append(ch)
 		_set_text(strip, "Col/Vertical", "\n".join(chars))
-		_set_text(strip, "Col/Latin", str(AREA_LATIN.get(str(area.name), "")).left(6))
+		_set_text(strip, "Col/Latin", MapPresentation.latin(area).left(6))
 
 		var ev_items := strip.get_node("EventIcons")
 		var events: Array = area.get("events", [])
@@ -2010,9 +1999,7 @@ func _bind_strips() -> void:
 			flow.visible = pending.get("areas", []).has(area.get("id")) if pending.get("kind") == "location_choice" else actions.get("deploy_areas", []).has(area.get("id")) or actions.get("move_areas", []).has(area.get("id"))
 			_bind_flow_border(flow)
 		_layout_scroll(strip, float(strip.get_meta("open", 0.0)))
-	if previous_count != _strips.get_child_count() and previous_count > 0:
-		# 区域由引擎增删时重算端点；不影响游戏规则。
-		var selected := _main_area_index
+	if previous_count > 0 and (previous_count != areas.size() or selected != _main_area_index or (selected >= 0 and $AreaTitle/Name.text != areas[selected].name)):
 		_main_area_index = -2
 		_select_scroll(selected)
 	_v2_enhancements.sync_piece_deploy(self, view)
@@ -2167,13 +2154,13 @@ func _bind_hint() -> void:
 		var area := _player_area(_local_player_id)
 		main_text = "轮到你行动 · %s阶段" % _phase_cn(_phase_name())
 		if area != null:
-			main_text += " · " + str(area._area_name)
+			main_text += " · " + area._display_name
 	else:
 		main_text = "%s 正在行动" % _player_name(curr)
 		var area := _player_area(curr)
 		sub_text = "顺位 %d" % (EffectManager.get_player_order_index(curr) + 1)
 		if area != null:
-			sub_text += " · 位于 " + str(area._area_name)
+			sub_text += " · 位于 " + area._display_name
 		sub_text += " · 等待对方完成"
 	# 等待选位置：在提示条上常驻说明，不重复弹窗打扰
 	var pending_loc: Dictionary = _source.read_pending() if _source != null else {}
@@ -4160,12 +4147,11 @@ func _build_broadcast_area_row(area_name: String, detail: Dictionary) -> Control
 	return row
 
 
-## 战区名 → 该战区的地图底图（按 MapData.areas 顺序对应 AREA_IMAGES）。
 func _broadcast_area_image(area_name: String) -> String:
 	var areas: Array = _source.read_view().get("areas", []) if _source != null else []
 	for i in range(areas.size()):
 		if str(areas[i].get("name", "")) == area_name:
-			return _area_image(i)
+			return MapPresentation.image(areas[i])
 	return ""
 
 
@@ -4915,7 +4901,7 @@ func _prepare_battlefield_deploy_confirm(target_area_idx: int) -> void:
 	var area: BaseMapArea = MapData.areas[target_area_idx]
 	var target_loc: BaseLocation = DeployRules.pick_location(area)
 	if target_loc == null:
-		_show_tactical_confirm("【%s】没有可用的部署席位" % area._area_name, true)
+		_show_tactical_confirm("【%s】没有可用的部署席位" % area._display_name, true)
 		return
 	_pending_tactical_action = {"type": "deploy", "target_loc": target_loc, "area_name": area._area_name}
 	var parts: Array[String] = []
@@ -4926,7 +4912,7 @@ func _prepare_battlefield_deploy_confirm(target_area_idx: int) -> void:
 	if bn > 0:
 		parts.append("地利 %d" % bn)
 	var benefit_text = " · ".join(parts) if not parts.is_empty() else "常规席位"
-	_show_tactical_confirm("部署至【%s】 · %s" % [area._area_name, benefit_text])
+	_show_tactical_confirm("部署至【%s】 · %s" % [area._display_name, benefit_text])
 
 
 func _prepare_battlefield_move_confirm(target_area_idx: int) -> void:
@@ -4944,7 +4930,7 @@ func _prepare_battlefield_move_confirm(target_area_idx: int) -> void:
 	if step_diff <= 0:
 		_show_tactical_confirm("移动只能沿单方向前进", true)
 		return
-	var target_area_name: String = MapData.areas[target_area_idx]._area_name
+	var target_area_name: String = MapData.areas[target_area_idx]._display_name
 	var cost: int = AreaActionRules.estimate_move_cost(pl_data, step_diff)
 	if not AreaActionRules.magic_enough_for_move(pl_data, cost):
 		_show_tactical_confirm("移动至【%s】\n所需资源：魔力 %d\n当前魔力不足" % [target_area_name, cost], true)
