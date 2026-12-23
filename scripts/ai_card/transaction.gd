@@ -1,38 +1,112 @@
 extends RefCounted
 
 const Paths = preload("res://scripts/ai_card/resource_paths.gd")
+const Catalog = preload("res://scripts/ai_card/catalog.gd")
+const Journal = preload("res://scripts/ai_card/transaction_journal.gd")
 
 const ROOT := "user://ai_card_authoring"
 var _lock := ProjectSettings.globalize_path(ROOT + "/publish.lock")
+var _records := ProjectSettings.globalize_path(ROOT + ("/transactions" if Catalog.isolated() else "/transactions-live"))
 
 func _directory(request_id: String) -> String:
-	return ProjectSettings.globalize_path(ROOT + "/transactions").path_join(request_id.sha256_text())
+	return _records.path_join(request_id.sha256_text())
+
+func result_for(request_id: String) -> Dictionary:
+	return _query(request_id, "", false)
 
 func lookup(request_id: String, fingerprint: String) -> Dictionary:
+	return _query(request_id, fingerprint, true)
+
+func _query(request_id: String, fingerprint: String, verify: bool) -> Dictionary:
 	var dir := _directory(request_id)
 	var path := dir.path_join("result.json")
 	if not _safe(path): return _fail("unsafe_path", "发布记录路径异常")
 	if not DirAccess.dir_exists_absolute(dir): return {}
 	if FileAccess.file_exists(path):
-		var record = JSON.parse_string(FileAccess.get_file_as_string(path))
-		if record is Dictionary and record.get("result") is Dictionary and record.result.get("ok") is bool and record.result.get("code") is String and record.result.get("message") is String:
-			if record.get("fingerprint") != fingerprint: return _fail("request_conflict", "请求与已记录的内容不一致")
+		var record := _read_record(path)
+		if _complete(record):
+			if verify and record.get("fingerprint") != fingerprint: return _fail("request_conflict", "请求与已记录的内容不一致")
 			return {"ok":record.result.ok, "code":record.result.code, "message":record.result.message}
 	return _fail("pending", "发布尚未完成，请检查恢复记录")
 
 func commit(request_id: String, fingerprint: String, recheck: Callable) -> Dictionary:
 	if request_id.is_empty() or fingerprint.is_empty(): return _fail("invalid_request", "缺少发布标识或确认内容")
 	var previous := lookup(request_id, fingerprint)
-	if not previous.is_empty(): return previous
-	var owner := _lock.path_join("owner.json")
-	if not _prepare(_lock) or DirAccess.make_dir_absolute(_lock) != OK:
+	if not previous.is_empty() and previous.code != "pending": return previous
+	return _exclusive(request_id, fingerprint, recheck)
+
+func recover() -> Dictionary:
+	return _exclusive("", "", Callable())
+
+func _exclusive(request_id: String, fingerprint: String, recheck: Callable) -> Dictionary:
+	var owner := _acquire()
+	if owner.is_empty():
 		return _fail("write_conflict", "卡库正在发布，请稍后重试")
-	var result := _fail("lock_failed", "无法记录发布锁")
-	if _write(owner, JSON.stringify({"pid":OS.get_process_id()})):
+	var result := _recover_all()
+	if result.ok and request_id != "":
 		result = _locked(request_id, fingerprint, recheck)
-		DirAccess.remove_absolute(owner)
+	DirAccess.remove_absolute(owner)
 	DirAccess.remove_absolute(_lock)
 	return result
+
+## 先写好持有者再原子移入锁目录。回收时只删除观测到的失主文件，避免误删新锁。
+func _acquire() -> String:
+	if DirAccess.dir_exists_absolute(_lock):
+		if not _safe(_lock.path_join("probe")): return ""
+		var owners := DirAccess.get_files_at(_lock)
+		if owners.size() > 1: return ""
+		if not owners.is_empty():
+			var name := owners[0]
+			if name != "owner.json" and not name.ends_with(".owner"): return ""
+			var previous := _lock.path_join(name)
+			var record := _read_record(previous)
+			if typeof(record.get("pid")) not in [TYPE_INT, TYPE_FLOAT]: return ""
+			var pid := int(record.pid)
+			if pid <= 0 or OS.is_process_running(pid) or DirAccess.remove_absolute(previous) != OK: return ""
+		if DirAccess.remove_absolute(_lock) != OK: return ""
+	var token := Crypto.new().generate_random_bytes(16).hex_encode()
+	var candidate := _lock + "." + token
+	var name := token + ".owner"
+	var file := candidate.path_join(name)
+	if not _write(file, JSON.stringify({"pid":OS.get_process_id()})): return ""
+	if not DirAccess.dir_exists_absolute(_lock) and DirAccess.rename_absolute(candidate, _lock) == OK:
+		return _lock.path_join(name)
+	DirAccess.remove_absolute(file)
+	DirAccess.remove_absolute(candidate)
+	return ""
+
+func _read_record(path: String) -> Dictionary:
+	if not _safe(path) or not FileAccess.file_exists(path): return {}
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return data if data is Dictionary else {}
+
+func _complete(record: Dictionary) -> bool:
+	if not record.get("fingerprint") is String or not record.get("result") is Dictionary: return false
+	var result: Dictionary = record.result
+	return result.get("ok") is bool and result.get("code") is String and result.get("message") is String
+
+func _recover_all() -> Dictionary:
+	var status := {"ok":true,"code":"recovered","message":"已核对发布记录","recovered":0}
+	if not _safe(_records.path_join("probe")): return _conflict()
+	if not DirAccess.dir_exists_absolute(_records): return status
+	var records := DirAccess.open(_records)
+	if records == null: return _conflict()
+	for key in records.get_directories():
+		if key.length() != 64 or not key.is_valid_hex_number(false): continue
+		var dir := _records.path_join(key)
+		var path := dir.path_join("result.json")
+		if not _safe(path): return _conflict()
+		if FileAccess.file_exists(path):
+			if not _complete(_read_record(path)): return _conflict()
+			continue
+		var request := _read_record(dir.path_join("request.json"))
+		if request.is_empty(): request = _read_record(dir.path_join("manifest.json"))
+		if not request.get("fingerprint", "") is String: return _conflict()
+		if not Journal.new().rollback(self, dir): return _conflict()
+		var result := _fail("rolled_back", "上次发布中断，已撤回，请重新审阅")
+		if not _finish(dir, request.get("fingerprint", ""), result): return _conflict()
+		status.recovered += 1
+	return status
 
 func _locked(request_id: String, fingerprint: String, recheck: Callable) -> Dictionary:
 	var previous := lookup(request_id, fingerprint)
@@ -40,6 +114,8 @@ func _locked(request_id: String, fingerprint: String, recheck: Callable) -> Dict
 	var dir := _directory(request_id)
 	if not _prepare(dir) or DirAccess.make_dir_absolute(dir) != OK:
 		return _fail("stage_failed", "无法建立发布记录")
+	if not _write(dir.path_join("request.json"), JSON.stringify({"fingerprint":fingerprint})):
+		return _fail("stage_failed", "无法记录请求")
 	var plan: Dictionary = recheck.call()
 	var result: Dictionary
 	if not plan.ok:
@@ -48,10 +124,26 @@ func _locked(request_id: String, fingerprint: String, recheck: Callable) -> Dict
 		result = _fail("stale_preview", "确认内容已改变，请重新预览")
 	else:
 		result = _publish(dir, plan)
-	var path := dir.path_join("result.json")
-	if not _write(path + ".tmp", JSON.stringify({"fingerprint":fingerprint,"result":result})) or DirAccess.rename_absolute(path + ".tmp", path) != OK:
-		return _fail("pending", "无法记录发布结果，请检查恢复记录")
+	if result.ok and not _permitted(plan): result = _fail("cancelled", "发布已取消，已撤回本次写入")
+	if result.ok and _finish(dir, fingerprint, result): return result
+	if not Journal.new().rollback(self, dir): return _conflict()
+	if result.code in ["write_failed", "readback_failed"]: result.message = "发布失败，已撤回本次写入，请重新审阅。"
+	if result.ok: result = _fail("rolled_back", "发布结果无法保存，已撤回")
+	if not _finish(dir, fingerprint, result): return _fail("pending", "无法记录发布结果，请检查恢复记录")
 	return result
+
+func _conflict() -> Dictionary:
+	return _fail("recovery_conflict", "发布记录损坏、目标已被外部修改或无法还原，已停止写入。请人工核对卡库和恢复副本。")
+
+func _finish(dir: String, fingerprint: String, result: Dictionary) -> bool:
+	return _record(dir.path_join("result.json"), JSON.stringify({"fingerprint":fingerprint,"result":result}))
+
+func _record(path: String, text: String) -> bool:
+	var temp := path + Crypto.new().generate_random_bytes(8).hex_encode() + ".tmp"
+	return _write(temp, text) and _safe(path) and DirAccess.rename_absolute(temp, path) == OK
+
+func _permitted(plan: Dictionary) -> bool:
+	return not plan.has("permitted") or plan.permitted.call()
 
 func _publish(dir: String, plan: Dictionary) -> Dictionary:
 	var preview: Dictionary = plan.preview
@@ -76,8 +168,9 @@ func _publish(dir: String, plan: Dictionary) -> Dictionary:
 			return _fail("image_conflict", "目标图片已变化，请重新预览")
 		files.append(_entry(asset.target, name, asset.hash if exists else "", asset.hash))
 	files.append(_entry(plan.target, "card.new", original, text.sha256_text()))
-	var manifest := {"fingerprint":plan.fingerprint, "files":files}
-	if not _write(dir.path_join("manifest.json"), JSON.stringify(manifest)):
+	if not Journal.new().valid(files): return _fail("unsafe_path", "发布目标不属于当前卡库")
+	var manifest := JSON.stringify({"fingerprint":plan.fingerprint, "files":files, "version":2})
+	if not _write(dir.path_join("manifest.json"), manifest):
 		return _fail("stage_failed", "无法保存发布清单")
 	for asset in plan.assets:
 		if not _matches(asset.source, asset.hash): return _fail("stale_image", "源图片已变化，请重新预览")
@@ -87,8 +180,19 @@ func _publish(dir: String, plan: Dictionary) -> Dictionary:
 	for item in files:
 		if item.before == item.after: continue
 		var stage := dir.path_join(item.stage)
-		if not _matches(stage, item.after) or not _install(stage, item):
+		if not _record(stage + ".started", manifest.sha256_text()): return _fail("write_failed", "无法记录写入阶段")
+		if not _prepare(item.target) or not _copy(stage, item.temp, item.after):
+			return _fail("write_failed", "无法准备发布文件")
+		if not _permitted(plan): return _fail("cancelled", "发布已取消，已撤回本次写入")
+		if not _unchanged(item) or not _record(stage + ".moving", manifest.sha256_text()):
+			return _fail("write_failed", "目标已变化或无法记录移入阶段")
+		# 独占移入失败时保留临时文件，作为恢复时辨认外部同内容文件的依据。
+		if not _move(item):
+			_record(stage + ".skipped", manifest.sha256_text())
 			return _fail("write_failed", "文件写入失败，请检查恢复记录")
+		if FileAccess.file_exists(item.temp):
+			if not _record(stage + ".installed", manifest.sha256_text()) or not _matches(item.temp, item.after) or DirAccess.remove_absolute(item.temp) != OK:
+				return _fail("write_failed", "无法清理移入临时文件")
 	for item in files:
 		if not _matches(item.target, item.after): return _fail("readback_failed", "发布文件回读不一致")
 	return {"ok":true, "code":"published", "message":"发布成功"}

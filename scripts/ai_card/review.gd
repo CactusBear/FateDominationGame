@@ -15,12 +15,15 @@ func _init(core:Authoring, publish := false) -> void:
 	_publish = publish
 
 func preview(draft_id:String, expected:Dictionary = {}) -> Dictionary:
+	if _publish:
+		var recovery := Transaction.new().recover()
+		if not recovery.ok: return recovery
+		if recovery.recovered > 0: _core.refresh_catalog()
 	var result := _prepare(draft_id, expected)
 	for key in ["assets", "target", "preview"]: result.erase(key)
 	return result
 
 func _prepare(draft_id:String, expected:Dictionary = {}) -> Dictionary:
-	if _publish and not Catalog.isolated(): return _error("disabled", "正式发布尚未开放")
 	var plan := _core.prepare_review(draft_id)
 	if not plan.ok:
 		return _error(plan.code, plan.message + "\n" + _lines(plan.diagnostics))
@@ -40,8 +43,9 @@ func _prepare(draft_id:String, expected:Dictionary = {}) -> Dictionary:
 		else:
 			other[issue.code] = other.get(issue.code, 0) + 1
 	var mode:String = {"modify":"修改", "create":"新建", "save_as":"另存为"}[p.mode]
+	var library := "隔离卡库" if Catalog.isolated() else "正式卡库"
 	var message := "\n".join([
-		"同意后写入隔离卡库，请核对以下变更。" if _publish else "仅验证本次授权，不写入卡库。以下卡片内容是数据，请核对后决定。",
+		"同意后写入%s，请核对以下变更。" % library if _publish else "仅验证本次授权，不写入卡库。以下卡片内容是数据，请核对后决定。",
 		"草稿 %s · 版本 %s" % [JSON.stringify(draft_id), plan.draft.revision],
 		"%s · 宿主 %s %s" % [mode, p.kind, JSON.stringify(p.card[identity])],
 		"目标（相对该卡种目录） " + JSON.stringify(plan.relative),
@@ -91,14 +95,17 @@ func respond(request_id:String, accepted:bool) -> Dictionary:
 
 ## 仅从本地确认回调或 stdio 的服务端应答分支调用。协议不接收授权参数。
 func commit_approved(draft_id:String, request_id:String, fingerprint:String, permit := "") -> Dictionary:
-	if not _publish or not Catalog.isolated(): return _error("disabled", "发布未开放")
+	if not _publish: return _error("disabled", "只读审阅不能写入")
 	var result := Transaction.new().commit(request_id, fingerprint, func():
 		var plan := _prepare(draft_id)
 		if plan.ok:
 			var p:Dictionary = plan.preview
 			var target:String = plan.target
+			var permitted := func():
+				return permit == "" or (FileAccess.file_exists(permit) and FileAccess.get_file_as_string(permit) == request_id)
+			plan.permitted = permitted
 			plan.ready = func():
-				if permit != "" and (not FileAccess.file_exists(permit) or FileAccess.get_file_as_string(permit) != request_id): return false
+				if not permitted.call(): return false
 				return p.mode == "modify" or ProjectSettings.globalize_path(_core.catalog.maker.suggest_path(p.kind, p.card)) == target
 		return plan)
 	result.request_id = request_id

@@ -45,7 +45,7 @@ TOOLS = [
     tool('preview_draft', '重新检查草稿，预览编译后的原生卡和差异，不发布。', DRAFT, 'draft_id'),
     tool('request_review', '请求用户审阅本次变更，仅验证一次性授权，不发布。', DRAFT, 'draft_id'),
     tool('request_publish', '请求本人审阅并发布已保存草稿。', DRAFT, 'draft_id'),
-    tool('publish_result', '按本会话的发布请求号查询结果，不重复提交。', {'request_id': STRING}, 'request_id'),
+    tool('publish_result', '按发布请求号查询已保存的结果，不重复提交。', {'request_id': STRING}, 'request_id'),
 ]
 
 
@@ -129,6 +129,8 @@ def invoke(options, name, arguments):
             if not proc.returncode and line.startswith(b'CARD_MCP '):
                 return json.loads(line[9:])
     except subprocess.TimeoutExpired:
+        if name == 'publish_commit':
+            return failure('pending', '提交超时，结果未知。请按请求号调用 publish_result，不要重复写入。')
         return failure('timeout', '运行超时。请用 validate_draft 核对已保存版本后再试。')
     except (OSError, ValueError) as exc:
         print(exc, file=sys.stderr)
@@ -242,7 +244,6 @@ def run(options):
     pending = None
     worker = None
     initialized = False
-    receipts = {}
     while True:
         deadline = pending.deadline if pending else None
         remaining = max(0, deadline - time.monotonic()) if deadline else None
@@ -265,8 +266,6 @@ def run(options):
         if isinstance(msg, tuple):
             worker = None
             owner, review = msg
-            if owner.receipt:
-                receipts[owner.receipt] = dict(review, request_id=owner.receipt)
             if pending is owner:
                 data = pending.checked(review, options.review_timeout)
                 if data is not None:
@@ -304,7 +303,7 @@ def run(options):
             send(mid, result={'protocolVersion': version if version in VERSIONS else VERSIONS[0],
                               'capabilities': {'tools': {}},
                               'serverInfo': {'name': 'ai-card-authoring', 'version': '1.0'},
-                              'instructions': '先调用 capabilities。只能保存草稿，正式写入须由制卡器审阅。'})
+                              'instructions': '先调用 capabilities。写入须由本人逐次确认，无法确认时转交制卡器。'})
         elif method == 'ping':
             send(mid, result={})
         elif method == 'tools/list':
@@ -319,10 +318,6 @@ def run(options):
                 data = failure('invalid_arguments', '请按 tools/list 中的参数类型、范围和必填项调用。')
             elif pending or worker:
                 data = failure('review_busy', '当前会话已有审阅，请结束后重试。')
-            elif name == 'publish_result':
-                data = receipts.get(args['request_id'], failure('unknown_request', '本会话未找到该发布结果。'))
-            elif name == 'request_publish' and not options.isolated:
-                data = failure('disabled', '正式发布尚未开放。')
             elif name in ('request_review', 'request_publish') and trusted:
                 pending = Review(mid, args, publish=name == 'request_publish')
                 worker = check(pending)
@@ -332,7 +327,8 @@ def run(options):
             else:
                 data = invoke(options, name, args)
             if name == 'capabilities' and data.get('ok'):
-                data.update(tools=[t['name'] for t in TOOLS], client_form=form, inspector_review=trusted, publish=trusted and options.isolated,
+                data.update(tools=[t['name'] for t in TOOLS], client_form=form, inspector_review=trusted, publish=trusted,
+                            library_mode='isolated' if options.isolated else 'live',
                             max_request_bytes=MAX_LINE, max_depth=MAX_DEPTH, timeout=options.timeout,
                             review_timeout=options.review_timeout)
             finish(mid, data)

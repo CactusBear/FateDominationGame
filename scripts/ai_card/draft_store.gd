@@ -160,19 +160,47 @@ func _validate_input(input: Dictionary) -> Dictionary:
 	return {"ok": true}
 
 func _acquire_lock(path: String) -> Dictionary:
-	var lock_path := path + ".lock"
+	var lock_path := ProjectSettings.globalize_path(path + ".lock")
 	var directory := path.get_base_dir()
 	var made := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory))
 	if made != OK and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(directory)):
 		return _error("write_conflict", "无法创建草稿目录")
-	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(lock_path)):
-		return _error("write_conflict", "草稿正在被其他进程保存")
-	if DirAccess.make_dir_absolute(ProjectSettings.globalize_path(lock_path)) != OK:
+	if DirAccess.dir_exists_absolute(lock_path):
+		var dir := DirAccess.open(lock_path.get_base_dir())
+		if not dir or dir.is_link(lock_path.get_file()): return _error("write_conflict", "草稿锁目录异常")
+		var files := DirAccess.get_files_at(lock_path)
+		if files.size() != 1 or files[0].get_extension() not in ["owner", "retiring"]:
+			return _error("write_conflict", "无法确认旧锁的所有者，请核对是否仍有保存进程")
+		var pid := files[0].get_slice(".", 0).to_int()
+		if pid <= 0 or pid == OS.get_process_id() or OS.is_process_running(pid):
+			return _error("write_conflict", "草稿正在被其他进程保存")
+		# 仅清理已退出进程的同名标记，不删除其他竞争者新建的锁。
+		if not _retire_lock(lock_path, files[0]):
+			return _error("write_conflict", "草稿锁正在变化，请重试")
+	var owner := str(OS.get_process_id()) + ".owner"
+	var staging := lock_path + "." + Crypto.new().generate_random_bytes(12).hex_encode()
+	if DirAccess.make_dir_absolute(staging) != OK: return _error("write_conflict", "无法建立草稿锁")
+	var marker := FileAccess.open(staging.path_join(owner), FileAccess.WRITE)
+	if marker: marker.close()
+	if marker == null or DirAccess.rename_absolute(staging, lock_path) != OK:
+		DirAccess.remove_absolute(staging.path_join(owner))
+		DirAccess.remove_absolute(staging)
 		return _error("write_conflict", "无法获得草稿保存锁")
 	return {"ok": true}
 
 func _release_lock(path: String) -> void:
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path + ".lock"))
+	var lock := ProjectSettings.globalize_path(path + ".lock")
+	_retire_lock(lock, str(OS.get_process_id()) + ".owner")
+
+func _retire_lock(lock:String, owner:String) -> bool:
+	var retired := lock + ".released." + Crypto.new().generate_random_bytes(12).hex_encode()
+	# 原子认领失主标记，竞争者不能移走下一位保存者的锁。
+	var claim := str(OS.get_process_id()) + "." + Crypto.new().generate_random_bytes(12).hex_encode() + ".retiring"
+	if DirAccess.rename_absolute(lock.path_join(owner), lock.path_join(claim)) != OK: return false
+	if DirAccess.rename_absolute(lock, retired) != OK: return false
+	DirAccess.remove_absolute(retired.path_join(claim))
+	DirAccess.remove_absolute(retired)
+	return true
 
 func _write_atomic(path: String, text: String) -> Dictionary:
 	var directory := path.get_base_dir()

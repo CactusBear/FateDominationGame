@@ -35,6 +35,7 @@ var _discard_review := false
 
 static func attach(editor) -> Window:
 	Authoring.Catalog.configure_library(editor.maker)
+	var recovery := Review.Transaction.new().recover()
 	var toggle := Button.new()
 	toggle.text = "AI 提示词制卡"
 	toggle.tooltip_text = "复制上下文、导入 AI 草稿并预览到积木编辑区"
@@ -55,6 +56,14 @@ static func attach(editor) -> Window:
 	for edge in ["left", "right", "top", "bottom"]: margin.add_theme_constant_override("margin_" + edge, 16)
 	scroll.add_child(margin)
 	toggle.pressed.connect(func():
+		if not recovery.ok:
+			var retry := Review.Transaction.new().recover()
+			if not retry.ok:
+				OS.alert(retry.message, "制卡发布恢复")
+				return
+			recovery.ok = true
+			editor.files = editor.maker.list_files(editor.kind_id)
+			editor.widgets.fill_file_list()
 		if editor.ai_prompt_panel == null:
 			editor.ai_prompt_panel = JsonMakerAiPromptPanel.new()
 			margin.add_child(editor.ai_prompt_panel)
@@ -93,7 +102,7 @@ func setup(editor, dialog:Window) -> void:
 	_button(buttons, "复制修复资料", _repair)
 	_review_button = _button(buttons, "请求人工确认", _begin_review)
 	_publish_button = _button(buttons, "审阅并发布", _begin_review.bind(true))
-	_publish_button.visible = Authoring.Catalog.isolated()
+	_publish_button.visible = Authoring.Catalog.isolated() or not OS.get_cmdline_user_args().has("--ai-card-baseline")
 	_accept_button = _button(buttons, "同意本次差异", _respond_review.bind(true))
 	_decline_button = _button(buttons, "拒绝本次差异", _respond_review.bind(false))
 	_apply_button = _button(buttons, "应用到积木区", _apply)
@@ -256,6 +265,7 @@ func _present(result:Dictionary) -> void:
 		_prompt.text = _builder.build(result.draft.metadata, result.draft.content)
 
 func _begin_review(publish := false) -> void:
+	if publish and not _publish_button.visible: return
 	if _review_button.disabled or not _dialog.visible or not _same_target(): return
 	_invalidate_review()
 	if publish and (_editor.dirty or _editor.tutorial_practice):
