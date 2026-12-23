@@ -29,6 +29,8 @@ var _review_button:Button
 var _accept_button:Button
 var _decline_button:Button
 var _review_request_id := ""
+var _review_busy := false
+var _discard_review := false
 
 static func attach(editor) -> Window:
 	var toggle := Button.new()
@@ -125,10 +127,17 @@ func _invalidate() -> void:
 	_report.text = ""
 
 func _invalidate_review() -> void:
+	if _review_busy:
+		_discard_review = true
+		_report.text = ""
 	if not _review_request_id.is_empty():
 		_review.respond(_review_request_id, false)
+	_review = null
 	_review_request_id = ""
-	_review_button.disabled = _result.is_empty() or not _result.ok or _result.preview.is_empty()
+	_update_review_buttons()
+
+func _update_review_buttons() -> void:
+	_review_button.disabled = _review_busy or _result.is_empty() or not _result.ok or _result.preview.is_empty()
 	_accept_button.disabled = true
 	_decline_button.disabled = true
 
@@ -142,7 +151,6 @@ func _new_draft() -> void:
 func _refresh() -> void:
 	_invalidate()
 	_api = Authoring.new()
-	_review = Review.new(_api)
 	_builder = PromptContext.new(_api)
 	_base.clear()
 	_source_path = _editor.path
@@ -242,22 +250,60 @@ func _present(result:Dictionary) -> void:
 		_prompt.text = _builder.build(result.draft.metadata, result.draft.content)
 
 func _begin_review() -> void:
-	if _review_button.disabled or not _same_target(): return
-	var draft:Dictionary = _result.draft
-	var result := _review.begin(draft.metadata.draft_id, draft)
-	_report.text = result.message
-	_report.scroll_vertical = 0
-	_review_request_id = str(result.get("request_id", "")) if result.ok else ""
-	_accept_button.disabled = not result.ok
-	_decline_button.disabled = not result.ok
+	if _review_button.disabled or not _dialog.visible or not _same_target(): return
+	_invalidate_review()
+	_start_review(null, "", _result.draft.duplicate(true))
 
 func _respond_review(accepted:bool) -> void:
-	if _review == null or _review_request_id.is_empty(): return
-	if accepted and not _same_target(): return
-	var result := _review.respond(_review_request_id, accepted)
-	_report.text = result.message
+	if _review_busy or _review == null or _review_request_id.is_empty(): return
+	if accepted:
+		if _dialog.visible and _same_target(): _start_review(_review, _review_request_id, {})
+		return
+	_report.text = _review.respond(_review_request_id, false).message
 	_review_request_id = ""
 	_invalidate_review()
+
+func _start_review(review:Review, request_id:String, draft:Dictionary) -> void:
+	_review = null
+	_review_request_id = ""
+	_review_busy = true
+	_discard_review = false
+	_update_review_buttons()
+	_report.text = "正在生成审阅差异…" if request_id.is_empty() else "正在复核草稿和资源…"
+	_report.scroll_vertical = 0
+	_run_review(get_tree(), review, request_id, draft, _finish_review)
+
+# 只把独占的审阅会话和草稿快照交给工作线程。面板销毁后仍由主循环回收任务。
+static func _run_review(tree:SceneTree, review:Review, request_id:String, draft:Dictionary, done:Callable) -> void:
+	var output := {}
+	var task := WorkerThreadPool.add_task(func():
+		if request_id.is_empty():
+			var session := Review.new(Authoring.new())
+			output.result = session.begin(draft.metadata.draft_id, draft)
+			output.session = session
+		else:
+			output.result = review.respond(request_id, true)
+	, false, "AI card review")
+	if task >= 0:
+		# 仅整个引擎退出时等待，避免脚本资源先于后台审阅释放。
+		var join := func(): WorkerThreadPool.wait_for_task_completion(task)
+		tree.root.tree_exiting.connect(join, CONNECT_ONE_SHOT)
+		while not WorkerThreadPool.is_task_completed(task): await tree.process_frame
+		tree.root.tree_exiting.disconnect(join)
+		join.call()
+	if done.is_valid(): done.call(output.get("session"), output.get("result", {}))
+
+func _finish_review(session:Review, result:Dictionary) -> void:
+	_review_busy = false
+	_update_review_buttons()
+	if _discard_review or not is_inside_tree() or not _dialog.visible or not _same_target(): return
+	_report.text = result.get("message", "审阅失败，请重试。")
+	_report.scroll_vertical = 0
+	if session != null and result.get("ok", false):
+		_review = session
+		_review_request_id = result.request_id
+		_accept_button.disabled = false
+		_decline_button.disabled = false
 
 func _same_target() -> bool:
 	var meta:Dictionary = _result.draft.metadata
