@@ -1,6 +1,6 @@
 # 用本地 MCP 制作卡牌草稿
 
-服务使用 stdio。Python 负责协议和时间限制，每次查询、提交或预览都会在项目目录启动独立的 Godot 进程。草稿保存在本机，游戏继续读取原生 JSON。本阶段没有正式发布工具。
+服务使用 stdio。Python 负责协议和时间限制，每次引擎检查或提交均使用独立的 Godot 进程。草稿保存在本机，游戏继续读取原生 JSON。普通客户端将发布请求转交制卡器。只有本人独占的 Inspector Web 会话可按下文显式启用人工发布。网页 AI 用户可直接参阅[制卡指南](ai-card-authoring.md)。
 
 ## 启动
 
@@ -21,11 +21,11 @@
 }
 ```
 
-正常使用时省略 `--draft-root`，制卡器与服务共用 `user://ai_card_authoring/drafts`。验收时在启动配置中追加 `--draft-root` 和一个独立的可写空目录。不要选择正式卡库、共享目录或映射到其他数据的目录。客户端调用期限需大于引擎期限，默认引擎期限为 45 秒，启动参数 `--timeout` 可调整到 300 秒以内。
+正常使用时省略 `--draft-root`，制卡器与服务共用 `user://ai_card_authoring/drafts`。`--draft-root` 只改变草稿目录，**不会隔离卡库**。演练时另加 `--isolated`，先将项目的 `data` 复制到 `user://ai_card_authoring/sandbox/data`。不要用目录联接。客户端调用期限需大于引擎期限，默认引擎期限为 45 秒，启动参数 `--timeout` 可调整到 300 秒以内。
 
 ## 制作并修复草稿
 
-1. 调用 `capabilities`，保存 `versions.rules`、`versions.library` 和 `protocol_version`。`client_form` 仅表示客户端声明支持表单。当前 `publish` 为 false，工具参数不能授予写入权限。
+1. 调用 `capabilities`，保存 `versions.rules`、`versions.library` 和 `protocol_version`。检查 `library_mode` 为 `isolated`（隔离）或 `live`（正式）。`client_form` 仅表示客户端声明支持表单，`publish` 表示本次连接可以请求本人确认。工具参数不能授予写入权限。
 2. 用 `query_rules` 指定 `kind`，子牌还要带 `host`。例如从者技能使用 `skill` 和 `servant`。`position` 可取 `funcs`、`option`、`requirement` 或适用的 `power_query`。用 `operation` 查询精确签名。历史示例只供参考，`unknown` 表示资料不足。`list_cards` 和操作列表用 `offset`、`limit` 翻页，每次最多 50 项，直到 `next_offset` 为 null。
 3. 新建时参考模板补齐 `content.card`，子牌需随完整宿主提交。修改时先用 `list_cards` 选中宿主，再用 `read_card` 读取 `id`、`version` 和原始结构，核对数组顺序后填写 `base.path`。修改第三张技能的示例如下。替换尖括号字段，按当前实际结构核对目标字段存在。首次保存使用未占用的草稿标识。
 
@@ -62,13 +62,19 @@
 使用 Node 24.22.1 和 Inspector 2.20.0 在本机复验时，替换下列两个路径，指定隔离的草稿目录，保留 Inspector 默认的本地身份校验。不要分享终端中的启动链接。
 
 ```powershell
-npx --yes @modelcontextprotocol/inspector@2.20.0 --web python -I -B tools/ai_card/mcp_server.py --godot "D:/Godot4/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64_console.exe" --draft-root "D:/Temp/ai-card-review" --trust-inspector-web --review-timeout 120
+npx --yes @modelcontextprotocol/inspector@2.20.0 --web python -I -B tools/ai_card/mcp_server.py --godot "D:/Godot4/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64_console.exe" --draft-root "D:/Temp/ai-card-review" --isolated --trust-inspector-web --review-timeout 120
 ```
 
-1. 连接后调用 `capabilities`，确认 `inspector_review` 为 true，`publish` 为 false。准备一份已通过实际加载核对的草稿。调用 `request_review`，检查模式、目录、宿主、基准、字段及图片差异、诊断和未验证场景。内容不完整时请取消。
+1. 连接后调用 `capabilities`，确认 `inspector_review` 和 `publish` 为 true，`library_mode` 为 `isolated`。准备一份已通过实际加载核对的草稿。调用 `request_review`，检查模式、目录、宿主、基准、字段及图片差异、诊断和未验证场景。内容不完整时请取消。
 2. 分别发起独立请求，亲自执行 Decline、Cancel 和勾选「我已审阅并同意」后 Submit。在 Results 或 History 查看回包正文，依次应为 `declined`、`cancelled`、`review_consumed`。同意后会重新读取同一草稿并核对指纹。指纹有变化时返回 `review_changed`，复核失败时返回具体原因。成功只表示本次授权已经核对并消费，没有写入，也不返回可重复使用的凭据。
 3. 等待表单时可从另一个会话修改隔离草稿再同意，确认原请求失效。将 `--review-timeout` 调成 1 秒并保持表单不操作，应得到 `review_timeout`。该期限只用于等待表单回应，默认 45 秒，允许 1 到 300 秒。检查和复核各自使用 `--timeout`。客户端调用期限应大于两次引擎期限与表单期限之和。
 4. 每个 stdio 会话同时只能处理一份审阅。期间其他工具调用返回 `review_busy`。取消原工具调用会作废审阅，正在运行的只读引擎检查结束后才能开始下一次。过期、重复和其他会话的回应均无效。工具参数中的 `confirmed` 会被拒绝，未勾选或用数字替代布尔真会得到 `unconfirmed`。
+
+## 发布和查结果
+
+`request_review` 只演练。要写入，使用 `request_publish`，参数仍为 `{"draft_id":"skill-edit-001"}`。确认弹窗开头的卡库和变更，记下请求号。只有针对该次请求的同意才会触发锁内复验。`published` 表示写入和回读成功。发生超时或连接中断，用相同卡库的 `publish_result` 传 `{"request_id":"刚才的请求号"}` 查询，重启后仍可查。不要再点发布碰碰运气。
+
+正式使用时移除 `--isolated`，重新从正式库获取版本并创建草稿。若不能确保只有本人控制表单，请省略 `--trust-inspector-web`，转到制卡器审阅。`recovery_conflict` 时停止发布，按[恢复说明](ai-card-authoring.md#发布中断后)核对备份。
 
 ### 自动化验证记录
 
