@@ -42,6 +42,9 @@ func save_draft(input: Dictionary, expected_revision: Variant = null) -> Diction
 		_release_lock(path)
 		return _error("stale_revision", "新草稿的基准 revision 必须为 0")
 	var stored := _build_stored(input, current_revision + 1)
+	if _depth(stored) > MAX_DEPTH:
+		_release_lock(path)
+		return _error("too_deep", "草稿包装后嵌套深度超限")
 	var encoded := JSON.stringify(stored, "\t") + "\n"
 	if encoded.to_utf8_buffer().size() > MAX_BYTES:
 		_release_lock(path)
@@ -72,7 +75,7 @@ func _build_stored(input: Dictionary, revision: int) -> Dictionary:
 			"host": str(input.host),
 			"mode": str(input.mode),
 			"request": str(input.request),
-			"base": input.base.duplicate(true) if input.has("base") else null,
+			"base": input.base.duplicate(true) if input.has("base") and input.base is Dictionary else null,
 			"resources": input.resources.duplicate(true),
 			"assumptions": input.assumptions.duplicate(true),
 			"scenarios": input.scenarios.duplicate(true)
@@ -100,6 +103,10 @@ func _read_file(path: String) -> Dictionary:
 	if _depth(parsed) > MAX_DEPTH:
 		return _error("too_deep", "草稿嵌套深度超限")
 	var metadata:Dictionary = parsed.metadata
+	if str(metadata.get("protocol_version", "")) != PROTOCOL_VERSION:
+		return _error("unsupported_protocol", "不支持的协议版本")
+	if int(parsed.get("revision", 0)) < 1:
+		return _error("corrupt_input", "草稿 revision 无效")
 	if not _valid_id(str(metadata.get("draft_id", ""))):
 		return _error("corrupt_input", "草稿标识无效")
 	var result:Dictionary = parsed.duplicate(true)
@@ -137,13 +144,14 @@ func _validate_input(input: Dictionary) -> Dictionary:
 
 func _acquire_lock(path: String) -> Dictionary:
 	var lock_path := path + ".lock"
-	if FileAccess.file_exists(lock_path):
+	var directory := path.get_base_dir()
+	var made := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory))
+	if made != OK and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(directory)):
+		return _error("write_conflict", "无法创建草稿目录")
+	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(lock_path)):
 		return _error("write_conflict", "草稿正在被其他进程保存")
-	var lock := FileAccess.open(lock_path, FileAccess.WRITE)
-	if lock == null:
+	if DirAccess.make_dir_absolute(ProjectSettings.globalize_path(lock_path)) != OK:
 		return _error("write_conflict", "无法获得草稿保存锁")
-	lock.store_string(str(OS.get_process_id()))
-	lock.close()
 	return {"ok": true}
 
 func _release_lock(path: String) -> void:
