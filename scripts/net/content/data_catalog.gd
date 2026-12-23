@@ -246,7 +246,13 @@ func base_content(root: String, provider: String, selection: String, restoring :
 		if path == "selection_modes.json": selection_bytes = bytes
 		var kind: String = path.get_slice("/", 0)
 		if groups.has(kind) and ext == "json":
-			var data = JSON.parse_string(bytes.get_string_from_utf8())
+			var data: Variant
+			if kind == "maps":
+				var parsed := preload("res://scripts/system/map_definition.gd").parse(bytes, path)
+				if not parsed.ok: return parsed
+				data = parsed.data
+			else:
+				data = JSON.parse_string(bytes.get_string_from_utf8())
 			if not data is Dictionary or not data.get("id") is String or data.id.is_empty() or data.id.strip_edges() != data.id:
 				return _base_error(path + " 的 id 无效，请填写非空标识")
 			if groups[kind].has(data.id): return _base_error("%s 的 id '%s' 重复，请改为唯一标识" % [path,data.id.left(100)])
