@@ -141,13 +141,7 @@ func actions(seat: int) -> Dictionary:
 		for area in DeployRules.deployable_areas():
 			result.deploy_areas.append(builder.ids.id_for(area))
 	if GameProgress.is_phase_for(seat, "action"):
-		for area in MapData.areas:
-			var route := AreaActionRules.move_quote(seat, area, _context)
-			if not route.ok: continue
-			var offer := preload("res://scripts/match/move_request.gd").project(builder.ids, route)
-			result.move_areas.append(offer.area)
-			result.move_costs[str(offer.area)] = offer.cost
-			result.move_routes[str(offer.area)] = offer
+		preload("res://scripts/match/route_preview.gd").populate(result, builder.ids, seat, data, _context)
 		for card in RegularPlay.candidates(seat):
 			var modes: Array = RegularPlay.modes(seat, card, quote)
 			if not modes.is_empty():

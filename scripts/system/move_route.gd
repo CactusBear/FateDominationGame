@@ -25,10 +25,21 @@ static func _discounted(base: Variant, discount: Variant) -> int:
 
 
 static func total_cost(data: Dictionary, start: BaseMapArea, subtotal: int) -> int:
+	return adjusted_cost(subtotal, start_discount(data, start))
+
+
+static func start_discount(data: Dictionary, start: BaseMapArea) -> int:
 	var discount = data.get("move_cost_discount_from_workshop")
 	if start == MapData.magic_workshop and discount is BaseNumber:
-		return _discounted(subtotal, discount)
-	return subtotal
+		if not is_finite(discount.number) or absf(discount.number) > MAX_EXACT: return MAX_EXACT + 1
+		return int(discount.number)
+	return 0
+
+
+static func adjusted_cost(subtotal: int, discount: int) -> int:
+	if subtotal < 0 or subtotal > MAX_EXACT or absf(discount) > MAX_EXACT: return -1
+	var cost := maxi(0, subtotal - discount)
+	return cost if cost <= MAX_EXACT else -1
 
 
 static func by_steps(data: Dictionary, count: BaseNumber, edges: Array = []) -> Dictionary:

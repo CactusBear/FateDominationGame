@@ -541,10 +541,7 @@ func area_input(event: InputEvent, strip: Control) -> void:
 		board._show_tactical_confirm("部署至【%s】" % strip.get_meta("area_name", ""))
 		strip.accept_event()
 	elif actions.get("move_areas", []).has(area_id):
-		var route: Dictionary = actions.get("move_routes", {}).get(str(area_id), {})
-		if route.get("area") != area_id or not route.get("cost") is int: return
-		board._pending_tactical_action = {"type": "move", "area": area_id, "view_seq": _sequence, "route":route.duplicate(true)}
-		board._show_tactical_confirm("移动至【%s】\n魔力消耗 %s" % [strip.get_meta("area_name", ""), route.cost])
+		preload("res://scripts/game_scene/battle_io/route_picker.gd").open(board, session.read_match(), actions, area_id)
 		strip.accept_event()
 
 func _invalidate_area_confirmation(current_seq: int) -> void:
