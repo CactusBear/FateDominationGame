@@ -12,11 +12,15 @@ const REQUIRED_FIELDS := ["draft_id", "protocol_version", "rules", "library", "k
 const Catalog := preload("res://scripts/ai_card/catalog.gd")
 
 var _root: String
+var _schema := JsonMakerSchemaRegistry.new()
 
 func _init(root: String = "user://ai_card_authoring/drafts") -> void:
 	_root = root
+	_schema.load_types()
 
 func save_draft(input: Dictionary, expected_revision: Variant = null) -> Dictionary:
+	if expected_revision != null and not _revision_valid(expected_revision, 0):
+		return _error("invalid_revision", "expected_revision 必须为非负整数")
 	var checked := _validate_input(input)
 	if not checked.ok:
 		return checked
@@ -25,32 +29,30 @@ func save_draft(input: Dictionary, expected_revision: Variant = null) -> Diction
 	var lock := _acquire_lock(path)
 	if not lock.ok:
 		return lock
+	var result := _save_locked(input, expected_revision, path)
+	_release_lock(path)
+	return result
+
+func _save_locked(input:Dictionary, expected_revision, path:String) -> Dictionary:
 	var existing := _read_file(path)
 	if not existing.ok and existing.code != "missing":
-		_release_lock(path)
 		return existing
 	var current_revision := 0
 	if existing.ok:
 		current_revision = int(existing.draft.get("revision", 0))
 		if expected_revision == null:
-			_release_lock(path)
 			return _error("stale_revision", "草稿已存在，保存更新必须提供基准 revision")
 		if int(expected_revision) != current_revision:
-			_release_lock(path)
 			return _error("stale_revision", "草稿版本已过期", {"expected": int(expected_revision), "actual": current_revision})
 	elif expected_revision != null and int(expected_revision) != 0:
-		_release_lock(path)
 		return _error("stale_revision", "新草稿的基准 revision 必须为 0")
 	var stored := _build_stored(input, current_revision + 1)
 	if _depth(stored) > MAX_DEPTH:
-		_release_lock(path)
 		return _error("too_deep", "草稿包装后嵌套深度超限")
-	var encoded := JSON.stringify(stored, "\t") + "\n"
+	var encoded := JSON.stringify(stored, "\t", false, true) + "\n"
 	if encoded.to_utf8_buffer().size() > MAX_BYTES:
-		_release_lock(path)
 		return _error("too_large", "草稿超过大小限制")
 	var write_result := _write_atomic(path, encoded)
-	_release_lock(path)
 	if not write_result.ok:
 		return write_result
 	return {"ok": true, "draft": stored}
@@ -83,12 +85,16 @@ func _build_stored(input: Dictionary, revision: int) -> Dictionary:
 		"content": content
 	}
 
+func _revision_valid(value, minimum:int) -> bool:
+	return (value is int or (value is float and is_finite(value) and value == floor(value))) and value >= minimum
+
 func _read_file(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return _error("missing", "草稿不存在")
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return _error("read_failed", "无法读取草稿")
+	if file.get_length() > MAX_BYTES: return _error("too_large", "草稿超过大小限制")
 	var text := file.get_as_text()
 	file.close()
 	if text.to_utf8_buffer().size() > MAX_BYTES:
@@ -96,7 +102,7 @@ func _read_file(path: String) -> Dictionary:
 	var parsed = JSON.parse_string(text)
 	if not parsed is Dictionary:
 		return _error("corrupt_input", "草稿 JSON 损坏")
-	if int(parsed.get("format", -1)) != FORMAT:
+	if not is_same(parsed.get("format"), FORMAT) and not is_same(parsed.get("format"), float(FORMAT)):
 		return _error("unsupported_format", "不支持的草稿格式")
 	if not parsed.get("metadata") is Dictionary or not parsed.get("content") is Dictionary:
 		return _error("corrupt_input", "草稿缺少元数据或内容")
@@ -105,24 +111,28 @@ func _read_file(path: String) -> Dictionary:
 	var metadata:Dictionary = parsed.metadata
 	if str(metadata.get("protocol_version", "")) != PROTOCOL_VERSION:
 		return _error("unsupported_protocol", "不支持的协议版本")
-	if int(parsed.get("revision", 0)) < 1:
+	if not _revision_valid(parsed.get("revision"), 1):
 		return _error("corrupt_input", "草稿 revision 无效")
-	if not _valid_id(str(metadata.get("draft_id", ""))):
+	if _path_for(str(metadata.get("draft_id", ""))) != path:
 		return _error("corrupt_input", "草稿标识无效")
-	var result:Dictionary = parsed.duplicate(true)
-	result["draft"] = {"revision": int(parsed.get("revision", 0)), "metadata": metadata.duplicate(true), "content": parsed.content.duplicate(true)}
-	return {"ok": true, "draft": result.draft}
+	var checked := _validate_input(metadata.merged({"content":parsed.content}, true))
+	if not checked.ok: return checked
+	return {"ok":true, "draft":{"revision":int(parsed.revision), "metadata":metadata, "content":parsed.content}}
 
 func _validate_input(input: Dictionary) -> Dictionary:
 	if str(input.get("protocol_version", "")) != PROTOCOL_VERSION:
 		return _error("unsupported_protocol", "不支持的协议版本")
-	if input.has("format") and int(input.format) != FORMAT:
+	if input.has("format") and (not _revision_valid(input.format, 1) or input.format != FORMAT):
 		return _error("unsupported_format", "不支持的草稿格式")
 	if _depth(input) > MAX_DEPTH:
 		return _error("too_deep", "草稿嵌套深度超限")
 	for field in REQUIRED_FIELDS:
 		if not input.has(field):
 			return _error("invalid_input", "缺少字段：" + field)
+	for field in ["draft_id", "request", "host", "card_kind", "rules", "library", "mode", "kind"]:
+		if not input[field] is String: return _error("invalid_input", field + " 应为字符串")
+	if input.mode not in ["create", "modify", "save_as"]:
+		return _error("invalid_mode", "mode 应为 create、modify 或 save_as")
 	if not _valid_id(str(input.draft_id)):
 		return _error("invalid_id", "草稿标识无效")
 	if not DRAFT_KINDS.has(str(input.kind)):
@@ -131,14 +141,15 @@ func _validate_input(input: Dictionary) -> Dictionary:
 		return _error("invalid_input", "内容、资源、假设和场景必须是对应容器")
 	var host := str(input.host)
 	var card_kind := str(input.card_kind)
-	if not Catalog.new().slots(host).has(card_kind):
+	if not Catalog.schema_slots(_schema, host).has(card_kind):
 		return _error("invalid_host", "卡种不属于指定宿主")
-	if str(input.mode) == "modify":
+	if input.mode != "create" or input.get("base") != null:
 		if not input.get("base") is Dictionary:
 			return _error("missing_base", "修改草稿必须提供 base")
 		var base:Dictionary = input.base
-		for field in ["id", "version", "path"]:
-			if not base.has(field) or str(base[field]).is_empty():
+		if not base.get("path") is Array: return _error("invalid_base", "base.path 应为数组")
+		for field in ["id", "version"]:
+			if not base.get(field) is String or base[field].is_empty():
 				return _error("invalid_base", "base 缺少字段：" + field)
 	return {"ok": true}
 
@@ -166,8 +177,13 @@ func _write_atomic(path: String, text: String) -> Dictionary:
 	var file := FileAccess.open(temp_path, FileAccess.WRITE)
 	if file == null:
 		return _error("write_failed", "无法写入临时草稿")
-	file.store_string(text)
+	var written := file.store_string(text)
+	file.flush()
+	var complete := written and file.get_error() == OK
 	file.close()
+	if not complete:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+		return _error("write_failed", "临时草稿未完整写入")
 	if DirAccess.rename_absolute(ProjectSettings.globalize_path(temp_path), ProjectSettings.globalize_path(path)) != OK:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
 		return _error("write_failed", "无法替换草稿文件")

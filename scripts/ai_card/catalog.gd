@@ -65,15 +65,18 @@ func _collect_rules() -> void:
 
 ## 空宿主表示独立文件。路径不带数组下标，实际子牌由调用方精确定位。
 func slots(host:String) -> Dictionary:
+	return schema_slots(maker.schema, host)
+
+static func schema_slots(schema:JsonMakerSchemaRegistry, host:String) -> Dictionary:
 	var result := {}
 	if host == "":
-		for root in maker.file_kinds(): result[root.id] = []
-	elif _library.has(host):
-		var spec:Dictionary = maker.kind_spec(host)
+		for root in schema.file_kinds(): result[root.id] = []
+	elif schema.file_kinds().any(func(root): return root.id == host):
+		var spec:Dictionary = schema.kind_spec(host)
 		for group in [spec] + spec.get("groups", []):
 			for slot in group.get("lists", []):
 				var kind:String = slot.get("inline_item", slot.item)
-				if maker.types.kinds.has(kind):
+				if schema.types.kinds.has(kind):
 					result[kind] = [group.key, slot.key] if group.has("key") else [slot.key]
 	return result
 
