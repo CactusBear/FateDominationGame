@@ -6,6 +6,7 @@ const Patch = preload("res://scripts/ai_card/patch.gd")
 const Store = preload("res://scripts/ai_card/draft_store.gd")
 const Effects = preload("res://scripts/ai_card/effects.gd")
 const References = preload("res://scripts/ai_card/references.gd")
+const Paths = preload("res://scripts/ai_card/resource_paths.gd")
 var catalog := Catalog.new()
 var patch := Patch.new(catalog.maker)
 var store:Store
@@ -49,9 +50,20 @@ func _stages() -> Dictionary:
 	return {"compile":"not_run", "structure":"not_run", "effects":"not_run", "references":"not_run",
 		"resources":"not_run", "load":"not_run", "match_play":"not_run"}
 
-func _evaluate(draft:Dictionary) -> Dictionary:
+## 只供本地审阅使用，包含授权资源路径，严禁直接返回协议层。
+func prepare_review(draft_id:String) -> Dictionary:
+	var saved := store.load_draft(draft_id)
+	if not saved.ok: return _failure(saved)
+	if saved.draft.metadata.kind != "editable_draft":
+		return _failure({"code":"invalid_draft", "message":"仅可审阅可编辑草稿"})
+	return _evaluate(saved.draft, true)
+
+func _evaluate(draft:Dictionary, reviewing := false) -> Dictionary:
 	var meta:Dictionary = draft.metadata
 	var current := catalog.versions()
+	if reviewing:
+		var live := Catalog.new().versions()
+		if current.rules != live.rules: return _stale("rules", live.rules, current.rules)
 	for key in current:
 		if meta[key] != current[key]: return _stale(key, current[key], meta[key])
 	var result := {"ok":true, "code":meta.kind, "message":"", "draft":draft, "diagnostics":[], "preview":{}, "stages":_stages()}
@@ -74,7 +86,27 @@ func _evaluate(draft:Dictionary) -> Dictionary:
 		if meta.mode == "modify": root = snapshot.paths[meta.base.id].get_base_dir()
 		preview = patch.compiled_preview(preview, checked.card, snapshot)
 		if not preview.ok: return _failure(preview)
-		var refs := _references.validate(preview, {"cards":snapshot.cards, "root":root, "sources":_sources})
+		if reviewing:
+			var target:String = snapshot.paths[meta.base.id] if meta.mode == "modify" else catalog.maker.suggest_path(preview.kind, preview.card)
+			var folder := LoadHelper.resolve_path(catalog.maker.schema.export_spec(preview.kind).root).trim_suffix("/")
+			var relative := target.trim_prefix(folder + "/")
+			if relative == target or Paths.resolve(folder, relative) == "" or target.get_extension().to_lower() != "json":
+				return _failure({"code":"unsafe_target", "message":"目标路径无效，请核对卡名和目录"})
+			if meta.mode != "modify" and FileAccess.file_exists(target):
+				return _failure({"code":"target_exists", "message":"新建目标已存在，请更换名称"})
+			root = target.get_base_dir()
+			result.target = target
+			result.relative = relative
+		var refs := _references.validate(preview, {"cards":snapshot.cards, "root":root, "sources":_sources}, reviewing)
+		if reviewing and refs.ok and refs.get("resources_checked", false):
+			var report := AiCardLoadCheck.new().validate(refs.candidates, refs.candidate_id, refs.assets)
+			result.stages.load = report.status
+			result.assets = refs.assets
+			result.load_report = report
+			refs.ok = report.get("structurally_complete", false)
+			if not refs.ok: refs.diagnostics.append_array(report.diagnostics.filter(func(d): return d.severity == "error"))
+		elif reviewing:
+			refs.ok = false
 		result.diagnostics.append_array(refs.diagnostics)
 		result.stages.references = "passed"
 		if refs.get("resources_checked", false):

@@ -2,9 +2,11 @@ class_name JsonMakerAiPromptPanel
 extends VBoxContainer
 
 const Authoring = preload("res://scripts/ai_card/authoring.gd")
+const Review = preload("res://scripts/ai_card/review.gd")
 const PromptContext = preload("res://scripts/ai_card/prompt_context.gd")
 const Templates = preload("res://json_maker/ai_prompt_templates.gd")
 var _api:Authoring
+var _review:Review
 var _builder:PromptContext
 var _editor
 var _dialog:Window
@@ -23,6 +25,10 @@ var _report := TextEdit.new()
 var _id := LineEdit.new()
 var _apply_button:Button
 var _undo_button:Button
+var _review_button:Button
+var _accept_button:Button
+var _decline_button:Button
+var _review_request_id := ""
 
 static func attach(editor) -> Window:
 	var toggle := Button.new()
@@ -55,6 +61,8 @@ static func attach(editor) -> Window:
 func setup(editor, dialog:Window) -> void:
 	_editor = editor
 	_dialog = dialog
+	dialog.visibility_changed.connect(func():
+		if not dialog.visible: _invalidate_review())
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 8)
 	var bar := HFlowContainer.new()
@@ -79,10 +87,13 @@ func setup(editor, dialog:Window) -> void:
 	add_child(buttons)
 	_button(buttons, "导入并诊断", _submit)
 	_button(buttons, "复制修复资料", _repair)
+	_review_button = _button(buttons, "请求人工确认", _begin_review)
+	_accept_button = _button(buttons, "同意本次差异", _respond_review.bind(true))
+	_decline_button = _button(buttons, "拒绝本次差异", _respond_review.bind(false))
 	_apply_button = _button(buttons, "应用到积木区", _apply)
 	_undo_button = _button(buttons, "撤销应用", _undo)
 	_undo_button.disabled = true
-	_add_text(_report, "校验结果与原生差异", "尚未检查。应用到编辑器不会写入正式卡库。", 145, false)
+	_add_text(_report, "校验结果与原生差异", "尚未检查。应用到编辑器不会写入正式卡库。", 245, false)
 	_response.text_changed.connect(_invalidate)
 	_request.text_changed.connect(_invalidate)
 	_id.text_changed.connect(func(_value): _invalidate())
@@ -109,8 +120,17 @@ func _button(parent:Control, title:String, callback:Callable) -> Button:
 
 func _invalidate() -> void:
 	_result = {}
+	_invalidate_review()
 	_apply_button.disabled = true
 	_report.text = ""
+
+func _invalidate_review() -> void:
+	if not _review_request_id.is_empty():
+		_review.respond(_review_request_id, false)
+	_review_request_id = ""
+	_review_button.disabled = _result.is_empty() or not _result.ok or _result.preview.is_empty()
+	_accept_button.disabled = true
+	_decline_button.disabled = true
 
 func _new_draft() -> void:
 	_id.text = "ai-" + Crypto.new().generate_random_bytes(8).hex_encode()
@@ -122,6 +142,7 @@ func _new_draft() -> void:
 func _refresh() -> void:
 	_invalidate()
 	_api = Authoring.new()
+	_review = Review.new(_api)
 	_builder = PromptContext.new(_api)
 	_base.clear()
 	_source_path = _editor.path
@@ -169,10 +190,11 @@ func _input_template() -> Dictionary:
 	return input
 
 func _generate() -> void:
+	_invalidate_review()
 	var input := _input_template()
 	_prompt.text = ""
 	if input.is_empty(): return
-	var text := _builder.build(input)
+	var text:String = _builder.build(input)
 	if text.begins_with("unknown："): _report.text = text
 	else: _prompt.text = text
 
@@ -213,24 +235,48 @@ func _resume() -> void:
 
 func _present(result:Dictionary) -> void:
 	_result = result
+	_invalidate_review()
 	_apply_button.disabled = not result.ok or result.preview.is_empty()
 	_report.text = Templates.describe(result)
 	if result.code == "material_request":
 		_prompt.text = _builder.build(result.draft.metadata, result.draft.content)
+
+func _begin_review() -> void:
+	if _review_button.disabled or not _same_target(): return
+	var draft:Dictionary = _result.draft
+	var result := _review.begin(draft.metadata.draft_id, draft)
+	_report.text = result.message
+	_report.scroll_vertical = 0
+	_review_request_id = str(result.get("request_id", "")) if result.ok else ""
+	_accept_button.disabled = not result.ok
+	_decline_button.disabled = not result.ok
+
+func _respond_review(accepted:bool) -> void:
+	if _review == null or _review_request_id.is_empty(): return
+	if accepted and not _same_target(): return
+	var result := _review.respond(_review_request_id, accepted)
+	_report.text = result.message
+	_review_request_id = ""
+	_invalidate_review()
+
+func _same_target() -> bool:
+	var meta:Dictionary = _result.draft.metadata
+	if meta.mode == "create" or (_editor.path == _source_path and JsonCodecEncoder.same(_editor.focus_path, meta.base.path)): return true
+	_invalidate()
+	_report.text = "目标已切换，请重新选择原卡和子牌。"
+	return false
 
 func _repair() -> void:
 	if _result.is_empty(): return
 	DisplayServer.clipboard_set(_builder.repair(_request.text, _result.diagnostics))
 
 func _apply() -> void:
-	if _result.is_empty() or _apply_button.disabled: return
+	if _result.is_empty() or _apply_button.disabled or not _same_target(): return
+	_invalidate_review()
 	if _editor.dirty or _editor.tutorial_practice:
 		_report.text = "请先处理当前未保存的改动或退出教程。草稿仍保留在本地。"
 		return
 	var draft:Dictionary = _result.draft
-	if draft.metadata.mode != "create" and (_editor.path != _source_path or not JsonCodecEncoder.same(_editor.focus_path, draft.metadata.base.path)):
-		_report.text = "目标已切换，请重新选择原卡和子牌。"
-		return
 	var current := Authoring.new()
 	var saved := current.store.load_draft(draft.metadata.draft_id)
 	if not saved.ok or saved.draft.revision != draft.revision:
@@ -250,6 +296,7 @@ func _apply() -> void:
 	_dialog.hide()
 
 func _undo() -> void:
+	_invalidate_review()
 	if _before.is_empty(): return
 	if not is_same(_editor.data, _applied) or _editor.history_index != 0 or not _editor.dirty:
 		_report.text = "应用后已编辑或切换文件，不能覆盖后续工作。"

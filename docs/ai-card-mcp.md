@@ -53,6 +53,27 @@
 4. 将上面的对象作为 `submit_draft` 的参数。更新时在 `input` 同级附 `expected_revision`，值取最近读到的 `draft.revision`。`validation_failed` 可能已经保存了待修稿，先读回版本。保留原始需求、无关字段和效果数字下标。按 `diagnostics` 中的路径、预期值和建议修复，再用 `validate_draft` 和 `preview_draft` 传 `{"draft_id":"skill-edit-001"}`。查看 `preview.changes`、`preview.images` 和 `stages`，`not_run` 表示尚未执行，`unknown` 仍需核实。
 5. 收到 `repair: stop` 时交还草稿和诊断。遇到待澄清或能力缺口，分别使用 `clarification` 或 `capability_gap`，不要删去无法表达的部分。正式写入必须经人工审阅。
 
+## 人工审阅草稿
+
+调用 `request_review` 时只传 `{"draft_id":"skill-edit-001"}`。默认返回 `review_in_editor`，请在制卡器中打开对应草稿并审阅。服务不会自动打开制卡器或搬运草稿。若指定了 `--draft-root`，制卡器默认目录可能不同。转交前必须确认双方共用同一草稿目录，并核对草稿标识和版本，切勿直接同意另一目录中的同名草稿。客户端不支持表单、身份不符或表单报错时也按此处理。`review_draft` 仅供服务内部复核使用。
+
+只有本人独占本机 Inspector Web、浏览器和服务输入时，才在启动命令中加入 `--trust-inspector-web`。请勿写进通用 AI 客户端配置或交给代理代点。服务会核对客户端声明的名称 `mcp-inspector` 和表单能力，但能控制客户端或 stdin 的程序也能模拟应答。仅凭回包无法证明真人在场。参见[客户端验证记录](ai-card-review-probe.md)。
+
+使用 Node 24.22.1 和 Inspector 2.20.0 在本机复验时，替换下列两个路径，指定隔离的草稿目录，保留 Inspector 默认的本地身份校验。不要分享终端中的启动链接。
+
+```powershell
+npx --yes @modelcontextprotocol/inspector@2.20.0 --web python -I -B tools/ai_card/mcp_server.py --godot "D:/Godot4/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64_console.exe" --draft-root "D:/Temp/ai-card-review" --trust-inspector-web --review-timeout 120
+```
+
+1. 连接后调用 `capabilities`，确认 `inspector_review` 为 true，`publish` 为 false。准备一份已通过实际加载核对的草稿。调用 `request_review`，检查模式、目录、宿主、基准、字段及图片差异、诊断和未验证场景。内容不完整时请取消。
+2. 分别发起独立请求，亲自执行 Decline、Cancel 和勾选「我已审阅并同意」后 Submit。在 Results 或 History 查看回包正文，依次应为 `declined`、`cancelled`、`review_consumed`。同意后会重新读取同一草稿并核对指纹。指纹有变化时返回 `review_changed`，复核失败时返回具体原因。成功只表示本次授权已经核对并消费，没有写入，也不返回可重复使用的凭据。
+3. 等待表单时可从另一个会话修改隔离草稿再同意，确认原请求失效。将 `--review-timeout` 调成 1 秒并保持表单不操作，应得到 `review_timeout`。该期限只用于等待表单回应，默认 45 秒，允许 1 到 300 秒。检查和复核各自使用 `--timeout`。客户端调用期限应大于两次引擎期限与表单期限之和。
+4. 每个 stdio 会话同时只能处理一份审阅。期间其他工具调用返回 `review_busy`。取消原工具调用会作废审阅，正在运行的只读引擎检查结束后才能开始下一次。过期、重复和其他会话的回应均无效。工具参数中的 `confirmed` 会被拒绝，未勾选或用数字替代布尔真会得到 `unconfirmed`。
+
+### 自动化验证记录
+
+2026-12-23，Windows、Python 3.12、Godot 4.7.2。独立 stdio 驱动配合引擎替身通过 13 组检查，覆盖信任开关、客户端能力、并发、取消、超时、拒绝、伪造与重复回应、检查失败及指纹变化。另用真实引擎和空临时草稿目录，按上面的示例修改阿尔托莉雅·潘德拉贡第三张技能的显示名，使用 1 秒表单期限分别自动回送拒绝和即时同意，得到 `declined` 和 `review_consumed`，原卡回读一致。自动回包只验证协议，真人审阅须按上面的步骤另验。
+
 ## 排查
 
 - `stale_environment` 或 `stale_base` 时重新查询资料并对照当前原卡，不要只替换版本号。`stale_revision` 时从 `validate_draft` 取回最新版再合并本地修改。

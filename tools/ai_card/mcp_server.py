@@ -1,10 +1,15 @@
 """Local MCP stdio adapter for the Godot card authoring scene."""
 import argparse
+from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
+import queue
+import secrets
 import subprocess
 import sys
+import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENE = 'res://assets/scenes/main_menu/ai_card_mcp.tscn'
@@ -16,6 +21,7 @@ STRING = {'type': 'string'}
 PAGE = {'offset': {'type': 'integer', 'minimum': 0, 'maximum': 2147483647},
         'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50}}
 DRAFT = {'draft_id': STRING}
+OUTPUT_LOCK = threading.Lock()
 
 
 def tool(name, description, properties, *required):
@@ -36,11 +42,15 @@ TOOLS = [
          {'input': {'type': 'object'}, 'expected_revision': {'type': 'integer', 'minimum': 0}}, 'input'),
     tool('validate_draft', '重新检查已保存的草稿，返回可修复内容和诊断。', DRAFT, 'draft_id'),
     tool('preview_draft', '重新检查草稿，预览编译后的原生卡和差异，不发布。', DRAFT, 'draft_id'),
+    tool('request_review', '请求用户审阅本次变更，仅验证一次性授权，不发布。', DRAFT, 'draft_id'),
 ]
 
 
 def send(mid, **message):
-    print(json.dumps({'jsonrpc': '2.0', 'id': mid, **message}), flush=True)
+    if mid is not None or 'method' not in message:
+        message['id'] = mid
+    with OUTPUT_LOCK:
+        print(json.dumps({'jsonrpc': '2.0', **message}), flush=True)
 
 
 def valid_arguments(schema, args):
@@ -66,6 +76,13 @@ def within_limits(value, depth=0):
     return not isinstance(value, float) or math.isfinite(value)
 
 
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError('Duplicate JSON key')
+    return fields
+
+
 def requests(stream):
     while line := stream.readline(MAX_LINE + 1):
         if len(line) > MAX_LINE:
@@ -74,14 +91,19 @@ def requests(stream):
             send(None, error={'code': -32600, 'message': 'Request exceeds 1 MiB'})
             continue
         try:
-            msg = json.loads(line.decode('utf-8'))
+            msg = json.loads(line.decode('utf-8'), object_pairs_hook=unique_fields)
         except (ValueError, RecursionError):
             send(None, error={'code': -32700, 'message': 'Parse error'})
             continue
-        if (not isinstance(msg, dict) or msg.get('jsonrpc') != '2.0'
+        if (isinstance(msg, dict) and msg.get('jsonrpc') == '2.0' and 'method' not in msg
+                and isinstance(msg.get('id'), str) and within_limits(msg)):
+            yield msg
+        elif (not isinstance(msg, dict) or msg.get('jsonrpc') != '2.0'
                 or not isinstance(msg.get('method'), str) or type(msg.get('id')) not in (str, int, type(None))):
             send(None, error={'code': -32600, 'message': 'Invalid request'})
         elif msg.get('id') is None:
+            if msg['method'] == 'notifications/cancelled' and isinstance(msg.get('params'), dict):
+                yield msg
             continue
         elif not isinstance(msg.get('params', {}), dict) or not within_limits(msg):
             send(msg['id'], error={'code': -32602, 'message': 'Invalid params, number or depth'})
@@ -112,17 +134,141 @@ def failure(code, message):
     return {'ok': False, 'code': code, 'message': message}
 
 
+def handoff(options):
+    message = '请在制卡器中打开同一草稿，核对版本后重新审阅。未授权，未写入。'
+    if options.draft_root:
+        message = '服务指定了自定义草稿目录，制卡器默认目录可能不同。请先确认双方共用同一目录。' + message
+    return failure('review_in_editor', message)
+
+
+def read_input(inbox):
+    try:
+        for msg in requests(sys.stdin.buffer):
+            inbox.put(msg)
+    finally:
+        inbox.put(None)
+
+
+@dataclass
+class Review:
+    call: str | int
+    args: dict
+    request: str | None = None
+    fingerprint: str | None = None
+    deadline: float | None = None
+
+    def cancel(self):
+        if self.request:
+            send(None, method='notifications/cancelled', params={'requestId': self.request})
+
+    def check(self, options, inbox):
+        # Keep processing cancellation while Godot prepares or rechecks the preview.
+        review = invoke(options, 'review_draft', self.args)
+        inbox.put((self, review))
+
+    def checked(self, review, timeout):
+        fingerprint = review.pop('fingerprint', None)
+        if review.get('ok') is not True:
+            return review
+        if self.fingerprint:
+            if fingerprint != self.fingerprint:
+                return failure('review_changed', '内容已变，请重新审阅。未授权，未写入。')
+            return {'ok': True, 'code': 'review_consumed', 'message': '已复核并消费本次授权。未写入。'}
+        if (not isinstance(fingerprint, str) or not fingerprint.strip()
+                or not isinstance(review.get('message'), str) or not review['message'].strip()):
+            return failure('invalid_review', '缺少审阅内容或版本，未授权。')
+        self.fingerprint = fingerprint
+        self.request = secrets.token_hex(16)
+        self.deadline = time.monotonic() + timeout
+        send(self.request, method='elicitation/create', params={
+            'message': review['message'] + '\n仅验证本次授权，不写入。是否同意以上变更？',
+            'requestedSchema': {'type': 'object', 'required': ['reviewed'],
+                                'properties': {'reviewed': {'type': 'boolean', 'title': '我已审阅并同意'}}}})
+
+    def respond(self, msg, options):
+        self.request = None  # Consume before starting the second engine call.
+        self.deadline = None  # Both engine calls have their own timeout.
+        result = msg.get('result')
+        if msg.keys() != {'jsonrpc', 'id', 'result'} or not isinstance(result, dict):
+            return handoff(options)
+        action = result.get('action')
+        if action == 'decline':
+            return failure('declined', '已拒绝。未授权，未写入。')
+        if action == 'cancel':
+            return failure('cancelled', '已取消。未授权，未写入。')
+        if (action != 'accept' or result.keys() - {'action', 'content', '_meta'}
+                or result.get('content') != {'reviewed': True} or result['content']['reviewed'] is not True):
+            return failure('unconfirmed', '未确认。未授权，未写入。')
+
+
 def run(options):
+    inbox = queue.Queue(maxsize=16)
+    threading.Thread(target=read_input, args=(inbox,), daemon=True).start()
+
+    def check(review):
+        worker = threading.Thread(target=review.check, args=(options, inbox))
+        worker.start()
+        return worker
+
     form = False
-    for msg in requests(sys.stdin.buffer):
-        mid, method = msg['id'], msg.get('method')
+    trusted = False
+    pending = None
+    worker = None
+    initialized = False
+    while True:
+        deadline = pending.deadline if pending else None
+        remaining = max(0, deadline - time.monotonic()) if deadline else None
+        try:
+            msg = inbox.get(timeout=remaining)
+        except queue.Empty:
+            msg = queue.Empty
+        if deadline and time.monotonic() >= deadline:
+            pending.cancel()
+            finish(pending.call, failure('review_timeout', '审阅超时。未授权，未写入。'))
+            pending = None
+        if msg is queue.Empty:
+            continue
+        if msg is None:
+            if worker:
+                worker.join()
+            return
+        if isinstance(msg, tuple):
+            worker = None
+            owner, review = msg
+            if pending is owner:
+                data = pending.checked(review, options.review_timeout)
+                if data is not None:
+                    finish(pending.call, data)
+                    pending = None
+            continue
+        mid, method = msg.get('id'), msg.get('method')
         params = msg.get('params', {})
-        if method == 'initialize':
+        if mid is None:
+            if pending and params.get('requestId') == pending.call:
+                pending.cancel()
+                pending = None
+        elif method is None:
+            if not pending or mid != pending.request:
+                continue
+            data = pending.respond(msg, options)
+            if data is None:
+                worker = check(pending)
+            else:
+                finish(pending.call, data)
+                pending = None
+        elif method == 'initialize':
+            if initialized:
+                send(mid, error={'code': -32600, 'message': 'Already initialized'})
+                continue
+            initialized = True
             version = params.get('protocolVersion')
             caps = params.get('capabilities', {})
             elicitation = caps.get('elicitation') if isinstance(caps, dict) else None
             form = version in VERSIONS[:2] and isinstance(elicitation, dict) and (
                 not elicitation or isinstance(elicitation.get('form'), dict))
+            client = params.get('clientInfo')
+            trusted = (options.trust_inspector_web and form and isinstance(client, dict)
+                       and client.get('name') == 'mcp-inspector')
             send(mid, result={'protocolVersion': version if version in VERSIONS else VERSIONS[0],
                               'capabilities': {'tools': {}},
                               'serverInfo': {'name': 'ai-card-authoring', 'version': '1.0'},
@@ -139,22 +285,38 @@ def run(options):
                 continue
             if params.keys() - {'name', 'arguments', '_meta'} or not valid_arguments(spec['inputSchema'], args):
                 data = failure('invalid_arguments', '请按 tools/list 中的参数类型、范围和必填项调用。')
+            elif pending or worker:
+                data = failure('review_busy', '当前会话已有审阅，请结束后重试。')
+            elif name == 'request_review' and trusted:
+                pending = Review(mid, args)
+                worker = check(pending)
+                continue
+            elif name == 'request_review':
+                data = handoff(options)
             else:
                 data = invoke(options, name, args)
             if name == 'capabilities' and data.get('ok'):
-                data.update(tools=[t['name'] for t in TOOLS], client_form=form, publish=False,
-                            max_request_bytes=MAX_LINE, max_depth=MAX_DEPTH, timeout=options.timeout)
-            send(mid, result={'content': [{'type': 'text', 'text': json.dumps(data, ensure_ascii=False)}],
-                              'isError': not data.get('ok')})
+                data.update(tools=[t['name'] for t in TOOLS], client_form=form, inspector_review=trusted, publish=False,
+                            max_request_bytes=MAX_LINE, max_depth=MAX_DEPTH, timeout=options.timeout,
+                            review_timeout=options.review_timeout)
+            finish(mid, data)
         else:
             send(mid, error={'code': -32601, 'message': 'Unknown method'})
 
 
+def finish(mid, data):
+    send(mid, result={'content': [{'type': 'text', 'text': json.dumps(data, ensure_ascii=False)}],
+                      'isError': not data.get('ok')})
+
+
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--trust-inspector-web', action='store_true',
+                        help='Only for a local Inspector Web session controlled by the reviewer')
     parser.add_argument('--godot', default='godot')
     parser.add_argument('--draft-root', type=Path)
     parser.add_argument('--timeout', type=float, default=45)
+    parser.add_argument('--review-timeout', type=int, default=45, choices=range(1, 301), metavar='SECONDS')
     options = parser.parse_args()
     if not 0 < options.timeout <= 300:
         parser.error('timeout must be positive and at most 300 seconds')

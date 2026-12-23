@@ -47,6 +47,8 @@ func _call(core: Authoring, name: String, args: Dictionary) -> Dictionary:
 				if not Store.REQUIRED_FIELDS.has(key) and key not in ["base", "format"]:
 					return {"ok":false, "code":"invalid_arguments", "message":"仅接受草稿协议字段"}
 			return core.submit(args.input, args.get("expected_revision"))
+		"review_draft":
+			return preload("res://scripts/ai_card/review.gd").new(core).preview(args.draft_id)
 		"validate_draft", "preview_draft":
 			var saved := core.store.load_draft(args.draft_id)
 			if not saved.ok: return saved

@@ -25,6 +25,7 @@ func validate(preview: Dictionary, context: Dictionary, publish := false) -> Dic
 	var modify: bool = preview.get("mode") == "modify"
 	var base: Dictionary = preview.base if preview.get("base") is Dictionary else {}
 	var id := str(base.get("id", "") if modify else context.get("id", "@candidate"))
+	result.candidate_id = id
 	var key: String = _maker.kind_spec(kind).identity
 	var name = preview.card.get(key)
 	if not name is String or name.strip_edges() == "":
