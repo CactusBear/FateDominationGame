@@ -24,6 +24,11 @@ func _enter_tree() -> void:
 	ProcessBootstrap.prepare_loader(self)
 
 func _ready():
+	# AI 制卡基线是只读职责。它复用工程 autoload，但必须跳过会写
+	# tag_list.json 和 user://game_data/stored_jsons.dat 的正式加载流程。
+	if OS.get_cmdline_user_args().has("--ai-card-baseline"):
+		_load_on_ready = false
+		return
 	if _load_on_ready:
 		load_game()
 
