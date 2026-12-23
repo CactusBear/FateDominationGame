@@ -123,7 +123,7 @@ func _read_file(path: String) -> Dictionary:
 		return _error("corrupt_input", "草稿标识无效")
 	var checked := _validate_input(metadata.merged({"content":parsed.content}, true))
 	if not checked.ok: return checked
-	return {"ok":true, "draft":{"revision":int(parsed.revision), "metadata":metadata, "content":parsed.content}}
+	return {"ok":true, "draft":{"format":FORMAT, "revision":int(parsed.revision), "metadata":metadata, "content":parsed.content}}
 
 func _validate_input(input: Dictionary) -> Dictionary:
 	if str(input.get("protocol_version", "")) != PROTOCOL_VERSION:

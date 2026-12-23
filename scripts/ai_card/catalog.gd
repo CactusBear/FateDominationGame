@@ -13,7 +13,20 @@ var _versions := {}
 var _enums := {}
 var _operations := {}
 
+const SANDBOX := "user://ai_card_authoring/sandbox"
+
+static func isolated() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return args.has("--ai-card-baseline") and args.has("--ai-card-isolated")
+
+static func configure_library(editor:Maker) -> void:
+	if not isolated(): return
+	for root in editor.file_kinds():
+		var local := ProjectSettings.globalize_path(SANDBOX).path_join(str(editor.kind_spec(root.id).root))
+		editor.schema.export_overrides[root.id] = {"root":local}
+
 func _init() -> void:
+	configure_library(maker)
 	var library_hashes := {}
 	for root in maker.file_kinds():
 		var rows := []

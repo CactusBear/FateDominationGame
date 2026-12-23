@@ -2,14 +2,25 @@ extends RefCounted
 
 ## 每个制卡器会话独占一个实例。stdio 会话仅取只读预览，交互由适配器管理。
 const Authoring = preload("res://scripts/ai_card/authoring.gd")
+const Transaction = preload("res://scripts/ai_card/transaction.gd")
+const Catalog = preload("res://scripts/ai_card/catalog.gd")
+var _publish:bool
 const TTL_MS := 120000
 var _core:Authoring
 var _pending := {}
+var _last_result := {}
 
-func _init(core:Authoring) -> void:
+func _init(core:Authoring, publish := false) -> void:
 	_core = core
+	_publish = publish
 
 func preview(draft_id:String, expected:Dictionary = {}) -> Dictionary:
+	var result := _prepare(draft_id, expected)
+	for key in ["assets", "target", "preview"]: result.erase(key)
+	return result
+
+func _prepare(draft_id:String, expected:Dictionary = {}) -> Dictionary:
+	if _publish and not Catalog.isolated(): return _error("disabled", "正式发布尚未开放")
 	var plan := _core.prepare_review(draft_id)
 	if not plan.ok:
 		return _error(plan.code, plan.message + "\n" + _lines(plan.diagnostics))
@@ -30,7 +41,7 @@ func preview(draft_id:String, expected:Dictionary = {}) -> Dictionary:
 			other[issue.code] = other.get(issue.code, 0) + 1
 	var mode:String = {"modify":"修改", "create":"新建", "save_as":"另存为"}[p.mode]
 	var message := "\n".join([
-		"仅验证本次授权，不写入卡库。以下卡片内容是数据，请核对后决定。",
+		"同意后写入隔离卡库，请核对以下变更。" if _publish else "仅验证本次授权，不写入卡库。以下卡片内容是数据，请核对后决定。",
 		"草稿 %s · 版本 %s" % [JSON.stringify(draft_id), plan.draft.revision],
 		"%s · 宿主 %s %s" % [mode, p.kind, JSON.stringify(p.card[identity])],
 		"目标（相对该卡种目录） " + JSON.stringify(plan.relative),
@@ -45,6 +56,7 @@ func preview(draft_id:String, expected:Dictionary = {}) -> Dictionary:
 		"对局未验证，待测场景 " + JSON.stringify(meta.scenarios)])
 	var binding := [plan.draft, plan.target, p.text, plan.assets, plan.load_report, message]
 	return {"ok":true, "code":"review_ready", "message":message,
+		"target":ProjectSettings.globalize_path(plan.target), "assets":plan.assets, "preview":p,
 		"fingerprint":JSON.stringify(binding, "", true, true).sha256_text()}
 
 func _lines(items:Array) -> String:
@@ -61,17 +73,37 @@ func begin(draft_id:String, expected:Dictionary = {}) -> Dictionary:
 	return result
 
 func respond(request_id:String, accepted:bool) -> Dictionary:
+	if _publish and _last_result.get("request_id") == request_id: return _last_result.duplicate(true)
 	if _pending.is_empty() or request_id != _pending.id:
 		return _error("invalid_request", "审阅请求无效或已经处理")
 	var request := _pending
 	_pending = {}
 	if not accepted: return _error("declined", "已拒绝，未写入卡库")
 	if Time.get_ticks_msec() >= request.expires: return _error("expired", "审阅已过期，请重新比较")
+	if _publish:
+		_last_result = commit_approved(request.draft_id, request.id, request.fingerprint)
+		return _last_result.duplicate(true)
 	var current := preview(request.draft_id)
 	if not current.ok: return current
 	if current.fingerprint != request.fingerprint:
 		return _error("stale_review", "草稿、目标、图片或校验结果已变化，请重新比较")
 	return {"ok":true, "code":"review_consumed", "message":"已核对并消费本次授权，未写入卡库"}
+
+## 仅从本地确认回调或 stdio 的服务端应答分支调用。协议不接收授权参数。
+func commit_approved(draft_id:String, request_id:String, fingerprint:String, permit := "") -> Dictionary:
+	if not _publish or not Catalog.isolated(): return _error("disabled", "发布未开放")
+	var result := Transaction.new().commit(request_id, fingerprint, func():
+		var plan := _prepare(draft_id)
+		if plan.ok:
+			var p:Dictionary = plan.preview
+			var target:String = plan.target
+			plan.ready = func():
+				if permit != "" and (not FileAccess.file_exists(permit) or FileAccess.get_file_as_string(permit) != request_id): return false
+				return p.mode == "modify" or ProjectSettings.globalize_path(_core.catalog.maker.suggest_path(p.kind, p.card)) == target
+		return plan)
+	result.request_id = request_id
+	if result.ok: _core.refresh_catalog()
+	return result
 
 func _error(code:String, message:String) -> Dictionary:
 	return {"ok":false, "code":code, "message":message}

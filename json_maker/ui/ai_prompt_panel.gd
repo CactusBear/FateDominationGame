@@ -26,6 +26,7 @@ var _id := LineEdit.new()
 var _apply_button:Button
 var _undo_button:Button
 var _review_button:Button
+var _publish_button:Button
 var _accept_button:Button
 var _decline_button:Button
 var _review_request_id := ""
@@ -33,6 +34,7 @@ var _review_busy := false
 var _discard_review := false
 
 static func attach(editor) -> Window:
+	Authoring.Catalog.configure_library(editor.maker)
 	var toggle := Button.new()
 	toggle.text = "AI 提示词制卡"
 	toggle.tooltip_text = "复制上下文、导入 AI 草稿并预览到积木编辑区"
@@ -90,6 +92,8 @@ func setup(editor, dialog:Window) -> void:
 	_button(buttons, "导入并诊断", _submit)
 	_button(buttons, "复制修复资料", _repair)
 	_review_button = _button(buttons, "请求人工确认", _begin_review)
+	_publish_button = _button(buttons, "审阅并发布", _begin_review.bind(true))
+	_publish_button.visible = Authoring.Catalog.isolated()
 	_accept_button = _button(buttons, "同意本次差异", _respond_review.bind(true))
 	_decline_button = _button(buttons, "拒绝本次差异", _respond_review.bind(false))
 	_apply_button = _button(buttons, "应用到积木区", _apply)
@@ -138,6 +142,8 @@ func _invalidate_review() -> void:
 
 func _update_review_buttons() -> void:
 	_review_button.disabled = _review_busy or _result.is_empty() or not _result.ok or _result.preview.is_empty()
+	_publish_button.disabled = _review_button.disabled
+	_accept_button.text = "同意本次差异"
 	_accept_button.disabled = true
 	_decline_button.disabled = true
 
@@ -249,10 +255,13 @@ func _present(result:Dictionary) -> void:
 	if result.code == "material_request":
 		_prompt.text = _builder.build(result.draft.metadata, result.draft.content)
 
-func _begin_review() -> void:
+func _begin_review(publish := false) -> void:
 	if _review_button.disabled or not _dialog.visible or not _same_target(): return
 	_invalidate_review()
-	_start_review(null, "", _result.draft.duplicate(true))
+	if publish and (_editor.dirty or _editor.tutorial_practice):
+		_report.text = "请先处理未保存的编辑或退出教程，再发布。"
+		return
+	_start_review(null, "", _result.draft.duplicate(true), publish)
 
 func _respond_review(accepted:bool) -> void:
 	if _review_busy or _review == null or _review_request_id.is_empty(): return
@@ -263,7 +272,7 @@ func _respond_review(accepted:bool) -> void:
 	_review_request_id = ""
 	_invalidate_review()
 
-func _start_review(review:Review, request_id:String, draft:Dictionary) -> void:
+func _start_review(review:Review, request_id:String, draft:Dictionary, publish := false) -> void:
 	_review = null
 	_review_request_id = ""
 	_review_busy = true
@@ -271,14 +280,14 @@ func _start_review(review:Review, request_id:String, draft:Dictionary) -> void:
 	_update_review_buttons()
 	_report.text = "正在生成审阅差异…" if request_id.is_empty() else "正在复核草稿和资源…"
 	_report.scroll_vertical = 0
-	_run_review(get_tree(), review, request_id, draft, _finish_review)
+	_run_review(get_tree(), review, request_id, draft, _finish_review.bind(publish), publish)
 
 # 只把独占的审阅会话和草稿快照交给工作线程。面板销毁后仍由主循环回收任务。
-static func _run_review(tree:SceneTree, review:Review, request_id:String, draft:Dictionary, done:Callable) -> void:
+static func _run_review(tree:SceneTree, review:Review, request_id:String, draft:Dictionary, done:Callable, publish:bool) -> void:
 	var output := {}
 	var task := WorkerThreadPool.add_task(func():
 		if request_id.is_empty():
-			var session := Review.new(Authoring.new())
+			var session := Review.new(Authoring.new(), publish)
 			output.result = session.begin(draft.metadata.draft_id, draft)
 			output.session = session
 		else:
@@ -293,15 +302,22 @@ static func _run_review(tree:SceneTree, review:Review, request_id:String, draft:
 		join.call()
 	if done.is_valid(): done.call(output.get("session"), output.get("result", {}))
 
-func _finish_review(session:Review, result:Dictionary) -> void:
+func _finish_review(session:Review, result:Dictionary, publish:bool) -> void:
 	_review_busy = false
 	_update_review_buttons()
+	if result.get("code") == "published" and is_inside_tree():
+		_editor.files = _editor.maker.list_files(_editor.kind_id)
+		_editor.widgets.fill_file_list()
+		_refresh()
+		_report.text = "发布成功。请重新打开目标卡查看磁盘版本。请求号 " + result.request_id
+		return
 	if _discard_review or not is_inside_tree() or not _dialog.visible or not _same_target(): return
 	_report.text = result.get("message", "审阅失败，请重试。")
 	_report.scroll_vertical = 0
 	if session != null and result.get("ok", false):
 		_review = session
 		_review_request_id = result.request_id
+		if publish: _accept_button.text = "同意并写入卡库"
 		_accept_button.disabled = false
 		_decline_button.disabled = false
 

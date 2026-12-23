@@ -15,7 +15,7 @@ func _ready() -> void:
 		return
 	var request = JSON.parse_string(OS.read_buffer_from_stdin(size).get_string_from_utf8())
 	if request is Dictionary and request.get("arguments") is Dictionary:
-		var core = Authoring.new(args[1]) if args.size() == 2 else Authoring.new()
+		var core = Authoring.new(args[1]) if args.size() > 1 and args[1].is_absolute_path() else Authoring.new()
 		var result := _call(core, request.name, request.arguments)
 		print("CARD_MCP ", JSON.stringify(result, "", false, true))
 	get_tree().quit()
@@ -49,6 +49,10 @@ func _call(core: Authoring, name: String, args: Dictionary) -> Dictionary:
 			return core.submit(args.input, args.get("expected_revision"))
 		"review_draft":
 			return preload("res://scripts/ai_card/review.gd").new(core).preview(args.draft_id)
+		"publish_preview":
+			return preload("res://scripts/ai_card/review.gd").new(core, true).preview(args.draft_id)
+		"publish_commit":
+			return preload("res://scripts/ai_card/review.gd").new(core, true).commit_approved(args.draft_id, args.request_id, args.fingerprint, args.permit)
 		"validate_draft", "preview_draft":
 			var saved := core.store.load_draft(args.draft_id)
 			if not saved.ok: return saved

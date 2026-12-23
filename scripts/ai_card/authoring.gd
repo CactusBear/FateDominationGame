@@ -7,16 +7,28 @@ const Store = preload("res://scripts/ai_card/draft_store.gd")
 const Effects = preload("res://scripts/ai_card/effects.gd")
 const References = preload("res://scripts/ai_card/references.gd")
 const Paths = preload("res://scripts/ai_card/resource_paths.gd")
-var catalog := Catalog.new()
-var patch := Patch.new(catalog.maker)
+var catalog:Catalog
+var patch:Patch
 var store:Store
 var _sources:Dictionary
 var _effects := Effects.new()
-var _references := References.new(catalog.maker)
+var _references:References
 
 func _init(draft_root := "user://ai_card_authoring/drafts", sources:Dictionary = {}) -> void:
+	refresh_catalog()
 	store = Store.new(draft_root)
 	_sources = sources.duplicate(true)
+	# 本人放入此目录的图片按文件名登记，模型不能指定来源路径。
+	var root := ProjectSettings.globalize_path("user://ai_card_authoring/images")
+	if Paths.resolve(root, "probe.png") == "" or not DirAccess.dir_exists_absolute(root): return
+	for file in DirAccess.get_files_at(root):
+		if file.get_extension().to_lower() in JsonMaker.IMAGE_EXTS and not _sources.has(file) and Paths.resolve(root, file) != "":
+			_sources[file] = {"root":root, "path":file}
+
+func refresh_catalog() -> void:
+	catalog = Catalog.new()
+	patch = Patch.new(catalog.maker)
+	_references = References.new(catalog.maker)
 
 ## 先核对版本再保存。可修复的内容错误保留在草稿中，永不发布。
 func submit(input:Dictionary, expected_revision = null) -> Dictionary:

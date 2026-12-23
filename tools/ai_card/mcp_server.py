@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +44,8 @@ TOOLS = [
     tool('validate_draft', '重新检查已保存的草稿，返回可修复内容和诊断。', DRAFT, 'draft_id'),
     tool('preview_draft', '重新检查草稿，预览编译后的原生卡和差异，不发布。', DRAFT, 'draft_id'),
     tool('request_review', '请求用户审阅本次变更，仅验证一次性授权，不发布。', DRAFT, 'draft_id'),
+    tool('request_publish', '请求本人审阅并发布已保存草稿。', DRAFT, 'draft_id'),
+    tool('publish_result', '按本会话的发布请求号查询结果，不重复提交。', {'request_id': STRING}, 'request_id'),
 ]
 
 
@@ -116,6 +119,8 @@ def invoke(options, name, arguments):
                '--quit-after', '2', '--', '--ai-card-baseline']
     if options.draft_root:
         command.append(str(options.draft_root.resolve()))
+    if getattr(options, 'isolated', False):
+        command.append('--ai-card-isolated')
     try:
         payload = json.dumps({'name': name, 'arguments': arguments}, ensure_ascii=False, separators=(',', ':')).encode()
         packet = f'{len(payload):08d}'.encode() + payload
@@ -153,20 +158,33 @@ def read_input(inbox):
 class Review:
     call: str | int
     args: dict
+    publish: bool = False
+    receipt: str | None = None
+    permit: Path | None = None
     request: str | None = None
     fingerprint: str | None = None
     deadline: float | None = None
 
     def cancel(self):
+        if self.permit:
+            self.permit.unlink(missing_ok=True)
         if self.request:
             send(None, method='notifications/cancelled', params={'requestId': self.request})
 
     def check(self, options, inbox):
         # Keep processing cancellation while Godot prepares or rechecks the preview.
-        review = invoke(options, 'review_draft', self.args)
+        if self.publish and self.receipt:
+            try:
+                review = invoke(options, 'publish_commit', dict(self.args, request_id=self.receipt, fingerprint=self.fingerprint, permit=str(self.permit)))
+            finally:
+                self.permit.unlink(missing_ok=True)
+        else:
+            review = invoke(options, 'publish_preview' if self.publish else 'review_draft', self.args)
         inbox.put((self, review))
 
     def checked(self, review, timeout):
+        if self.receipt:
+            return dict(review, request_id=self.receipt)
         fingerprint = review.pop('fingerprint', None)
         if review.get('ok') is not True:
             return review
@@ -181,11 +199,12 @@ class Review:
         self.request = secrets.token_hex(16)
         self.deadline = time.monotonic() + timeout
         send(self.request, method='elicitation/create', params={
-            'message': review['message'] + '\n仅验证本次授权，不写入。是否同意以上变更？',
+            'message': review['message'] + ('\n请求号 ' + self.request + '。是否同意写入以上变更？' if self.publish else '\n仅验证本次授权，不写入。是否同意以上变更？'),
             'requestedSchema': {'type': 'object', 'required': ['reviewed'],
                                 'properties': {'reviewed': {'type': 'boolean', 'title': '我已审阅并同意'}}}})
 
     def respond(self, msg, options):
+        request = self.request
         self.request = None  # Consume before starting the second engine call.
         self.deadline = None  # Both engine calls have their own timeout.
         result = msg.get('result')
@@ -199,6 +218,14 @@ class Review:
         if (action != 'accept' or result.keys() - {'action', 'content', '_meta'}
                 or result.get('content') != {'reviewed': True} or result['content']['reviewed'] is not True):
             return failure('unconfirmed', '未确认。未授权，未写入。')
+        if self.publish:
+            try:
+                with tempfile.NamedTemporaryFile(prefix='fate-approval-', delete=False) as permit:
+                    self.permit = Path(permit.name)
+                    permit.write(request.encode('ascii'))
+            except OSError:
+                return failure('unavailable', '无法创建本地一次性确认，未写入。')
+            self.receipt = request
 
 
 def run(options):
@@ -215,6 +242,7 @@ def run(options):
     pending = None
     worker = None
     initialized = False
+    receipts = {}
     while True:
         deadline = pending.deadline if pending else None
         remaining = max(0, deadline - time.monotonic()) if deadline else None
@@ -229,12 +257,16 @@ def run(options):
         if msg is queue.Empty:
             continue
         if msg is None:
+            if pending:
+                pending.cancel()
             if worker:
                 worker.join()
             return
         if isinstance(msg, tuple):
             worker = None
             owner, review = msg
+            if owner.receipt:
+                receipts[owner.receipt] = dict(review, request_id=owner.receipt)
             if pending is owner:
                 data = pending.checked(review, options.review_timeout)
                 if data is not None:
@@ -287,16 +319,20 @@ def run(options):
                 data = failure('invalid_arguments', '请按 tools/list 中的参数类型、范围和必填项调用。')
             elif pending or worker:
                 data = failure('review_busy', '当前会话已有审阅，请结束后重试。')
-            elif name == 'request_review' and trusted:
-                pending = Review(mid, args)
+            elif name == 'publish_result':
+                data = receipts.get(args['request_id'], failure('unknown_request', '本会话未找到该发布结果。'))
+            elif name == 'request_publish' and not options.isolated:
+                data = failure('disabled', '正式发布尚未开放。')
+            elif name in ('request_review', 'request_publish') and trusted:
+                pending = Review(mid, args, publish=name == 'request_publish')
                 worker = check(pending)
                 continue
-            elif name == 'request_review':
+            elif name in ('request_review', 'request_publish'):
                 data = handoff(options)
             else:
                 data = invoke(options, name, args)
             if name == 'capabilities' and data.get('ok'):
-                data.update(tools=[t['name'] for t in TOOLS], client_form=form, inspector_review=trusted, publish=False,
+                data.update(tools=[t['name'] for t in TOOLS], client_form=form, inspector_review=trusted, publish=trusted and options.isolated,
                             max_request_bytes=MAX_LINE, max_depth=MAX_DEPTH, timeout=options.timeout,
                             review_timeout=options.review_timeout)
             finish(mid, data)
@@ -311,6 +347,7 @@ def finish(mid, data):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--isolated', action='store_true', help='Use the local sandbox card library')
     parser.add_argument('--trust-inspector-web', action='store_true',
                         help='Only for a local Inspector Web session controlled by the reviewer')
     parser.add_argument('--godot', default='godot')

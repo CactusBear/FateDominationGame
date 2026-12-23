@@ -32,7 +32,8 @@ func _run(root:String, key:String, candidates:Array, id:String, assets:Array, ti
 	if not file or not file.store_string(JSON.stringify({"id":id, "cards":rows}, "", false, true)):
 		return _failure("stage_failed", "候选卡库写入失败")
 	file.close()
-	if OS.get_cmdline_args().has("res://assets/scenes/main_menu/ai_card_mcp.tscn") and DisplayServer.get_name() == "headless":
+	var isolated := preload("res://scripts/ai_card/catalog.gd").isolated()
+	if (isolated or OS.get_cmdline_args().has("res://assets/scenes/main_menu/ai_card_mcp.tscn")) and DisplayServer.get_name() == "headless" and OS.get_thread_caller_id() == OS.get_main_thread_id():
 		var worker := preload("res://scripts/ai_card/load_worker.gd").new()
 		worker.run_isolated(root)
 		worker.free()
