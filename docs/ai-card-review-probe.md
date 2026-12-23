@@ -1,6 +1,6 @@
 # 本地 MCP 差异审阅演示
 
-2026-12-23 · 结论为 **表单可用，可信人工确认待验**。Inspector Web 中三种操作的工具状态均为 OK，必须检查独立回包。自动化也能完成勾选和提交。能控制客户端、浏览器或 stdio 的代理可以产生同样的回应，服务端无法据此证明真人在场。当前只能转交制卡器复审。
+2026-12-23 · 结论为 **02 通过：Inspector Web 表单已由用户本人完成同意、取消、拒绝三次人工确认**。Inspector Web 中三种操作的工具状态均为 OK，必须检查独立回包。自动化也能完成勾选和提交；能控制客户端、浏览器或 stdin 的代理可以产生同样的回应，服务端无法据此证明真人在场。只有用户本人在 Inspector Web 中操作才作为可信通道；CLI 或不支持可靠确认的客户端必须转交制卡器复审。
 
 ## 实测能力
 
@@ -9,11 +9,24 @@ Windows x64，Python 3.12.0 标准库，Node 24.22.1，官方 MCP Inspector 2.20
 | 客户端 | 实测操作 | 结果 | 限制 |
 |---|---|---|---|
 | Web，Chrome 159.0.8154.110 | Playwright 勾选后 Submit、Decline、弹窗 Cancel | 分别回显 `accept`、`decline`、`cancel`，控制台未见错误 | 代理操作，无真人证据 |
+| Web，Chrome 159.0.8154.110 | 用户本人操作三次；后台只读查看 History JSON | Run #1 `accept`、Run #2 `cancel`、Run #3 `decline`，均 `isError: false` | 仅人工操作时可信；代理代点不算 |
 | CLI | 列工具、空参数调用 | 仅 `review_demo`，无表单能力，返回 `unsupported` 和复审提示 | 调用成功不代表批准 |
 | CLI | 传 `confirmed=true` | `invalid_arguments`，工具报错，退出码 1 | 参数被拒，不能批准 |
 | 独立 stdio 驱动 | 空环境、1 秒期限、错误 ID、旧回应、数字 1、客户端报错 | 超时、忽略迟到包、`unconfirmed`、`unavailable` | 仅协议级，未测 Web 超时界面 |
 
-服务没有卡库读写接口。所有返回均明确未授权、未写入。转交只展示差异与操作提示，未启动制卡器或传输草稿。演示与 Godot 无依赖，清空子进程环境、用绝对路径启动 Python 通过。未在卸载编辑器的机器或游戏导出包中测试，也未验证其他 AI 客户端。
+服务没有卡库读写接口。所有返回均明确未授权、未写入。转交只展示差异与操作提示，未启动制卡器或传输草稿。演示只依赖 Python 标准库：本机 PATH 无 Godot 命令，清空子进程环境、用绝对路径启动 Python 通过。未在从未安装过 Godot 的干净 Windows 机器或游戏导出包中复测，也未验证其他 AI 客户端的表单能力。
+
+## 人工验收
+
+2026-12-23，用户在本机 Chrome 的 Inspector Web 页面亲自执行，未由代理代点。用户先确认已完成三次操作，随后通过 CUA 后台窗口动作（UIA `Scroll`、`ScrollIntoView`），不发送键鼠、不激活窗口，逐条读取 Inspector 的 History JSON：
+
+| 本地时间 | 运行 | 客户端用时 | 工具回包正文末尾 | `isError` | 截图 |
+|---|---|---|---|---|---|
+| 15:06:47 | Run #1 | 2.55 s | `回应：accept。未授权，未写入。` | `false` | [manual-accept.webp](../.scratch/ai-card-authoring/evidence-02/manual-accept.webp) |
+| 15:07:01 | Run #2 | 4.78 s | `回应：cancel。未授权，未写入。` | `false` | [manual-cancel.webp](../.scratch/ai-card-authoring/evidence-02/manual-cancel.webp) |
+| 15:07:06 | Run #3 | 1.18 s | `回应：decline。未授权，未写入。` | `false` | [manual-decline.webp](../.scratch/ai-card-authoring/evidence-02/manual-decline.webp) |
+
+三次均为真实 Inspector Web 表单产生的 `elicitation/create` 回应；每次 `tools/call` 的工具状态显示 OK，不能单独作为批准证据，上表核对的是实际回包。演示关闭后截图中的本地令牌失效；截图仅在本地留档，不含卡库或正式凭据。
 
 ## 复现
 
@@ -44,4 +57,6 @@ npx --yes @modelcontextprotocol/inspector@2.20.0 --cli --method tools/call --too
 
 ## 验收边界
 
-截图取自布尔类型修正前的 Web 自动化。修正后复跑 CLI 列工具和 stdio 七项，包括三种合法回应、伪造参数、超时、数字类型错误和客户端报错。未重新点击 Web。后续需在代理无法代操作的通道中，由本人核对同一份差异并分别同意和拒绝，记录客户端配置、操作人与结果。任何工具参数、聊天文字、日志或本演示结果都不能用于正式授权。
+自动截图取自布尔类型修正前的 Web 自动化。修正后复跑 CLI 列工具和 stdio 七项，包括三种合法回应、伪造参数、超时、数字类型错误和客户端报错。人工验收使用修正后的演示程序。
+
+02 已验证客户端能展示差异、取得并区分真人同意/取消/拒绝，并在不支持或无法可靠确认时提示转交制卡器。仍未验证：其他 AI 客户端（Claude Code、Codex、DSH 等）是否支持表单及能否防止代理代点；Web 界面上的超时交互（超时仅在协议级验证）；真实卡草案差异和授权绑定（属于 11、12 的范围）。任何工具参数、聊天文字、日志或本演示结果都不能用于正式授权。
