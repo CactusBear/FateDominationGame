@@ -156,6 +156,9 @@ static func write(object:Object, owner:String, name:String, value) -> bool:
 		"BaseMapArea.from": object.from = value
 		"BaseMapArea._locations": object._locations = value
 		"BaseMapArea._area_name": object._area_name = value
+		"BaseMapArea._area_id": object._area_id = value
+		"BaseMapArea._display_name": object._display_name = value
+		"BaseMapArea._area_aliases": object._area_aliases = value
 		"BaseMapArea._events": object._events = value
 		"BaseMapArea._score": object._score = value
 		"BaseMapArea._score_need_win": object._score_need_win = value

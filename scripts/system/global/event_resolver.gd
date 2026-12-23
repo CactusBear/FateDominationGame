@@ -58,7 +58,7 @@ func reveal_planned(plan:Array, context:SessionContext = null) -> Dictionary:
 func start_reveal(plan:Array, context:SessionContext = null) -> Dictionary:
 	var planned:Array = []
 	for p in plan:
-		if p.get("concealed", false): planned.append(str(p.get("area_name", "")))
+		if p.get("concealed", false): planned.append(GetMapAreaByName.new().exec(str(p.get("area_name", ""))))
 	var state:Dictionary = {"ok":true, "context":context, "areas":MapData.areas, "planned":planned,
 		"area_index":0, "event_index":0, "count":0, "completed":false}
 	_resume_reveal(state)
@@ -69,7 +69,7 @@ static func _resume_reveal(state:Dictionary) -> void:
 	while state.area_index < state.areas.size():
 		if not _source(state): return
 		var area:BaseMapArea = state.areas[state.area_index]
-		if not state.planned.has(area._area_name) or state.event_index >= area._events.size():
+		if not state.planned.has(area) or state.event_index >= area._events.size():
 			state.area_index += 1
 			state.event_index = 0
 			continue

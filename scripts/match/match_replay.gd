@@ -153,7 +153,7 @@ func _begin(path:String, start:Dictionary, maintenance:Callable, initial_random:
 	_source_data = LoadHelper.get_data_dir()
 	_begin_stage("collect_enter")
 	# D90.19-24：任何一个数据文件读不了就不开局，并点名该文件。
-	var collected:Dictionary = SaveContent.collect(_source_data, maintenance)
+	var collected := SaveContent.for_match(_source_data, maintenance)
 	if not collected.ok:
 		if error.is_empty(): error = "开局数据无法存进存档，未开局: " + str(collected.error)
 		return false

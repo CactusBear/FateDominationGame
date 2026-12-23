@@ -49,6 +49,8 @@ func validate(directory: String, files: Array) -> bool:
 		WorkerThreadPool.wait_for_group_task_completion(task)
 	# 线程任务不访问全局规则对象；引用检查与错误汇总保持原顺序。
 	var references_usec:int = Time.get_ticks_usec() if profile_enabled else 0
+	const MapRefs = preload("res://scripts/system/map_card_references.gd")
+	var documents := {}
 	if profile_enabled:
 		performance = {"file_phase_wall_usec":references_usec-started_usec,"read_sum_usec":0,"hash_sum_usec":0,"json_sum_usec":0}
 	for index in range(selected.size()):
@@ -56,7 +58,12 @@ func validate(directory: String, files: Array) -> bool:
 		if profile_enabled:
 			for key in ["read_sum_usec","hash_sum_usec","json_sum_usec"]: performance[key] += result.get(key,0)
 		if not result.error.is_empty(): errors.append(result.error)
-		elif result.document != null: check_value(result.document, selected[index].path)
+		elif result.document != null:
+			documents[selected[index].path] = result.document
+			check_value(result.document, selected[index].path)
+	if errors.is_empty():
+		var issue := MapRefs.check_original(documents)
+		if not issue.is_empty(): errors.append(issue)
 	if profile_enabled: performance.references_wall_usec = Time.get_ticks_usec() - references_usec
 	return errors.is_empty()
 

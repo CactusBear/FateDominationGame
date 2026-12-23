@@ -26,7 +26,15 @@ func get_from():
 	return _from_value
 
 var _locations:Array
+# _area_name 保留旧卡和战报使用的兼容键，展示文本与稳定身份独立。
 var _area_name:String
+var _area_id:String = ""
+var _display_name:String = ""
+var _area_aliases:Array = []
+
+func matches_reference(value:String) -> bool:
+	return value != "" and (value == _area_id or value == _area_name or _area_aliases.has(value))
+
 var _events:Array = []
 # 以下数值字段对局中会被效果整个换掉：写入口自带上报（D90.19-97），写法与 MapData/GameProgress 的属性一致。
 var _score:BaseNumber:

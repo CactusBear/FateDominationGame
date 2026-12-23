@@ -28,18 +28,23 @@ static func validate(data: Variant, path: String) -> Dictionary:
 	var areas := {}
 	var locations := {}
 	var aliases := {}
+	var references := {}
 	var edges := {}
 	for i in data.areas.size():
 		var area = data.areas[i]
 		var at := path + ".areas[%d]" % i
 		result = _fields(area, AREA, at, areas)
 		if not result.ok: return result
+		if references.has(area.id): return _duplicate(at + ".id", area.id, aliases[area.id])
+		references[area.id] = area.id
 		for j in area.aliases.size():
 			var alias = area.aliases[j]
 			var key := at + ".aliases[%d]" % j
 			if not _valid(alias, "text"): return _error(key, "请填写非空兼容名")
 			if aliases.has(alias): return _duplicate(key, alias, aliases[alias])
+			if areas.has(alias) and alias != area.id: return _duplicate(key, alias, areas[alias])
 			aliases[alias] = key
+			references[alias] = area.id
 		for j in area.locations.size():
 			result = _fields(area.locations[j], LOCATION, at + ".locations[%d]" % j, locations)
 			if not result.ok: return result
@@ -54,7 +59,7 @@ static func validate(data: Variant, path: String) -> Dictionary:
 		# 未指定费用时沿用离开战区的当前费用，显式零费有独立语义。
 		if edge.has("cost") and not _valid(edge.cost, "cost"):
 			return _error(at + ".cost", "请填写非负整数或移除费用覆盖")
-	return {"ok":true, "data":data.duplicate(true)}
+	return {"ok":true, "data":data.duplicate(true), "references":references}
 
 
 static func _fields(item: Variant, schema: Dictionary, path: String, seen = null) -> Dictionary:
