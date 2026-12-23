@@ -45,6 +45,9 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 		return false
 	var context:SessionContext = _begin_session_context(ids)
 	if context == null: return false
+	# 仅新开局重建规则。续局由 begin_restore_session 安装存档图。
+	if not GameProgress.install_new_match_rules(context):
+		return _reject_startup(context)
 	masters_can_use = get_masters_can_use()
 	servants_can_use = get_servants_can_use()
 	# 重置会清除旧预算；新配置须在任何开局规则开始前显式应用。
