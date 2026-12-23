@@ -38,6 +38,7 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 	var ids:Array = player_ids.duplicate()
 	var order_ids:Array = ids.duplicate() if initial_order.is_empty() else initial_order.duplicate()
 	if not _valid_roster(ids, assignments, order_ids): return false
+	if not MapData.reset_board(): return false
 
 	# 本地启动是随机流生产边界；已由权威/重放声明的流保持原 seed/state。
 	# 不把 unknown 的取样消费口改成自动生成，也不覆盖显式 none 声明。
