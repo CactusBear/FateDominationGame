@@ -1,5 +1,8 @@
 extends RefCounted
 
+# P1 仅声明随引擎提供的原版组合，供无独立模式定义的内容包使用。
+const IDENTITY := {"mode":"standard", "map":"fuyuki", "ruleset":"standard"}
+
 # 新开局和初次初始化共用。深拷贝容器仍会共享内部的 BaseNumber。
 static func create() -> Dictionary:
 	return {

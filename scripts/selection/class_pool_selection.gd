@@ -60,11 +60,16 @@ func capacity(masters: Array, servants: Array, config: Dictionary) -> int:
 	return mini(_unique_templates(masters).size(), total)
 
 func setup(ids: Array, masters: Array, servants: Array, config: Dictionary) -> bool:
+	selection_id = ""
 	player_ids.clear()
 	initial_order.clear()
-	_randomize_order = config.get("randomize_initial_order", false) == true
 	assignments.clear()
 	_draw_groups.clear()
+	_masters.clear()
+	if not config.get("id") is String or config.id.is_empty() or config.id.strip_edges() != config.id:
+		error = "选人模式标识不能为空或带首尾空白"
+		return false
+	_randomize_order = config.get("randomize_initial_order", false) == true
 	_masters = _unique_templates(masters)
 	var maximum := capacity(masters, servants, config)
 	if not error.is_empty():
@@ -79,6 +84,7 @@ func setup(ids: Array, masters: Array, servants: Array, config: Dictionary) -> b
 			return false
 		player_ids.append(id)
 	_draw_groups = _groups(servants, config)
+	selection_id = config.id
 	return true
 
 func _draw_servants():

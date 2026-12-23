@@ -2,6 +2,7 @@ extends RefCounted
 
 ## 选人规则接口。实现类不依赖界面或对局状态；阵容以玩家 ID 为键。
 var error: String = ""
+var selection_id: String = ""
 var player_ids: Array = []
 var assignments: Dictionary = {}
 var initial_order: Array = []

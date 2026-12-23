@@ -91,16 +91,7 @@ func _open_archive(source:String) -> bool:
 		error = installed.error
 		return false
 	_source_data = installed.dir
-	var modes = JSON.parse_string(FileAccess.get_file_as_string(_source_data.path_join("selection_modes.json")))
-	if not modes is Dictionary or not modes.get("modes") is Array or not modes.get("default_mode") is String:
-		error = "存档规则缺少大厅启动所需的选人模式声明"
-		return false
-	var declared_mode:String = ""
-	for mode in modes.modes:
-		if mode is Dictionary and mode.get("id") is String and mode.id == modes.default_mode: declared_mode = mode.id
-	if declared_mode.is_empty():
-		error = "存档声明的默认选人模式不存在"
-		return false
+	var declared_mode:String = prepared.match_choice.selection
 	# 只用于启动空大厅；恢复直接采用档内阵容，绝不重新运行这个模式。
 	var settings:Dictionary = {"selection_mode":declared_mode,"capacity":seats.capacity,"minimum":1,"ai_count":seats.ai_count,"spectator_limit":0}
 	session = Session.new()

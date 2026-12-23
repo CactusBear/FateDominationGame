@@ -50,7 +50,9 @@ static func preflight(r, header: Dictionary, files: Dictionary, maintenance: Cal
 		return {"ok": false, "error": "存档规则指纹计算失败: " + r.error}
 	if str(header.get("engine", "")) != engine:
 		return {"ok": false, "error": "存档规则指纹与本机不一致（存档由另一版程序录制）"}
-	return {"ok": true, "error": "", "table": table, "engine": engine, "data_version": r.Journal._digest(var_to_bytes(manifest)).hex_encode(), "jsons": jsons}
+	var selected := preload("res://scripts/match/match_archive_header.gd").resolve(header, jsons)
+	if not selected.ok: return selected
+	return {"ok": true, "error": "", "table": table, "engine": engine, "data_version": r.Journal._digest(var_to_bytes(manifest)).hex_encode(), "jsons": jsons, "match_choice":selected.value}
 
 
 static func format_refusal(r, header: Dictionary) -> String:
@@ -159,6 +161,8 @@ static func read_archive(r, path:String, maintenance:Callable, for_playback:bool
 	if not installed.ok:
 		if r.error.is_empty(): r.error = "存档规则数据无法装进缓存: " + str(installed.error)
 		return {}
+	# 旧档仅在预检能唯一确定身份时补入内存，源档始终只读。
+	if not header.has("match_choice"): header["match_choice"] = pf.match_choice
 	return {"parsed":parsed, "preflight":pf, "directory":str(installed.dir)}
 
 static func _load_initial_owned(r, path: String, maintenance: Callable, crash_recovery: bool, attempt:LoadAttempt, resume:bool) -> bool:

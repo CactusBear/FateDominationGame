@@ -32,6 +32,8 @@ static func start_match(host, selection, runtime_guard:Dictionary, archive_path:
 	if not host.confirm_audit(): return false
 	if host.restore_failed_closed or host.started or selection.rules == null or not selection.rules.is_complete():
 		return host._reject("选人未完成或对局已启动")
+	if selection.rules.selection_id.is_empty():
+		return host._reject("选人结果缺少模式标识")
 	if archive_path.is_empty():
 		return host._reject("开局必须给出存档文件路径")
 	if not runtime_guard.is_empty() and not preload("res://scripts/match/rule_budget.gd").new().configure(runtime_guard):
@@ -55,7 +57,7 @@ static func start_match(host, selection, runtime_guard:Dictionary, archive_path:
 	var candidate = preload("res://scripts/match/match_replay.gd").new()
 	var kinds:Dictionary = {}
 	for pid in selection.controllers: kinds[pid] = host.driver.seats.AI if selection.controllers[pid] == 0 else host.driver.seats.REMOTE
-	if not candidate.begin(archive_path, selection.rules.player_ids, host._restart_seed, names, selection.rules.get_initial_order(), runtime_guard, kinds, maintenance):
+	if not candidate.begin(archive_path, selection.rules.player_ids, host._restart_seed, names, selection.rules.get_initial_order(), runtime_guard, kinds, maintenance, {}, selection.rules.selection_id):
 		ContentEnvironment.restore(previous_environment)
 		if previous_random.get("known", false): random_stream.restore(previous_random)
 		else: random_stream.stop_tracking()
