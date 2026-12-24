@@ -29,6 +29,19 @@ static func prepare(value: Variant, phases: Array, path: String) -> Dictionary:
 				if node.size() != 4 or not _threshold(node.get("count")) or node.count > MAX_LOOP_ITERATIONS:
 					return _invalid(path, "%s 循环次数无效" % id)
 				links[id] = [node.get("body"), node.get("next")]
+			"choice":
+				var choices = node.get("options")
+				if node.size() != 3 or not _text(node.get("prompt")) or not choices is Array or choices.is_empty():
+					return _invalid(path, "%s 玩家选择声明无效" % id)
+				var targets := []
+				var option_ids := {}
+				for option in choices:
+					if not option is Dictionary or option.size() != 3 or not _text(option.get("id")) \
+							or not _text(option.get("label")) or option_ids.has(option.id):
+						return _invalid(path, "%s 选项标识、标题或字段无效" % id)
+					option_ids[option.id] = true
+					targets.append(option.get("next"))
+				links[id] = targets
 			"end":
 				if node.size() != 1: return _invalid(path, "%s 结束节点含未知字段" % id)
 				links[id] = []
@@ -103,6 +116,8 @@ static func traverse(flow: Dictionary, phases: Array, current: int, round_number
 				else:
 					counts[cursor] = iteration + 1
 					cursor = node.body
+			"choice":
+				return {"waiting":true,"cursor":cursor,"counts":counts,"loop":last_loop}
 			"end": return {"stage":phases.size(), "counts":counts}
 			_: return {"stage":phases.size(), "counts":counts}
 	return {"stage":phases.size(), "counts":counts}
@@ -110,6 +125,10 @@ static func traverse(flow: Dictionary, phases: Array, current: int, round_number
 
 static func _threshold(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(value) and floor(value) == value and value >= 0 and value <= 2147483647
+
+
+static func _text(value: Variant) -> bool:
+	return value is String and not value.strip_edges().is_empty()
 
 
 static func _invalid(path: String, reason: String) -> Dictionary:

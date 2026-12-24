@@ -43,24 +43,32 @@ static func run(gp, context: SessionContext, resume := false) -> void:
 		budget.configure({"enabled":guard.enabled, "steps":guard.steps, "seconds":guard.seconds})
 	var active_count := 0 if gp.phase_flow.is_empty() else GameDataManager.get_active_player_ids().size()
 	if gp.current_phase_index < 0 and pending.is_empty() and not gp.phase_flow_counts.is_empty(): gp.phase_flow_counts = {}
-	if not _select_phase(gp, active_count, budget.checkpoint, pending): return
+	if not _select_phase(gp, context, active_count, budget.checkpoint, pending): return
 	gp.current_phase_player_index = 0
 	gp.current_player_id = -1
 	while gp.current_phase_index < gp.phases.size() and Flow.phase_is_skipped(gp, gp.current_round, gp.current_phase_index):
 		Flow.record_skipped_phase(gp, gp.current_round, gp.current_phase_index)
-		if not _select_phase(gp, active_count, budget.checkpoint, {}): return
+		if not _select_phase(gp, context, active_count, budget.checkpoint, {}): return
 	if gp.current_phase_index >= gp.phases.size():
 		gp.end_round(context)
 		return
 	gp.begin_phase(context)
 
 
-static func _select_phase(gp, active_count: int, checkpoint: Callable, pending: Dictionary) -> bool:
+static func _select_phase(gp, context: SessionContext, active_count: int, checkpoint: Callable, pending: Dictionary) -> bool:
 	if gp.phase_flow.is_empty():
 		gp.current_phase_index += 1
 		return true
 	var state := pending if not pending.is_empty() else {"counts":gp.phase_flow_counts}
 	var selection := Graph.traverse(gp.phase_flow, gp.phases, gp.current_phase_index, gp.current_round, active_count, state, checkpoint)
+	if selection.get("waiting", false):
+		if active_count == 0:
+			gp.phase_flow_pending = {}
+			gp.current_phase_index = gp.phases.size()
+			return true
+		gp.phase_flow_pending = selection
+		_resume_choice(gp, selection, context)
+		return false
 	if selection.get("paused", false):
 		gp.phase_flow_pending = selection
 		return false
@@ -68,3 +76,14 @@ static func _select_phase(gp, active_count: int, checkpoint: Callable, pending: 
 	if selection.counts != gp.phase_flow_counts: gp.phase_flow_counts = selection.counts
 	gp.current_phase_index = selection.stage
 	return true
+
+
+static func _resume_choice(gp, waiting: Dictionary, context: SessionContext) -> void:
+	const Choice = preload("res://scripts/system/global/match_phase_choice.gd")
+	var outcome := await Choice.request(gp, gp.phase_flow.nodes[waiting.cursor], context)
+	if not gp._progress_context_valid(context) or not is_same(gp.phase_flow_pending, waiting) or not outcome.ok: return
+	var state := waiting.duplicate()
+	state.erase("waiting")
+	state.cursor = outcome.next
+	gp.phase_flow_pending = state
+	run(gp, context, true)
