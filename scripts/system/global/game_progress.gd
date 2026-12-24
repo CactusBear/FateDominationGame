@@ -43,7 +43,6 @@ func install_new_match_rules(context:SessionContext) -> bool:
 
 const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 const ReplaySchema = preload("res://scripts/match/replay_state_schema.gd")
-const PhaseSkipFact = preload("res://scripts/match/phase_skip_fact.gd")
 
 ## 声明即记：运行期字段（界面接收方）不进存档也不进变化表，其余一律上报（D52.2、D58）。
 ## 记录器拒绝写入时走「未记录报错」，带字段名与宿主上下文，不在这里悄悄丢掉。
@@ -167,6 +166,14 @@ var route_mode:String:
 	set(value):
 		if value in DefaultRules.ROUTE_MODES:
 			_write_progress(&"route_mode", value)
+
+var route_max_steps:int:
+	get:
+		var value = _model.read(&"route_max_steps", 0)
+		return value if DefaultRules.valid_route_max_steps(value) else 0
+	set(value):
+		if DefaultRules.valid_route_max_steps(value):
+			_write_progress(&"route_max_steps", value)
 
 
 #按order排序的玩家顺位，顺位可被ChangePlOrder改动
@@ -508,7 +515,7 @@ func advance_phase(source_context:Variant = null):
 	#被 skip_phase 登记跳过的阶段整个不发生：不开始、不结束、不派发它的任何时点。
 	#逐个跳到下一个没被跳的阶段；全被跳完就一路走到头，直接进回合结束，不特判。
 	while current_phase_index < phases.size() and _phase_is_skipped(current_round, current_phase_index):
-		_record_skipped_phase(current_round, current_phase_index)
+		Flow.record_skipped_phase(self, current_round, current_phase_index)
 		current_phase_index += 1
 	if current_phase_index >= phases.size():
 		end_round(context)
@@ -519,14 +526,6 @@ func advance_phase(source_context:Variant = null):
 func _phase_is_skipped(round_num:int, phase_index:int) -> bool:
 	var names = skipped_phases.get(round_num, [])
 	return names is Array and phase_index >= 0 and phase_index < phases.size() 		and (names as Array).has(str(phases[phase_index].get("name", "")))
-
-
-#跳过的阶段没有开始，日志上下文里没有它：留一条只展示的事实；战斗被跳时本回合没有战果，不能沿用上一回合的。
-func _record_skipped_phase(round_num:int, phase_index:int) -> void:
-	var phase_name:String = str(phases[phase_index].get("name", ""))
-	if phase_name == "battle":
-		last_battle_result = {}
-	PhaseSkipFact.record(round_num, phase_name)
 
 
 #规则：高潮局势牌生效的回合（第9/10/11回合）称为高潮回合。

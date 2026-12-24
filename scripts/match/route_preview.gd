@@ -33,12 +33,28 @@ static func choices(graph: Dictionary, path: Array, target: String) -> Array:
 		current = edge.to
 		visited[current] = true
 		subtotal += edge.cost
-	if current == target: return []
-	var remaining := distances(graph, target, visited, true)
+	var limit := maxi(0, int(graph.get("route_max_steps", 0)))
+	if limit == 0 and current == target: return []
+	if limit > 0 and path.size() >= limit: return []
+	var remaining := distances(graph, target, visited, true) if limit == 0 else _bounded_return_costs(graph, target, limit - path.size() - 1)
 	var result := []
 	for edge in graph.nodes[current].edges:
-		if visited.has(edge.to) or not remaining.has(edge.to): continue
+		if (limit == 0 and visited.has(edge.to)) or not remaining.has(edge.to): continue
 		var total := Route.adjusted_cost(subtotal + edge.cost + remaining[edge.to].cost, graph.discount)
 		if total < 0 or total > graph.budget: continue
 		result.append({"edge":edge, "minimum":total})
+	return result
+
+
+static func _bounded_return_costs(graph: Dictionary, target: String, steps: int) -> Dictionary:
+	var adjacency := {}
+	for key in graph.nodes: adjacency[key] = graph.nodes[key].edges
+	var costs := {target:0}
+	# 非负费用的最低价后续路线可以去掉环路。
+	for iteration in mini(steps, graph.nodes.size() - 1):
+		var previous := Route.preceding_costs(adjacency, costs)
+		for key in previous:
+			if previous[key] < costs.get(key, Route.MAX_EXACT + 1): costs[key] = previous[key]
+	var result := {}
+	for key in costs: result[key] = {"cost":costs[key]}
 	return result

@@ -268,6 +268,14 @@ static func end_round_body(gp, context:SessionContext, serial:int) -> void:
 	gp.start_round(context)
 
 
+# 跳过的阶段没有开始，留一条只展示的事实。跳过战斗时清空上一回合的战果。
+static func record_skipped_phase(gp, round_num:int, phase_index:int) -> void:
+	var phase_name: String = str(gp.phases[phase_index].get("name", ""))
+	if phase_name == "battle":
+		gp.last_battle_result = {}
+	preload("res://scripts/match/phase_skip_fact.gd").record(round_num, phase_name)
+
+
 static func end_phase(gp, source_context:Variant = null) -> void:
 	var context:SessionContext = gp._capture_progress_context(source_context)
 	if context == null:

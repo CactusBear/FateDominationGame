@@ -178,7 +178,7 @@ func _render() -> void:
 		button.tooltip_text = button.text
 		button.pressed.connect(_advance.bind(edge, path.size()))
 		options.add_child(button)
-	scroll.visible = not complete
+	scroll.visible = not choices.is_empty()
 	scroll.custom_minimum_size.y = mini(4, choices.size()) * 54
 	scroll.scroll_vertical = 0
 	var heading := "确认移动" if complete else "选择下一站"

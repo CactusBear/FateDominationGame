@@ -47,7 +47,7 @@ static func adjusted_cost(subtotal: int, discount: int) -> int:
 static func by_steps(data: Dictionary, count: BaseNumber, edges: Array = []) -> Dictionary:
 	if count == null or not is_finite(count.number) or floor(count.number) != count.number or count.number == 0:
 		return reject("移动步数无效")
-	if absf(count.number) >= MapData.areas.size(): return reject("没有足够的可用连线")
+	if absf(count.number) > step_limit(): return reject("没有足够的可用连线")
 	if not edges.is_empty() and edges.size() != absf(count.number): return reject("连线数与移动步数不符")
 	return _walk(data, int(count.number), null, edges)
 
@@ -55,6 +55,21 @@ static func by_steps(data: Dictionary, count: BaseNumber, edges: Array = []) -> 
 static func to_target(data: Dictionary, target: BaseMapArea, edges: Array = []) -> Dictionary:
 	if target == null or not MapData.areas.has(target): return reject("移动目标不存在")
 	return _walk(data, 0, target, edges)
+
+
+static func step_limit() -> int:
+	var configured := GameProgress.route_max_steps
+	return configured if configured > 0 else maxi(0, MapData.areas.size() - 1)
+
+
+static func preceding_costs(adjacency: Dictionary, suffix: Dictionary, excluded: Dictionary = {}) -> Dictionary:
+	var costs := {}
+	for node in adjacency:
+		for edge in adjacency[node]:
+			if excluded.has(edge.to) or not suffix.has(edge.to): continue
+			var cost: int = edge.cost + suffix[edge.to]
+			if cost <= MAX_EXACT and cost < costs.get(node, MAX_EXACT + 1): costs[node] = cost
+	return costs
 
 
 static func _walk(data: Dictionary, steps: int, target: BaseMapArea, requested: Array) -> Dictionary:
@@ -67,7 +82,10 @@ static func _walk(data: Dictionary, steps: int, target: BaseMapArea, requested: 
 	var visited := {start:true}
 	var path := []
 	var subtotal := 0
-	while area != target:
+	var allow_revisit := GameProgress.route_max_steps > 0
+	var limit := step_limit()
+	while area != target or (allow_revisit and path.size() < requested.size()):
+		if path.size() >= limit: return reject("移动路线超过步数上限")
 		var options := outgoing(area) if steps >= 0 else incoming(area)
 		if steps != 0 and requested.is_empty() and options.size() > 1:
 			var declared := step_edge(options, steps < 0)
@@ -80,7 +98,7 @@ static func _walk(data: Dictionary, steps: int, target: BaseMapArea, requested: 
 			chosen = edge
 		if chosen.is_empty() or not by_id.has(chosen.to): return reject("没有可用的移动路线")
 		var next: BaseMapArea = by_id[chosen.to]
-		if visited.has(next): return reject("单次移动不能重复经过同一战区")
+		if not allow_revisit and visited.has(next): return reject("单次移动不能重复经过同一战区")
 		visited[next] = true
 		if steps >= 0:
 			var cost := step_cost(data, area, chosen)
@@ -153,6 +171,7 @@ static func build_graph(data: Dictionary, start: BaseMapArea, ids = null) -> Dic
 		"discount": start_discount(data, start),
 		"budget": MAX_EXACT if bool(data.get("is_magic_immune", false)) else data.magic.number,
 		"route_mode": GameProgress.route_mode,
+		"route_max_steps": GameProgress.route_max_steps,
 	}
 	if ids != null: graph.origin = ids.id_for(data.location)
 	return graph
@@ -184,6 +203,9 @@ static func shortest_paths(graph: Dictionary, start: String, excluded: Dictionar
 			if not adjacency.has(edge.to): continue
 			if reverse: adjacency[edge.to].append({"id":edge.id, "to":key, "cost":edge.cost})
 			else: adjacency[key].append(edge)
+	var limit: int = graph.get("route_max_steps", 0)
+	if not reverse and limit > 0 and limit < graph.nodes.size() - 1:
+		return _limited_paths(adjacency, start, excluded, int(graph.get("discount", 0)), limit)
 	var done := {}
 	var pending := {start:{"cost":0, "steps":0, "edges":[]}}
 	while not pending.is_empty():
@@ -212,6 +234,40 @@ static func shortest_paths(graph: Dictionary, start: String, excluded: Dictionar
 		if not done.has(key) or better_record(zero_best[key], done[key], discount):
 			done[key] = zero_best[key]
 	return done
+
+
+static func _limited_paths(adjacency: Dictionary, start: String, excluded: Dictionary, discount: int, limit: int) -> Dictionary:
+	var result := {start:{"cost":0, "steps":0, "edges":[]}}
+	for target in adjacency:
+		if target == start or excluded.has(target): continue
+		var layers: Array[Dictionary] = [{target:0}]
+		for step in limit:
+			layers.append(preceding_costs(adjacency, layers.back(), excluded))
+		var best_cost := MAX_EXACT + 1
+		var best_steps := 0
+		for step in range(1, layers.size()):
+			if not layers[step].has(start): continue
+			var cost := adjusted_cost(layers[step][start], discount)
+			if cost < 0 or cost >= best_cost: continue
+			best_cost = cost
+			best_steps = step
+		if best_steps == 0: continue
+		var budget: int = best_cost + discount
+		var subtotal := 0
+		var node := start
+		var edges := []
+		for step in range(best_steps, 0, -1):
+			var suffix := layers[step - 1]
+			var chosen := {}
+			for edge in adjacency[node]:
+				if excluded.has(edge.to) or not suffix.has(edge.to): continue
+				if subtotal + edge.cost + suffix[edge.to] > budget: continue
+				if chosen.is_empty() or str(edge.id) < str(chosen.id): chosen = edge
+			edges.append(chosen.id)
+			subtotal += chosen.cost
+			node = chosen.to
+		result[target] = {"cost":subtotal, "steps":best_steps, "edges":edges}
+	return result
 
 
 ## 在不重复节点、总小计不超过 cap 的前提下，按步数层序 DP 求每点「折后免费（subtotal <= cap）」的

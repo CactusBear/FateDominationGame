@@ -86,6 +86,7 @@ static func move_quote(player_id:int, target_area:BaseMapArea, context:Variant, 
 		return Route.reject("当前不能常规移动")
 	var pl_data := GameDataManager.find_player_data(player_id)
 	if current_area(pl_data) == null: return Route.reject("你还没有部署到任何战区")
+	if target_area == current_area(pl_data): return Route.reject("常规移动必须落在另一战区")
 	if not pl_data.get("ignore_engagement_for_move", false) and IsEngaged.new().exec(player_id):
 		return Route.reject("处于交战状态，无法移动")
 	var resolved_edges := edges

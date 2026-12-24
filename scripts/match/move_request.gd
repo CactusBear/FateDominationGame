@@ -11,7 +11,7 @@ static func resolve(ids: NetIds, seat: int, args: Dictionary, context: SessionCo
 	if args.size() != 5 or not args.get("area") is int or not args.get("origin") is int \
 			or not args.get("landing") is int or not args.get("cost") is int or not args.get("edges") is Array:
 		return Route.reject("需要确认移动起点、目标、落点、路线和费用")
-	if args.edges.is_empty() or args.edges.size() >= MapData.areas.size(): return Route.reject("移动路线长度无效")
+	if args.edges.is_empty() or args.edges.size() > Route.step_limit(): return Route.reject("移动路线长度无效")
 	for edge in args.edges:
 		if not edge is String or edge.is_empty(): return Route.reject("移动连线标识无效")
 	var target := ids.object_for(args.area) as BaseMapArea
