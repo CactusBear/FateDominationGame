@@ -233,7 +233,7 @@ static func _broadcast(value, player_ids: Array) -> bool:
 	return true
 
 static func _timeline_state(value, phase: String) -> bool:
-	if not value is Dictionary or not _keys(value, ["phases", "total_rounds", "climax_rounds"]) or not value.has_all(["phases", "total_rounds", "climax_rounds"]):
+	if not value is Dictionary or not _keys(value, ["phases", "phase_labels", "total_rounds", "climax_rounds"]) or not value.has_all(["phases", "total_rounds", "climax_rounds"]):
 		return false
 	if not value.phases is Array or not value.total_rounds is int or value.total_rounds < 0 or not value.climax_rounds is Array:
 		return false
@@ -244,6 +244,10 @@ static func _timeline_state(value, phase: String) -> bool:
 		seen.append(name)
 	if not phase.is_empty() and not seen.has(phase):
 		return false
+	var labels = value.get("phase_labels", {})
+	if not labels is Dictionary: return false
+	for id in labels:
+		if not seen.has(id) or not labels[id] is String or labels[id].is_empty(): return false
 	seen.clear()
 	for night in value.climax_rounds:
 		if not night is int or night < 1 or seen.has(night):

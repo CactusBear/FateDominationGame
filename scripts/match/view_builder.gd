@@ -126,9 +126,12 @@ func residue_cards(source: Array, own: bool, observer: int = -1) -> Array:
 
 func timeline_state() -> Dictionary:
 	var names: Array = []
+	var labels := {}
 	for phase in GameProgress.phases:
-		names.append(str(phase.get("name", "")))
-	return {"phases": names, "total_rounds": int(number(GameProgress.total_rounds)), "climax_rounds": GameProgress.climax_schedule.keys()}
+		var id := str(phase.get("name", ""))
+		names.append(id)
+		labels[id] = str(phase.get("label", id))
+	return {"phases": names, "phase_labels":labels, "total_rounds": int(number(GameProgress.total_rounds)), "climax_rounds": GameProgress.climax_schedule.keys()}
 
 ## 对手抽屉复用单人 _zone_hand_entries 的权威来源映射；客户端只消费结果。
 func zone_hand_entries(data: Dictionary, pid: int, own: bool, observer: int = -1) -> Array:

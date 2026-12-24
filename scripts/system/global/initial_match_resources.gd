@@ -64,6 +64,9 @@ static func prepare(path: String, player_ids: Array, variant: Dictionary = {}) -
 	if not tiebreak is String:
 		return _invalid(path + ".victory_tiebreak_area_id", "决胜战区必须为战区标识，空串表示并列全负")
 	progress.victory_tiebreak_area_id = tiebreak
+	var phases := preload("res://scripts/system/global/match_phase_definition.gd").prepare(definition.get("phases"), path)
+	if not phases.ok: return phases
+	progress.phases = phases.values
 	return {"ok":true, "resources":Prepared.new(values, per_player, progress)}
 
 

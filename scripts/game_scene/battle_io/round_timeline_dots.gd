@@ -2,6 +2,18 @@ extends RefCounted
 
 const MAX_VISIBLE_ROUNDS := 15
 
+static func render_timeline(board, center: Node, round_id: int, phase_id: String, state: Dictionary) -> void:
+	var phases := center.get_node("Phases")
+	board._clear(phases)
+	var labels: Dictionary = state.get("phase_labels", {})
+	var passed := true
+	for key in state.get("phases", []):
+		var on: bool = key == phase_id
+		if on: passed = false
+		var tag = board._spawn("PhaseOn" if on else ("PhasePassed" if passed else "PhasePending"), phases)
+		board._set_text(tag, "Label", "%s阶段" % labels.get(key, board._phase_cn(key)))
+	render(board, center.get_node("Dots"), round_id, int(state.get("total_rounds", 0)), state.get("climax_rounds", []))
+
 static func render(board, dots: Node, current: int, total: int, climax: Array) -> void:
 	dots.show()
 	board._clear(dots)

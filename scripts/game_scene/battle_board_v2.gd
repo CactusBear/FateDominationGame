@@ -1049,16 +1049,7 @@ func _bind_phase_timeline(cur: int, current: String, state: Dictionary) -> void:
 	var climax: Array = state.get("climax_rounds", [])
 	var total: int = int(state.get("total_rounds", 0))
 	_set_text(center, "NightLabel", "高潮回合" if climax.has(cur) else "夜 %d / %d" % [cur, total])
-	var phases := center.get_node("Phases")
-	_clear(phases)
-	var passed := true
-	for key in state.get("phases", []):
-		var on: bool = key == current
-		if on:
-			passed = false
-		var tag := _spawn("PhaseOn" if on else ("PhasePassed" if passed else "PhasePending"), phases)
-		_set_text(tag, "Label", "%s阶段" % _phase_cn(key))
-	preload("res://scripts/game_scene/battle_io/round_timeline_dots.gd").render(self, center.get_node("Dots"), cur, total, climax)
+	preload("res://scripts/game_scene/battle_io/round_timeline_dots.gd").render_timeline(self, center, cur, current, state)
 
 
 ## ---------- 1 顺位横列 ----------

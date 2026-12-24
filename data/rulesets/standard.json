@@ -27,5 +27,11 @@
   "climax_schedule": {"9": "night_of_fate", "10": "gate_of_hell", "11": "heavens_feel"},
   "climax_keep_counts": {"8": 4, "9": 3, "10": 2},
   "battle_scoring": {"competition_min_players": 2, "tie_rounding": "ceil"},
-  "victory_tiebreak_area_id": "miyama"
+  "victory_tiebreak_area_id": "miyama",
+  "phases": [
+    {"name":"prepare", "label":"准备", "start":"prepare_phase_start", "mid":"prepare_phase", "end":"prepare_phase_end"},
+    {"name":"outpost", "label":"前哨", "start":"outpost_phase_start", "mid":"outpost_phase", "end":"outpost_phase_end"},
+    {"name":"action", "label":"行动", "start":"action_phase_start", "mid":"action_phase", "end":"action_phase_end", "reveal_events":true},
+    {"name":"battle", "label":"战斗", "start":"battle_phase_start", "mid":"battle_phase", "end":"battle_phase_end", "resolve_battle":true}
+  ]
 }

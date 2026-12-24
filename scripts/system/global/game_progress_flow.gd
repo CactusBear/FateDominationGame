@@ -272,7 +272,7 @@ static func end_round_body(gp, context:SessionContext, serial:int) -> void:
 static func begin_phase_events(gp, phase:Dictionary, context:SessionContext) -> void:
 	var idle:Dictionary = await gp.wait_progress_state({"ok":true, "completed":true, "context":context}, context)
 	if not idle.ok or not gp._progress_context_valid(context): return
-	if str(phase.get("name", "")) == "action":
+	if phase.get("reveal_events", false):
 		var reveal:Dictionary = EventResolver.new().start_reveal(gp.event_placements, context)
 		var revealed:Dictionary = await gp.wait_progress_state(reveal, context)
 		if not revealed.ok: return
@@ -287,8 +287,9 @@ static func dispatch_phase_start(gp, phase:Dictionary, context:SessionContext) -
 	TimePointChecker.global_time_point([TimePoints.PHASE_START, phase["start"]], null, context)
 	var dispatched:Dictionary = await gp.wait_progress_state({"ok":true, "completed":true, "context":context}, context)
 	if not dispatched.ok or not gp._progress_context_valid(context): return
-	if not EffectManager.defer_until_runtime_guard_complete(Callable(gp, "next_player_in_phase").bind(context), context):
-		gp.next_player_in_phase(context)
+	var advance := Callable(gp, "next_player_in_phase" if phase.get("player_window", true) else "end_phase").bind(context)
+	if not EffectManager.defer_until_runtime_guard_complete(advance, context):
+		advance.call()
 
 
 static func phase_is_skipped(gp, round_num:int, phase_index:int) -> bool:
@@ -300,7 +301,7 @@ static func phase_is_skipped(gp, round_num:int, phase_index:int) -> bool:
 # 跳过的阶段没有开始，留一条只展示的事实。跳过战斗时清空上一回合的战果。
 static func record_skipped_phase(gp, round_num:int, phase_index:int) -> void:
 	var phase_name: String = str(gp.phases[phase_index].get("name", ""))
-	if phase_name == "battle":
+	if gp.phases[phase_index].get("resolve_battle", false):
 		gp.last_battle_result = {}
 	preload("res://scripts/match/phase_skip_fact.gd").record(round_num, phase_name)
 
@@ -316,7 +317,7 @@ static func end_phase(gp, source_context:Variant = null) -> void:
 		return
 	gp._phase_end_pending = true
 	gp._phase_end_running = true
-	if phase["name"] == "battle" and gp._battle_result_state == -1:
+	if phase.get("resolve_battle", false) and gp._battle_result_state == -1:
 		var outcome:Array = BattleResolver.new().exec_result(GameDataManager.get_board_player_ids(), BaseNumber.new(1))
 		if not gp._progress_context_valid(context):
 			return
@@ -327,7 +328,7 @@ static func end_phase(gp, source_context:Variant = null) -> void:
 	if gp.is_game_over or gp._effects_block_progress():
 		gp._phase_end_running = false
 		return
-	if phase["name"] == "battle":
+	if phase.get("resolve_battle", false):
 		var sealed_state:int = BattleResolver.finalize_result_state(gp.last_battle_result, gp._battle_result_state, context)
 		if not gp._progress_context_valid(context):
 			return
@@ -352,7 +353,7 @@ static func end_phase(gp, source_context:Variant = null) -> void:
 	if gp.is_game_over or gp._effects_block_progress():
 		return
 	gp._phase_end_pending = false
-	if phase["name"] == "battle" and gp._battle_result_state == BattleResolver.ResultState.SEALED and not gp.is_game_over and gp.battle_broadcast_requires_confirm:
+	if phase.get("resolve_battle", false) and gp._battle_result_state == BattleResolver.ResultState.SEALED and not gp.is_game_over and gp.battle_broadcast_requires_confirm:
 		gp._battle_broadcast_pending = true
 		gp._battle_broadcast_confirmed = []
 		gp.renew_battle_broadcast_batch()

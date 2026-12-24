@@ -22,12 +22,7 @@ static func create() -> Dictionary:
 		"card_deal_rules": [],
 		"refill_reshuffle_discard": true,
 		"event_placements": [],
-		"phases": [
-			{"name":"prepare", "start":TimePoints.PREPARE_PHASE_START, "mid":TimePoints.PREPARE_PHASE, "end":TimePoints.PREPARE_PHASE_END},
-			{"name":"outpost", "start":TimePoints.OUTPOST_PHASE_START, "mid":TimePoints.OUTPOST_PHASE, "end":TimePoints.OUTPOST_PHASE_END},
-			{"name":"action", "start":TimePoints.ACTION_PHASE_START, "mid":TimePoints.ACTION_PHASE, "end":TimePoints.ACTION_PHASE_END},
-			{"name":"battle", "start":TimePoints.BATTLE_PHASE_START, "mid":TimePoints.BATTLE_PHASE, "end":TimePoints.BATTLE_PHASE_END}
-		],
+		"phases": [],
 		"route_mode": ROUTE_MODE_PLAYER,
 		"route_max_steps": 0
 	}
