@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "standard",
+  "name": "标准对局",
+  "map": "fuyuki",
+  "ruleset": "standard",
+  "selection": "unique_master_class_pool",
+  "players": {"min": 1, "max": 7},
+  "card_pool": "all",
+  "area_roles": {"tiebreak": "miyama"}
+}

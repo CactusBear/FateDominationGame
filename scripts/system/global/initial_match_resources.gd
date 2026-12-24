@@ -23,8 +23,11 @@ static func prepare(path: String, player_ids: Array, variant: Dictionary = {}) -
 	var parser := JSON.new()
 	if parser.parse(FileAccess.get_file_as_string(path)) != OK or not parser.data is Dictionary:
 		return _invalid(path, "无法读取标准规则 JSON")
-	var definition: Dictionary = parser.data
-	if definition.get("version") != 1 or definition.get("id") != Defaults.IDENTITY.ruleset:
+	return prepare_definition(parser.data, path, player_ids, variant, Defaults.IDENTITY.ruleset)
+
+
+static func prepare_definition(definition: Dictionary, path: String, player_ids: Array, variant: Dictionary, expected_id: String) -> Dictionary:
+	if definition.get("version") != 1 or definition.get("id") != expected_id:
 		return _invalid(path, "标准规则的格式或标识无效")
 	var defaults = definition.get("initial_resources")
 	var allowed := GLOBAL_FIELDS + PLAYER_FIELDS

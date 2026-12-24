@@ -24,7 +24,7 @@ func parse_manifest(text: String):
 		item.size = int(size)
 	return parsed.data
 
-func validate(directory: String, files: Array) -> bool:
+func validate(directory: String, files: Array, mode_id: String = "standard", player_count: int = 0) -> bool:
 	errors.clear()
 	performance.clear()
 	var started_usec:int = Time.get_ticks_usec() if profile_enabled else 0
@@ -49,7 +49,6 @@ func validate(directory: String, files: Array) -> bool:
 		WorkerThreadPool.wait_for_group_task_completion(task)
 	# 线程任务不访问全局规则对象；引用检查与错误汇总保持原顺序。
 	var references_usec:int = Time.get_ticks_usec() if profile_enabled else 0
-	const MapRefs = preload("res://scripts/system/map_card_references.gd")
 	var documents := {}
 	if profile_enabled:
 		performance = {"file_phase_wall_usec":references_usec-started_usec,"read_sum_usec":0,"hash_sum_usec":0,"json_sum_usec":0}
@@ -62,8 +61,8 @@ func validate(directory: String, files: Array) -> bool:
 			documents[selected[index].path] = result.document
 			check_value(result.document, selected[index].path)
 	if errors.is_empty():
-		var issue := MapRefs.check_original(documents)
-		if not issue.is_empty(): errors.append(issue)
+		var selected_mode := preload("res://scripts/system/match_mode_definition.gd").resolve(documents, mode_id, player_count)
+		if not selected_mode.ok: errors.append(selected_mode.error)
 	if profile_enabled: performance.references_wall_usec = Time.get_ticks_usec() - references_usec
 	return errors.is_empty()
 
