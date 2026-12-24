@@ -18,5 +18,12 @@
     {"special_key": "ATTACKS", "area": "deck", "shuffle": true, "concealed": false},
     {"special_key": "SKILLS", "area": "servant_skills", "shuffle": false, "concealed": false}
   ],
-  "refill_reshuffle_discard": true
+  "refill_reshuffle_discard": true,
+  "total_rounds": 11,
+  "event_placements": [
+    {"area_id": "miyama", "concealed": false},
+    {"area_id": "shinto", "concealed": true}
+  ],
+  "climax_schedule": {"9": "night_of_fate", "10": "gate_of_hell", "11": "heavens_feel"},
+  "climax_keep_counts": {"8": 4, "9": 3, "10": 2}
 }

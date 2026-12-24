@@ -42,7 +42,12 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 	if not resources.ok:
 		push_error(resources.error)
 		return false
-	if not MapData.reset_board(): return false
+	var calendar: Dictionary = resources.resources.progress_rules
+	for template_id in calendar.climax_schedule.values():
+		if not LoadSituation.climax_situations.has(template_id) or LoadSituation.duplicate_climax_ids.has(template_id):
+			push_error("climax_schedule 引用了未知或重复的高潮局势模板 %s" % template_id)
+			return false
+	if not MapData.reset_board(calendar.event_placements): return false
 
 	# 本地启动是随机流生产边界；已由权威/重放声明的流保持原 seed/state。
 	# 不把 unknown 的取样消费口改成自动生成，也不覆盖显式 none 声明。
@@ -51,7 +56,7 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 	var context:SessionContext = _begin_session_context(ids, resources.resources)
 	if context == null: return false
 	# 仅新开局重建规则。续局由 begin_restore_session 安装存档图。
-	if not GameProgress.install_new_match_rules(context, resources.resources.deck_rules):
+	if not GameProgress.install_new_match_rules(context, resources.resources.progress_rules):
 		return _reject_startup(context)
 	masters_can_use = get_masters_can_use()
 	servants_can_use = get_servants_can_use()

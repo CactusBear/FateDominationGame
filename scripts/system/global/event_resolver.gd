@@ -33,7 +33,7 @@ static func _resume_place(state:Dictionary) -> void:
 	while state.index < state.plan.size():
 		if not _source(state): return
 		var p = state.plan[state.index]
-		var area = GetMapAreaByName.new().exec(p["area_name"])
+		var area := _planned_area(p)
 		# 该战区已被本回合局势彻底封锁（既禁止进入、也无任何可部署席位，如高潮封锁新都）时，停止向其发常规事件牌。
 		if area == null or (not area._can_move_to and DeployRules.open_locations(area).is_empty()):
 			state.index += 1
@@ -58,11 +58,18 @@ func reveal_planned(plan:Array, context:SessionContext = null) -> Dictionary:
 func start_reveal(plan:Array, context:SessionContext = null) -> Dictionary:
 	var planned:Array = []
 	for p in plan:
-		if p.get("concealed", false): planned.append(GetMapAreaByName.new().exec(str(p.get("area_name", ""))))
+		if p.get("concealed", false): planned.append(_planned_area(p))
 	var state:Dictionary = {"ok":true, "context":context, "areas":MapData.areas, "planned":planned,
 		"area_index":0, "event_index":0, "count":0, "completed":false}
 	_resume_reveal(state)
 	return state
+
+static func _planned_area(entry: Dictionary) -> BaseMapArea:
+	if entry.has("area_id"):
+		for area in MapData.areas:
+			if area._area_id == entry.area_id: return area
+		return null
+	return GetMapAreaByName.new().exec(str(entry.get("area_name", "")))
 
 static func _resume_reveal(state:Dictionary) -> void:
 	if not _source(state): return

@@ -30,12 +30,12 @@ var _model = SessionGeneration.ModelBacking.new({
 }.merged(DefaultRules.create()))
 
 
-func install_new_match_rules(context:SessionContext, deck_rules:Dictionary) -> bool:
+func install_new_match_rules(context:SessionContext, progress_rules:Dictionary) -> bool:
 	# 开局完成后，已编号的规则对象只能由局内操作修改。
 	if not _progress_context_valid(context) or GameStart.startup_context() != null: return false
 	var recorder = ReplayChanges.active()
 	if recorder != null and not recorder.error.is_empty(): return false
-	var rules := DefaultRules.create().merged(deck_rules, true)
+	var rules := DefaultRules.create().merged(progress_rules, true)
 	for key in rules:
 		_write_progress(key, rules[key])
 	return recorder == null or recorder.error.is_empty()
@@ -139,6 +139,10 @@ var _deploy_time_points_dispatched:Dictionary:
 var climax_keep_counts:Dictionary:
 	get: return _model.read(&"climax_keep_counts", {})
 	set(value): _write_progress(&"climax_keep_counts", value)
+
+var climax_schedule:Dictionary:
+	get: return _model.read(&"climax_schedule", {})
+	set(value): _write_progress(&"climax_schedule", value)
 #回合号 -> 本回合不发生的阶段名数组（skip_phase 登记）。要跨回合存活所以进存档；
 #写入必须整值替换（复制、改副本、再赋值），原地改会绕过 setter 导致变化表漏记。
 var skipped_phases:Dictionary:
@@ -527,12 +531,9 @@ func advance_phase(source_context:Variant = null):
 	begin_phase(context)
 
 
-#规则：高潮局势牌生效的回合（第9/10/11回合）称为高潮回合。
-#"高潮"是回合属性而不是独立阶段——这些回合里玩家的各阶段同时处于高潮状态，
-#所以效果写 self_climax 表达的是"高潮回合里我的阶段"。
-#回合号不写死，直接问局势牌池里登记了哪些高潮回合（与SituationResolver同源）
+# self_climax 适用于高潮日程指定回合中的个人阶段。
 func is_climax_round() -> bool:
-	return LoadSituation.climax_situations.has(current_round)
+	return climax_schedule.has(current_round)
 
 
 func begin_phase(source_context:Variant = null):

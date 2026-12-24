@@ -117,12 +117,17 @@ func _init():
 
 
 # 先完整构造，再替换回放根的固定引用。恢复入口直接安装档内对象图。
-func reset_board() -> bool:
+func reset_board(event_plan: Array = []) -> bool:
 	if SessionGeneration.in_private_frame() or SessionGeneration.current_token().ok: return false
 	var prepared := preload("res://scripts/system/map_board_factory.gd").original(LoadHelper.get_data_dir())
 	if not prepared.ok:
 		push_error(prepared.error)
 		return false
+	var area_ids: Array = prepared.board.areas.map(func(area): return area._area_id)
+	for entry in event_plan:
+		if not area_ids.has(entry.area_id):
+			push_error("event_placements 引用了未知战区 %s" % entry.area_id)
+			return false
 	for key in prepared.board:
 		_model.write(key, prepared.board[key])
 	event_deck.clear()
@@ -206,11 +211,11 @@ func copy_event_templates(templates:Array, context:SessionContext) -> Dictionary
 	return _copy_templates(templates, context)
 
 
-func copy_climax(round_number:int, context:SessionContext) -> Dictionary:
+func copy_climax(template_id:String, context:SessionContext) -> Dictionary:
 	if SessionGeneration.in_private_frame(): return {"ok":false, "object":null, "context":context, "reason":&"unsupported_domain_runtime_factory"}
-	if not LoadSituation.climax_situations.has(round_number):
+	if not LoadSituation.climax_situations.has(template_id):
 		return {"ok":false, "object":null, "context":context, "reason":&"missing_situation"}
-	var copied:Dictionary = _copy_templates([LoadSituation.climax_situations[round_number]], context)
+	var copied:Dictionary = _copy_templates([LoadSituation.climax_situations[template_id]], context)
 	if copied.ok: copied.object = copied.object[0]
 	return copied
 

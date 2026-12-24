@@ -8,12 +8,12 @@ const Defaults = preload("res://scripts/system/global/default_match_rules.gd")
 class Prepared:
 	var values: Dictionary
 	var per_player: Dictionary
-	var deck_rules: Dictionary
+	var progress_rules: Dictionary
 
-	func _init(shared: Dictionary, overrides: Dictionary, decks: Dictionary) -> void:
+	func _init(shared: Dictionary, overrides: Dictionary, progress: Dictionary) -> void:
 		values = shared
 		per_player = overrides
-		deck_rules = decks
+		progress_rules = progress
 
 
 static func from_standard(player_ids: Array, variant: Dictionary = {}) -> Dictionary:
@@ -52,7 +52,9 @@ static func prepare(path: String, player_ids: Array, variant: Dictionary = {}) -
 		per_player[key.to_int()] = supplied.duplicate()
 	var deck_rules := _prepare_decks(definition, path)
 	if not deck_rules.ok: return deck_rules
-	return {"ok":true, "resources":Prepared.new(values, per_player, deck_rules.values)}
+	var calendar := preload("res://scripts/system/global/match_calendar_definition.gd").prepare(definition, path)
+	if not calendar.ok: return calendar
+	return {"ok":true, "resources":Prepared.new(values, per_player, deck_rules.values.merged(calendar.values))}
 
 
 static func _prepare_decks(definition: Dictionary, path: String) -> Dictionary:

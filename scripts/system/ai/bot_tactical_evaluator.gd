@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## AI 战术效用评估器（纯只读启发层，不改写任何规则状态、不写死具体角色或卡名）：
-## 1. 基于 IsEngaged / RegularPlay.battlefield / LoadSituation.climax_situations 动态识别当前争夺态势；
+## 1. 基于交战、争胜区域与当局高潮日程识别当前争夺态势；
 ## 2. 为常规出牌组合计入战力边际收益、魔力消耗、一次性技能区底牌消耗与早期首次真名解放暴露代价；
 ## 3. 提供与 evaluate_group 严格数学可采纳（Admissible）的分支定界上界，保证 GroupSearch 剪枝既快又不丢最优解；
 ## 4. 为令咒主动充魔与可选阶段主动能力提供态势门控，避免第 1 回合无脑全员烧令咒+裸开真名。
@@ -16,8 +16,7 @@ static func build_context(bot_id: int, pl_data: Dictionary, round_id: int, basel
 	var battlefield: bool = RegularPlay.battlefield(pl_data)
 	var engaged: bool = battlefield and IsEngaged.new().exec(bot_id)
 	var already_released: bool = ReleaseTrueName.is_released(bot_id)
-	var total_rounds: int = maxi(1, int(_num(GameProgress.total_rounds, 11.0)))
-	var is_climax: bool = LoadSituation.climax_situations.has(round_id) or GameProgress.climax_keep_counts.has(round_id) or round_id >= maxi(4, total_rounds - 2)
+	var is_climax := _high_stakes_round(round_id)
 	var low_life: bool = _is_elimination_threatened(bot_id, pl_data, round_id, is_climax)
 
 	var opp_count: int = 0
@@ -185,8 +184,7 @@ static func should_use_command_spell(bot_id: int, pl_data: Dictionary, effect: B
 		return false
 	var engaged: bool = IsEngaged.new().exec(bot_id)
 	var round_id: int = GameProgress.current_round
-	var total_rounds: int = maxi(1, int(_num(GameProgress.total_rounds, 11.0)))
-	var is_climax: bool = LoadSituation.climax_situations.has(round_id) or GameProgress.climax_keep_counts.has(round_id) or round_id >= maxi(4, total_rounds - 2)
+	var is_climax := _high_stakes_round(round_id)
 	var low_hp: bool = _is_elimination_threatened(bot_id, pl_data, round_id, is_climax)
 
 	# 战场上但当前无人同格：仅当魔力枯竭至连手牌最低费明牌都出不起（否则无法满足战场至少 1 明牌）时才救急
@@ -221,8 +219,7 @@ static func should_attempt_phase_ability(bot_id: int, effect: BaseEffect) -> boo
 	if effect_spends_command_spell(effect):
 		return should_use_command_spell(bot_id, pl_data, effect)
 	var round_id: int = GameProgress.current_round
-	var total_rounds: int = maxi(1, int(_num(GameProgress.total_rounds, 11.0)))
-	var is_climax: bool = LoadSituation.climax_situations.has(round_id) or GameProgress.climax_keep_counts.has(round_id) or round_id >= maxi(4, total_rounds - 2)
+	var is_climax := _high_stakes_round(round_id)
 	var engaged: bool = RegularPlay.battlefield(pl_data) and IsEngaged.new().exec(bot_id)
 	var low_hp: bool = _is_elimination_threatened(bot_id, pl_data, round_id, is_climax)
 
@@ -308,6 +305,11 @@ static func has_affordable_hand_faceup(pl_data: Dictionary, magic_num: float) ->
 		if card is BaseHandCard and RegularPlay.cost(card, pl_data) <= magic_num:
 			return true
 	return false
+
+
+static func _high_stakes_round(round_id: int) -> bool:
+	var total_rounds := maxi(1, int(_num(GameProgress.total_rounds, 1.0)))
+	return GameProgress.climax_schedule.has(round_id) or GameProgress.climax_keep_counts.has(round_id) or round_id >= maxi(4, total_rounds - 2)
 
 
 static func rival_count_in_area(player_id: int, area: BaseMapArea) -> int:

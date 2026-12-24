@@ -14,18 +14,12 @@ static func valid_route_max_steps(value: Variant) -> bool:
 # 新开局和初次初始化共用。深拷贝容器仍会共享内部的 BaseNumber。
 static func create() -> Dictionary:
 	return {
-		"total_rounds": BaseNumber.new(11),
-		"climax_keep_counts": {
-			8: BaseNumber.new(4),
-			9: BaseNumber.new(3),
-			10: BaseNumber.new(2)
-		},
+		"total_rounds": BaseNumber.new(0),
+		"climax_keep_counts": {},
+		"climax_schedule": {},
 		"card_deal_rules": [],
 		"refill_reshuffle_discard": true,
-		"event_placements": [
-			{"area_name":"深山町", "concealed":false},
-			{"area_name":"新都", "concealed":true}
-		],
+		"event_placements": [],
 		"phases": [
 			{"name":"prepare", "start":TimePoints.PREPARE_PHASE_START, "mid":TimePoints.PREPARE_PHASE, "end":TimePoints.PREPARE_PHASE_END},
 			{"name":"outpost", "start":TimePoints.OUTPOST_PHASE_START, "mid":TimePoints.OUTPOST_PHASE, "end":TimePoints.OUTPOST_PHASE_END},

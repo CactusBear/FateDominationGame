@@ -1058,18 +1058,7 @@ func _bind_phase_timeline(cur: int, current: String, state: Dictionary) -> void:
 			passed = false
 		var tag := _spawn("PhaseOn" if on else ("PhasePassed" if passed else "PhasePending"), phases)
 		_set_text(tag, "Label", "%s阶段" % _phase_cn(key))
-	var dots := center.get_node("Dots")
-	dots.show()
-	_clear(dots)
-	for i in range(1, total + 1):
-		var dot := _spawn("Dot", dots)
-		var is_climax: bool = climax.has(i)
-		if i < cur:
-			_set_variation(dot, "DotClimaxPassed" if is_climax else "DotPassed")
-		elif i == cur:
-			_set_variation(dot, "DotCurrent")
-		else:
-			_set_variation(dot, "DotClimaxPending" if is_climax else "DotPending")
+	preload("res://scripts/game_scene/battle_io/round_timeline_dots.gd").render(self, center.get_node("Dots"), cur, total, climax)
 
 
 ## ---------- 1 顺位横列 ----------

@@ -128,7 +128,7 @@ func timeline_state() -> Dictionary:
 	var names: Array = []
 	for phase in GameProgress.phases:
 		names.append(str(phase.get("name", "")))
-	return {"phases": names, "total_rounds": int(number(GameProgress.total_rounds)), "climax_rounds": LoadSituation.climax_situations.keys()}
+	return {"phases": names, "total_rounds": int(number(GameProgress.total_rounds)), "climax_rounds": GameProgress.climax_schedule.keys()}
 
 ## 对手抽屉复用单人 _zone_hand_entries 的权威来源映射；客户端只消费结果。
 func zone_hand_entries(data: Dictionary, pid: int, own: bool, observer: int = -1) -> Array:
