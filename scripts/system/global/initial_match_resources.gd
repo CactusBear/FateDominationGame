@@ -8,10 +8,12 @@ const Defaults = preload("res://scripts/system/global/default_match_rules.gd")
 class Prepared:
 	var values: Dictionary
 	var per_player: Dictionary
+	var deck_rules: Dictionary
 
-	func _init(shared: Dictionary, overrides: Dictionary) -> void:
+	func _init(shared: Dictionary, overrides: Dictionary, decks: Dictionary) -> void:
 		values = shared
 		per_player = overrides
+		deck_rules = decks
 
 
 static func from_standard(player_ids: Array, variant: Dictionary = {}) -> Dictionary:
@@ -48,7 +50,29 @@ static func prepare(path: String, player_ids: Array, variant: Dictionary = {}) -
 		if not _valid_limits(values.merged(supplied, true)):
 			return _invalid(location, "初始令咒或最低出牌数超出上限")
 		per_player[key.to_int()] = supplied.duplicate()
-	return {"ok":true, "resources":Prepared.new(values, per_player)}
+	var deck_rules := _prepare_decks(definition, path)
+	if not deck_rules.ok: return deck_rules
+	return {"ok":true, "resources":Prepared.new(values, per_player, deck_rules.values)}
+
+
+static func _prepare_decks(definition: Dictionary, path: String) -> Dictionary:
+	var rules = definition.get("card_deal_rules")
+	if not rules is Array: return _invalid(path + ".card_deal_rules", "需要发牌计划数组")
+	var destinations := {}
+	for index in rules.size():
+		var rule = rules[index]
+		var field := "%s.card_deal_rules[%d]" % [path, index]
+		if not rule is Dictionary or rule.size() != 4:
+			return _invalid(field, "需要来源、目标牌区、洗牌与暗置字段")
+		if rule.get("special_key") not in ["ATTACKS", "SKILLS"] or rule.get("area") not in ["deck", "servant_skills"]:
+			return _invalid(field, "未知从者牌来源或目标牌区")
+		if not rule.get("shuffle") is bool or not rule.get("concealed") is bool:
+			return _invalid(field, "洗牌与暗置必须是布尔值")
+		if destinations.has(rule.area): return _invalid(field + ".area", "目标牌区重复")
+		destinations[rule.area] = true
+	var reshuffle = definition.get("refill_reshuffle_discard")
+	if not reshuffle is bool: return _invalid(path + ".refill_reshuffle_discard", "补牌重洗必须是布尔值")
+	return {"ok":true, "values":{"card_deal_rules":rules, "refill_reshuffle_discard":reshuffle}}
 
 
 static func _valid_values(values: Dictionary, allowed: Array) -> bool:

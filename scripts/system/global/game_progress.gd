@@ -30,12 +30,12 @@ var _model = SessionGeneration.ModelBacking.new({
 }.merged(DefaultRules.create()))
 
 
-func install_new_match_rules(context:SessionContext) -> bool:
+func install_new_match_rules(context:SessionContext, deck_rules:Dictionary) -> bool:
 	# 开局完成后，已编号的规则对象只能由局内操作修改。
 	if not _progress_context_valid(context) or GameStart.startup_context() != null: return false
 	var recorder = ReplayChanges.active()
 	if recorder != null and not recorder.error.is_empty(): return false
-	var rules := DefaultRules.create()
+	var rules := DefaultRules.create().merged(deck_rules, true)
 	for key in rules:
 		_write_progress(key, rules[key])
 	return recorder == null or recorder.error.is_empty()
@@ -149,6 +149,10 @@ var skipped_phases:Dictionary:
 var card_deal_rules:Array:
 	get: return _model.read(&"card_deal_rules", [])
 	set(value): _write_progress(&"card_deal_rules", value)
+
+var refill_reshuffle_discard:bool:
+	get: return _model.read(&"refill_reshuffle_discard", true)
+	set(value): _write_progress(&"refill_reshuffle_discard", value)
 #每回合开始时事件牌的放置计划：抽几张、放哪个战场、明置还是暗置。
 #规则数字不写死，默认是深山町一张明置、新都一张暗置，效果可以改动它
 var event_placements:Array:
@@ -514,18 +518,13 @@ func advance_phase(source_context:Variant = null):
 	current_player_id = -1
 	#被 skip_phase 登记跳过的阶段整个不发生：不开始、不结束、不派发它的任何时点。
 	#逐个跳到下一个没被跳的阶段；全被跳完就一路走到头，直接进回合结束，不特判。
-	while current_phase_index < phases.size() and _phase_is_skipped(current_round, current_phase_index):
+	while current_phase_index < phases.size() and Flow.phase_is_skipped(self, current_round, current_phase_index):
 		Flow.record_skipped_phase(self, current_round, current_phase_index)
 		current_phase_index += 1
 	if current_phase_index >= phases.size():
 		end_round(context)
 		return
 	begin_phase(context)
-
-
-func _phase_is_skipped(round_num:int, phase_index:int) -> bool:
-	var names = skipped_phases.get(round_num, [])
-	return names is Array and phase_index >= 0 and phase_index < phases.size() 		and (names as Array).has(str(phases[phase_index].get("name", "")))
 
 
 #规则：高潮局势牌生效的回合（第9/10/11回合）称为高潮回合。

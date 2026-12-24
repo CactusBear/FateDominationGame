@@ -51,7 +51,7 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 	var context:SessionContext = _begin_session_context(ids, resources.resources)
 	if context == null: return false
 	# 仅新开局重建规则。续局由 begin_restore_session 安装存档图。
-	if not GameProgress.install_new_match_rules(context):
+	if not GameProgress.install_new_match_rules(context, resources.resources.deck_rules):
 		return _reject_startup(context)
 	masters_can_use = get_masters_can_use()
 	servants_can_use = get_servants_can_use()

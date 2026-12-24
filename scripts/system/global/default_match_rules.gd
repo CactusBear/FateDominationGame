@@ -20,10 +20,8 @@ static func create() -> Dictionary:
 			9: BaseNumber.new(3),
 			10: BaseNumber.new(2)
 		},
-		"card_deal_rules": [
-			{"special_key":"ATTACKS", "area":"deck", "shuffle":true, "concealed":false},
-			{"special_key":"SKILLS", "area":"servant_skills", "shuffle":false, "concealed":false}
-		],
+		"card_deal_rules": [],
+		"refill_reshuffle_discard": true,
 		"event_placements": [
 			{"area_name":"深山町", "concealed":false},
 			{"area_name":"新都", "concealed":true}

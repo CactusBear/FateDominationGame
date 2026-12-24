@@ -268,6 +268,12 @@ static func end_round_body(gp, context:SessionContext, serial:int) -> void:
 	gp.start_round(context)
 
 
+static func phase_is_skipped(gp, round_num:int, phase_index:int) -> bool:
+	var names = gp.skipped_phases.get(round_num, [])
+	return names is Array and phase_index >= 0 and phase_index < gp.phases.size() \
+		and names.has(str(gp.phases[phase_index].get("name", "")))
+
+
 # 跳过的阶段没有开始，留一条只展示的事实。跳过战斗时清空上一回合的战果。
 static func record_skipped_phase(gp, round_num:int, phase_index:int) -> void:
 	var phase_name: String = str(gp.phases[phase_index].get("name", ""))

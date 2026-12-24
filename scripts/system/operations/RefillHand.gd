@@ -55,6 +55,7 @@ static func _resume_refill(state:Dictionary):
 			if not checkpoint_source.ok: return checkpoint_source
 			return
 		if state.deck.is_empty():
+			if not GameProgress.refill_reshuffle_discard: break
 			var shuffled = preload("res://scripts/system/operation_router.gd").exec_registered("reshuffle_discard", [state.player, state.context], state.context)
 			var returned:Dictionary = _state_source_status(state)
 			if not returned.ok: return returned
