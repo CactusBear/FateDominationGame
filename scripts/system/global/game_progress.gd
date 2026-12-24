@@ -143,6 +143,10 @@ var climax_keep_counts:Dictionary:
 var climax_schedule:Dictionary:
 	get: return _model.read(&"climax_schedule", {})
 	set(value): _write_progress(&"climax_schedule", value)
+
+var battle_scoring:Dictionary:
+	get: return _model.read(&"battle_scoring", {})
+	set(value): _write_progress(&"battle_scoring", value)
 #回合号 -> 本回合不发生的阶段名数组（skip_phase 登记）。要跨回合存活所以进存档；
 #写入必须整值替换（复制、改副本、再赋值），原地改会绕过 setter 导致变化表漏记。
 var skipped_phases:Dictionary:
@@ -555,25 +559,9 @@ func begin_phase(source_context:Variant = null):
 	TimePointChecker.set_phase_time_points(phase_tps, context)
 	if not _progress_context_valid(context):
 		return
-	if not EffectManager.defer_until_runtime_guard_complete(Callable(self, "_begin_phase_events").bind(phase, context), context):
-		_begin_phase_events(phase, context)
-
-#阶段固定窗口完成后才翻计划事件；翻牌完成后才派发阶段开始。
-func _begin_phase_events(phase:Dictionary, context:SessionContext) -> void:
-	var idle:Dictionary = await wait_progress_state({"ok":true, "completed":true, "context":context}, context)
-	if not idle.ok: return
-	if not _progress_context_valid(context):
-		return
-	#规则：行动阶段开始时展示暗置放置的事件牌（基础规则写明是"位于新都"的那张）。
-	#翻在派发阶段时点之前：阶段能力跑的时候应该已经看得到这张明置牌
-	if str(phase.get("name", "")) == "action":
-		var reveal:Dictionary = EventResolver.new().start_reveal(event_placements, context)
-		var revealed:Dictionary = await wait_progress_state(reveal, context)
-		if not revealed.ok: return
-	if not _progress_context_valid(context):
-		return
-	if not EffectManager.defer_until_runtime_guard_complete(Callable(self, "_dispatch_phase_start").bind(phase, context), context):
-		_dispatch_phase_start(phase, context)
+	var reveal := Callable(Flow, "begin_phase_events").bind(self, phase, context)
+	if not EffectManager.defer_until_runtime_guard_complete(reveal, context):
+		reveal.call()
 
 func _dispatch_phase_start(phase:Dictionary, context:SessionContext) -> void:
 	var idle:Dictionary = await wait_progress_state({"ok":true, "completed":true, "context":context}, context)

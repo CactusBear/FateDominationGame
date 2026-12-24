@@ -54,7 +54,13 @@ static func prepare(path: String, player_ids: Array, variant: Dictionary = {}) -
 	if not deck_rules.ok: return deck_rules
 	var calendar := preload("res://scripts/system/global/match_calendar_definition.gd").prepare(definition, path)
 	if not calendar.ok: return calendar
-	return {"ok":true, "resources":Prepared.new(values, per_player, deck_rules.values.merged(calendar.values))}
+	const Scoring = preload("res://scripts/system/global/battle_scoring.gd")
+	var scoring = definition.get("battle_scoring", Scoring.STANDARD.duplicate())
+	if not Scoring.valid(scoring):
+		return _invalid(path + ".battle_scoring", "参战人数门槛或并列取整配置无效")
+	var progress: Dictionary = deck_rules.values.merged(calendar.values)
+	progress.battle_scoring = scoring
+	return {"ok":true, "resources":Prepared.new(values, per_player, progress)}
 
 
 static func _prepare_decks(definition: Dictionary, path: String) -> Dictionary:

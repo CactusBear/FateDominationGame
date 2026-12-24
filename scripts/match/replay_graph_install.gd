@@ -109,6 +109,8 @@ static func install(result, context:SessionContext = null) -> Dictionary:
 	return {"ok":true,"error":"","fault":false,"fields":fields_count,"staged":hosts.size(),"raw":0,"facts":facts.count}
 
 static func _value_valid(owner:String, name:String, value) -> bool:
+	if owner == "GameProgress" and name == "battle_scoring":
+		return preload("res://scripts/system/global/battle_scoring.gd").valid(value)
 	if owner == "GameProgress" and name == "route_max_steps":
 		return preload("res://scripts/system/global/default_match_rules.gd").valid_route_max_steps(value)
 	var property:Dictionary = Schema.field_type(owner,name)

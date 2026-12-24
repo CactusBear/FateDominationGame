@@ -268,6 +268,19 @@ static func end_round_body(gp, context:SessionContext, serial:int) -> void:
 	gp.start_round(context)
 
 
+# 阶段固定窗口完成后翻计划事件，翻牌完成后派发阶段开始。
+static func begin_phase_events(gp, phase:Dictionary, context:SessionContext) -> void:
+	var idle:Dictionary = await gp.wait_progress_state({"ok":true, "completed":true, "context":context}, context)
+	if not idle.ok or not gp._progress_context_valid(context): return
+	if str(phase.get("name", "")) == "action":
+		var reveal:Dictionary = EventResolver.new().start_reveal(gp.event_placements, context)
+		var revealed:Dictionary = await gp.wait_progress_state(reveal, context)
+		if not revealed.ok: return
+	if not gp._progress_context_valid(context): return
+	if not EffectManager.defer_until_runtime_guard_complete(Callable(gp, "_dispatch_phase_start").bind(phase, context), context):
+		gp._dispatch_phase_start(phase, context)
+
+
 static func phase_is_skipped(gp, round_num:int, phase_index:int) -> bool:
 	var names = gp.skipped_phases.get(round_num, [])
 	return names is Array and phase_index >= 0 and phase_index < gp.phases.size() \
