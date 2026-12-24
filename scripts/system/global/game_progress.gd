@@ -176,6 +176,10 @@ var phases:Array:
 	get: return _model.read(&"phases", [])
 	set(value): _write_progress(&"phases", value)
 
+var phase_flow:Dictionary:
+	get: return _model.read(&"phase_flow", {})
+	set(value): _write_progress(&"phase_flow", value)
+
 #选路策略："player" 由玩家逐段选路，"auto" 由规则自动按总费用、步数、稳定边 ID 决胜
 var route_mode:String:
 	get: return _model.read(&"route_mode", DefaultRules.ROUTE_MODE_PLAYER)
@@ -525,18 +529,7 @@ func advance_phase(source_context:Variant = null):
 	if _phase_end_pending:
 		end_phase(context)
 		return
-	current_phase_index += 1
-	current_phase_player_index = 0
-	current_player_id = -1
-	#被 skip_phase 登记跳过的阶段整个不发生：不开始、不结束、不派发它的任何时点。
-	#逐个跳到下一个没被跳的阶段；全被跳完就一路走到头，直接进回合结束，不特判。
-	while current_phase_index < phases.size() and Flow.phase_is_skipped(self, current_round, current_phase_index):
-		Flow.record_skipped_phase(self, current_round, current_phase_index)
-		current_phase_index += 1
-	if current_phase_index >= phases.size():
-		end_round(context)
-		return
-	begin_phase(context)
+	Flow.advance_phase(self, context)
 
 
 # self_climax 适用于高潮日程指定回合中的个人阶段。

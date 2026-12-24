@@ -67,6 +67,9 @@ static func prepare(path: String, player_ids: Array, variant: Dictionary = {}) -
 	var phases := preload("res://scripts/system/global/match_phase_definition.gd").prepare(definition.get("phases"), path)
 	if not phases.ok: return phases
 	progress.phases = phases.values
+	var flow := preload("res://scripts/system/global/match_phase_flow.gd").prepare(definition.get("phase_flow"), progress.phases, path)
+	if not flow.ok: return flow
+	progress.phase_flow = flow.value
 	return {"ok":true, "resources":Prepared.new(values, per_player, progress)}
 
 

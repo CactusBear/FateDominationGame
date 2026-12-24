@@ -23,6 +23,7 @@ static func create() -> Dictionary:
 		"refill_reshuffle_discard": true,
 		"event_placements": [],
 		"phases": [],
+		"phase_flow": {},
 		"route_mode": ROUTE_MODE_PLAYER,
 		"route_max_steps": 0
 	}
