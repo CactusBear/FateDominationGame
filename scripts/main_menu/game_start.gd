@@ -47,7 +47,7 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 		if not LoadSituation.climax_situations.has(template_id) or LoadSituation.duplicate_climax_ids.has(template_id):
 			push_error("climax_schedule 引用了未知或重复的高潮局势模板 %s" % template_id)
 			return false
-	if not MapData.reset_board(calendar.event_placements): return false
+	if not MapData.reset_board(calendar.event_placements, calendar.victory_tiebreak_area_id): return false
 
 	# 本地启动是随机流生产边界；已由权威/重放声明的流保持原 seed/state。
 	# 不把 unknown 的取样消费口改成自动生成，也不覆盖显式 none 声明。

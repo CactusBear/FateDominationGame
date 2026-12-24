@@ -277,8 +277,18 @@ static func begin_phase_events(gp, phase:Dictionary, context:SessionContext) -> 
 		var revealed:Dictionary = await gp.wait_progress_state(reveal, context)
 		if not revealed.ok: return
 	if not gp._progress_context_valid(context): return
-	if not EffectManager.defer_until_runtime_guard_complete(Callable(gp, "_dispatch_phase_start").bind(phase, context), context):
-		gp._dispatch_phase_start(phase, context)
+	if not EffectManager.defer_until_runtime_guard_complete(dispatch_phase_start.bind(gp, phase, context), context):
+		dispatch_phase_start(gp, phase, context)
+
+
+static func dispatch_phase_start(gp, phase:Dictionary, context:SessionContext) -> void:
+	var idle:Dictionary = await gp.wait_progress_state({"ok":true, "completed":true, "context":context}, context)
+	if not idle.ok or not gp._progress_context_valid(context): return
+	TimePointChecker.global_time_point([TimePoints.PHASE_START, phase["start"]], null, context)
+	var dispatched:Dictionary = await gp.wait_progress_state({"ok":true, "completed":true, "context":context}, context)
+	if not dispatched.ok or not gp._progress_context_valid(context): return
+	if not EffectManager.defer_until_runtime_guard_complete(Callable(gp, "next_player_in_phase").bind(context), context):
+		gp.next_player_in_phase(context)
 
 
 static func phase_is_skipped(gp, round_num:int, phase_index:int) -> bool:

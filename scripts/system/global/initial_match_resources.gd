@@ -60,6 +60,10 @@ static func prepare(path: String, player_ids: Array, variant: Dictionary = {}) -
 		return _invalid(path + ".battle_scoring", "参战人数门槛或并列取整配置无效")
 	var progress: Dictionary = deck_rules.values.merged(calendar.values)
 	progress.battle_scoring = scoring
+	var tiebreak = definition.get("victory_tiebreak_area_id", "miyama")
+	if not tiebreak is String:
+		return _invalid(path + ".victory_tiebreak_area_id", "决胜战区必须为战区标识，空串表示并列全负")
+	progress.victory_tiebreak_area_id = tiebreak
 	return {"ok":true, "resources":Prepared.new(values, per_player, progress)}
 
 

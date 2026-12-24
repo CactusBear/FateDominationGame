@@ -2,10 +2,7 @@ class_name VictoryResolver
 extends RefCounted
 
 
-#返回最终获胜玩家。规则：第11天(最终回合)结束时战果最高者获胜；
-#若并列，则以本回合深山町战斗的胜者作为决胜；决胜仍无法分出唯一胜者时，
-#视为圣杯溢出，全员判负(返回空数组)。
-#battle_result为战斗阶段结算(BattleResolver.exec)返回的结果字典，用于取深山町胜者
+# 终局取最高战果，并列时使用当局规则绑定的战区决胜。
 func exec(battle_result:Dictionary = {}) -> Array:
 	var active_ids:Array = GameDataManager.get_active_player_ids()
 	if active_ids.is_empty():
@@ -34,20 +31,17 @@ func exec(battle_result:Dictionary = {}) -> Array:
 			winners.append(id)
 
 	if winners.size() > 1:
-		winners = _resolve_tie_by_miyama_battle(winners, battle_result)
+		winners = _resolve_tie(winners, battle_result)
 
 	return winners
 
 
-#并列决胜：取本回合深山町战斗胜者与并列者的交集；交集恰为1人则其获胜，
-#否则(无人交战、深山町本身平局、或胜者不在并列名单中)判定为圣杯溢出，全员判负
-func _resolve_tie_by_miyama_battle(tied_ids:Array, battle_result:Dictionary) -> Array:
+# 交集只有一人时其获胜，否则全员判负。
+func _resolve_tie(tied_ids:Array, battle_result:Dictionary) -> Array:
 	var winners_by_area:Dictionary = battle_result.get("winners_by_area", {})
-	var miyama_winners:Array = winners_by_area.get(MapData.miyama._area_name, [])
-	var decisive_winners:Array = []
-	for id in miyama_winners:
-		if tied_ids.has(id):
-			decisive_winners.append(id)
-	if decisive_winners.size() == 1:
-		return decisive_winners
+	for area in MapData.areas:
+		if area._area_id != GameProgress.victory_tiebreak_area_id: continue
+		var area_winners: Array = winners_by_area.get(area._area_name, [])
+		var decisive := tied_ids.filter(func(id): return area_winners.has(id))
+		return decisive if decisive.size() == 1 else []
 	return []

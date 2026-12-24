@@ -147,6 +147,10 @@ var climax_schedule:Dictionary:
 var battle_scoring:Dictionary:
 	get: return _model.read(&"battle_scoring", {})
 	set(value): _write_progress(&"battle_scoring", value)
+
+var victory_tiebreak_area_id:String:
+	get: return _model.read(&"victory_tiebreak_area_id", "miyama")
+	set(value): _write_progress(&"victory_tiebreak_area_id", value)
 #回合号 -> 本回合不发生的阶段名数组（skip_phase 登记）。要跨回合存活所以进存档；
 #写入必须整值替换（复制、改副本、再赋值），原地改会绕过 setter 导致变化表漏记。
 var skipped_phases:Dictionary:
@@ -562,20 +566,6 @@ func begin_phase(source_context:Variant = null):
 	var reveal := Callable(Flow, "begin_phase_events").bind(self, phase, context)
 	if not EffectManager.defer_until_runtime_guard_complete(reveal, context):
 		reveal.call()
-
-func _dispatch_phase_start(phase:Dictionary, context:SessionContext) -> void:
-	var idle:Dictionary = await wait_progress_state({"ok":true, "completed":true, "context":context}, context)
-	if not idle.ok: return
-	if not _progress_context_valid(context):
-		return
-	TimePointChecker.global_time_point([TimePoints.PHASE_START, phase["start"]], null, context)
-	var dispatched:Dictionary = await wait_progress_state({"ok":true, "completed":true, "context":context}, context)
-	if not dispatched.ok: return
-	if not _progress_context_valid(context):
-		return
-	if not EffectManager.defer_until_runtime_guard_complete(Callable(self, "next_player_in_phase").bind(context), context):
-		next_player_in_phase(context)
-
 
 #等待接口已涵盖发动、选牌、选位置及选玩家；执行中的管线也不能被阶段推进打断。
 func _effects_block_progress() -> bool:

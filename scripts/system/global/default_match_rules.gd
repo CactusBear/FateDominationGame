@@ -17,6 +17,7 @@ static func create() -> Dictionary:
 		"total_rounds": BaseNumber.new(0),
 		"climax_keep_counts": {},
 		"climax_schedule": {},
+		"victory_tiebreak_area_id": "miyama",
 		"battle_scoring": preload("res://scripts/system/global/battle_scoring.gd").STANDARD.duplicate(),
 		"card_deal_rules": [],
 		"refill_reshuffle_discard": true,

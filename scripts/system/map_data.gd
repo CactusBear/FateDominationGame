@@ -117,13 +117,16 @@ func _init():
 
 
 # 先完整构造，再替换回放根的固定引用。恢复入口直接安装档内对象图。
-func reset_board(event_plan: Array = []) -> bool:
+func reset_board(event_plan: Array = [], tiebreak_area_id: String = "") -> bool:
 	if SessionGeneration.in_private_frame() or SessionGeneration.current_token().ok: return false
 	var prepared := preload("res://scripts/system/map_board_factory.gd").original(LoadHelper.get_data_dir())
 	if not prepared.ok:
 		push_error(prepared.error)
 		return false
 	var area_ids: Array = prepared.board.areas.map(func(area): return area._area_id)
+	if not tiebreak_area_id.is_empty() and not area_ids.has(tiebreak_area_id):
+		push_error("victory_tiebreak_area_id 引用了未知战区 %s" % tiebreak_area_id)
+		return false
 	for entry in event_plan:
 		if not area_ids.has(entry.area_id):
 			push_error("event_placements 引用了未知战区 %s" % entry.area_id)
