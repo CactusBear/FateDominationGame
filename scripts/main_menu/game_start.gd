@@ -27,7 +27,7 @@ var _startup_context:SessionContext
 
 
 #负责从主菜单进入对局，不负责御主/从者的具体效果绑定。
-func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_order:Array = [], runtime_guard:Dictionary = {}, initial_state_capture:RefCounted = null, maintenance:Callable = Callable()) -> bool:
+func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_order:Array = [], runtime_guard:Dictionary = {}, initial_state_capture:RefCounted = null, maintenance:Callable = Callable(), resource_variant:Dictionary = {}) -> bool:
 	if initial_state_capture != null and (initial_state_capture.get_script() != InitialStateCapture or initial_state_capture.finished): return false
 	if _started:
 		return false
@@ -38,13 +38,17 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 	var ids:Array = player_ids.duplicate()
 	var order_ids:Array = ids.duplicate() if initial_order.is_empty() else initial_order.duplicate()
 	if not _valid_roster(ids, assignments, order_ids): return false
+	var resources := preload("res://scripts/system/global/initial_match_resources.gd").from_standard(ids, resource_variant)
+	if not resources.ok:
+		push_error(resources.error)
+		return false
 	if not MapData.reset_board(): return false
 
 	# 本地启动是随机流生产边界；已由权威/重放声明的流保持原 seed/state。
 	# 不把 unknown 的取样消费口改成自动生成，也不覆盖显式 none 声明。
 	if not declare_local_random_stream():
 		return false
-	var context:SessionContext = _begin_session_context(ids)
+	var context:SessionContext = _begin_session_context(ids, resources.resources)
 	if context == null: return false
 	# 仅新开局重建规则。续局由 begin_restore_session 安装存档图。
 	if not GameProgress.install_new_match_rules(context):
@@ -143,7 +147,7 @@ func _valid_roster(ids:Array, assignments:Dictionary, order:Array) -> bool:
 	return true
 
 
-func _begin_session_context(ids:Array) -> SessionContext:
+func _begin_session_context(ids:Array, resources: RefCounted = null) -> SessionContext:
 	var generation:Dictionary = SessionGeneration.begin_generation(&"GameStart.game_start")
 	if not generation.ok: return null
 	var derived:Dictionary = SessionGeneration.derive_context(generation.token, &"GameStart.startup")
@@ -152,7 +156,7 @@ func _begin_session_context(ids:Array) -> SessionContext:
 		return null
 	var context:SessionContext = derived.context
 	_started = true
-	var prepared:Dictionary = GameData.reset_game_session(ids, context)
+	var prepared:Dictionary = GameData.reset_game_session(ids, context, resources)
 	if not prepared.ok or not _startup_is_current(context):
 		_reject_startup(context)
 		return null

@@ -1,15 +1,16 @@
 extends Node
 
 const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
+const InitialResources = preload("res://scripts/system/global/initial_match_resources.gd")
 
 var _model = SessionGeneration.ModelBacking.new({
 	"player_num":7,
 	"player_max":7,
 	"player_id":6,
 	"player_data_library":{},
-	"skill_zone_magic_limit":BaseNumber.new(8),
-	"magic_limit":BaseNumber.new(12),
-	"hand_limit":BaseNumber.new(3),
+	"skill_zone_magic_limit":null,
+	"magic_limit":null,
+	"hand_limit":null,
 	"default_master":"emiya_shirou",
 	"default_servant":"emiya",
 	"default_player_name_pattern":"玩家%d",
@@ -65,15 +66,18 @@ var default_player_name_pattern:String:
 #每个玩家都要一份独立的数据，不能共用同一个字典，否则各玩家的数值会互相串改
 #player_name 是玩家本人的名字，与御主名是两份数据：空串表示"还没命名"，
 #开局由 GameStart 按号位写入默认名；界面只显示这个字段，缺失时留空、不拿御主名顶替。
-func new_player_data() -> Dictionary:
-	return {
+func new_player_data(values: Dictionary = {}) -> Dictionary:
+	if values.is_empty():
+		var prepared := InitialResources.from_standard([])
+		if not prepared.ok:
+			push_error(prepared.error)
+			return {}
+		values = prepared.resources.values
+	var data := {
 	"player_name" : "",
 	"master" : null,
 	"servant" : null,
 	"command_spell" : [],
-	"magic" : BaseNumber.new(4),
-	"score" : BaseNumber.new(0),
-	"lives" : BaseNumber.new(1),
 	"deck" : [],
 	"discard" : [],
 	"hand_cards" : [],
@@ -112,13 +116,8 @@ func new_player_data() -> Dictionary:
 		"buffs" : [],
 		"others" : []
 		},
-	"command_spell_count" : BaseNumber.new(3),
-	# 令咒上限是玩家级可修改数据；通常为3，效果可以提高或降低。
-	"command_spell_limit" : BaseNumber.new(3),
 	#每局限一次效果的共享使用记录；只在效果实际完成后追加其英文效果名。
 	"used_once_effects" : [],
-	"play_limit" : BaseNumber.new(2),
-	"regular_play_min" : BaseNumber.new(2),
 	"can_draw_card" : true,
 	#行动结束的声明式前置条件（Array[String]）：由效果增减、ActionRules 按名字判定。
 	#空数组表示没有额外要求，与"规则数字不写死"同一原则：条件本身由数据声明
@@ -160,6 +159,9 @@ func new_player_data() -> Dictionary:
 	#螺湮城"仅将弃牌堆视为手牌"改这里；缺省就是手牌
 	"regular_play_zones" : ["hand_cards"]
 	}
+	for key in InitialResources.PLAYER_FIELDS:
+		data[key] = BaseNumber.new(values[key])
+	return data
 
 
 #玩家此刻的手牌上限：有玩家级覆盖用覆盖值，否则用全局规则值
@@ -198,9 +200,13 @@ func _initialize_player_templates(num:int) -> void:
 
 #公共重置先换代再清值；外层启动传入已验 context 时沿用同域，不二次换代。
 #成功只表示玩家数据重建；角色/runtime 绑定与规则开局仍由各自所有者显式完成。
-func reset_game_session(player_ids:Array, startup_context:Variant = null) -> Dictionary:
+func reset_game_session(player_ids:Array, startup_context:Variant = null, resources:InitialResources.Prepared = null) -> Dictionary:
 	# EM runtime 清理尚未域化：拒绝必须在成员清值/换代前。
 	if SessionGeneration.in_private_frame(): return {"ok":false, "context":null, "reason":&"unsupported_domain_runtime_cleanup"}
+	if resources == null:
+		var prepared := InitialResources.from_standard(player_ids)
+		if not prepared.ok: return {"ok":false,"context":null,"reason":prepared.error}
+		resources = prepared.resources
 	var context:SessionContext
 	if startup_context == null:
 		var generation:Dictionary = preload("res://scripts/system/session_generation.gd").begin_generation(&"GameData.reset_game_session")
@@ -217,7 +223,7 @@ func reset_game_session(player_ids:Array, startup_context:Variant = null) -> Dic
 		if not valid.ok:
 			return {"ok":false, "context":null, "reason":valid.reason}
 		context = startup_context
-	if not _reset_player_values(player_ids, context):
+	if not _reset_player_values(player_ids, context, resources):
 		return {"ok":false, "context":null, "reason":&"stale_session"}
 	#同域清理沿用本次捕获的原 context；失败原样传播，不再次换代或补票。
 	var cleanup:Dictionary = EffectManager.clear_runtime_in_context(context)
@@ -232,15 +238,21 @@ func reset_game_session(player_ids:Array, startup_context:Variant = null) -> Dic
 
 
 #内部同域清值：不能单独签发资格，清理回调换局后也不能继续重建另一域。
-func _reset_player_values(player_ids:Array, context:SessionContext) -> bool:
+func _reset_player_values(player_ids:Array, context:SessionContext, resources:InitialResources.Prepared) -> bool:
 	if not preload("res://scripts/system/session_generation.gd").validate_context(context).ok:
 		return false
 	player_data_library.clear()
 	ReplayChanges.track_container(player_data_library)
 	if not preload("res://scripts/system/session_generation.gd").validate_context(context).ok:
 		return false
+	for key in InitialResources.GLOBAL_FIELDS:
+		set(key, BaseNumber.new(resources.values[key]))
 	for id in player_ids:
-		player_data_library[id] = new_player_data()
+		var overrides: Dictionary = resources.per_player.get(id, {})
+		var data := new_player_data(resources.values.merged(overrides, true))
+		for key in ["hand_limit", "magic_limit"]:
+			if overrides.has(key): data[key] = BaseNumber.new(overrides[key])
+		player_data_library[id] = data
 	ReplayChanges.track_container(player_data_library)
 	player_num = player_ids.size()
 	player_max = player_ids.size()
@@ -248,6 +260,12 @@ func _reset_player_values(player_ids:Array, context:SessionContext) -> bool:
 
 
 func _ready():
+	var prepared := InitialResources.from_standard([])
+	if not prepared.ok:
+		push_error(prepared.error)
+		return
+	for key in InitialResources.GLOBAL_FIELDS:
+		set(key, BaseNumber.new(prepared.resources.values[key]))
 	setup_players()
 
 

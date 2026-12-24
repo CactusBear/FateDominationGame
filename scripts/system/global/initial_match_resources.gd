@@ -1,0 +1,68 @@
+extends RefCounted
+
+const GLOBAL_FIELDS := ["magic_limit", "hand_limit", "skill_zone_magic_limit"]
+const PLAYER_FIELDS := ["magic", "score", "lives", "command_spell_count", "command_spell_limit", "play_limit", "regular_play_min"]
+const MAX_EXACT := 9007199254740991
+const Defaults = preload("res://scripts/system/global/default_match_rules.gd")
+
+class Prepared:
+	var values: Dictionary
+	var per_player: Dictionary
+
+	func _init(shared: Dictionary, overrides: Dictionary) -> void:
+		values = shared
+		per_player = overrides
+
+
+static func from_standard(player_ids: Array, variant: Dictionary = {}) -> Dictionary:
+	return prepare(LoadHelper.get_data_dir().path_join("rulesets").path_join(Defaults.IDENTITY.ruleset + ".json"), player_ids, variant)
+
+static func prepare(path: String, player_ids: Array, variant: Dictionary = {}) -> Dictionary:
+	var parser := JSON.new()
+	if parser.parse(FileAccess.get_file_as_string(path)) != OK or not parser.data is Dictionary:
+		return _invalid(path, "无法读取标准规则 JSON")
+	var definition: Dictionary = parser.data
+	if definition.get("version") != 1 or definition.get("id") != Defaults.IDENTITY.ruleset:
+		return _invalid(path, "标准规则的格式或标识无效")
+	var defaults = definition.get("initial_resources")
+	var allowed := GLOBAL_FIELDS + PLAYER_FIELDS
+	if not defaults is Dictionary or defaults.size() != allowed.size() or not _valid_values(defaults, allowed):
+		return _invalid(path + ".initial_resources", "初始资源字段或整数值无效")
+	for key in variant:
+		if key not in ["initial_resources", "player_overrides"]: return _invalid(str(key), "未知开局配置字段")
+	var shared = variant.get("initial_resources", {})
+	if not shared is Dictionary or not _valid_values(shared, allowed):
+		return _invalid("initial_resources", "初始资源字段或整数值无效")
+	var values: Dictionary = defaults.merged(shared, true)
+	if not _valid_limits(values): return _invalid("initial_resources", "初始令咒或最低出牌数超出上限")
+	var overrides = variant.get("player_overrides", {})
+	if not overrides is Dictionary: return _invalid("player_overrides", "需要按席位 ID 索引的对象")
+	var per_player := {}
+	for key in overrides:
+		var location := "player_overrides.%s" % str(key)
+		var supplied = overrides[key]
+		if not key is String or not key.is_valid_int() or str(key.to_int()) != key or not player_ids.has(key.to_int()):
+			return _invalid(location, "席位 ID 未登记")
+		if not supplied is Dictionary or not _valid_values(supplied, PLAYER_FIELDS + ["magic_limit", "hand_limit"]):
+			return _invalid(location, "个人覆盖字段或整数值无效")
+		if not _valid_limits(values.merged(supplied, true)):
+			return _invalid(location, "初始令咒或最低出牌数超出上限")
+		per_player[key.to_int()] = supplied.duplicate()
+	return {"ok":true, "resources":Prepared.new(values, per_player)}
+
+
+static func _valid_values(values: Dictionary, allowed: Array) -> bool:
+	for key in values:
+		var value = values[key]
+		if key not in allowed or not (value is int or value is float): return false
+		if not is_finite(value) or absf(value) > MAX_EXACT or floor(value) != value: return false
+		if value < 0 and key != "score": return false
+	return true
+
+
+static func _valid_limits(values: Dictionary) -> bool:
+	return values.command_spell_count <= values.command_spell_limit and values.regular_play_min <= values.play_limit
+
+
+static func _invalid(field: String, reason: String) -> Dictionary:
+	return {"ok":false, "error":"%s: %s" % [field, reason]}

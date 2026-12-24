@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "standard",
+  "name": "标准规则",
+  "initial_resources": {
+    "magic": 4,
+    "score": 0,
+    "lives": 1,
+    "command_spell_count": 3,
+    "command_spell_limit": 3,
+    "magic_limit": 12,
+    "hand_limit": 3,
+    "skill_zone_magic_limit": 8,
+    "play_limit": 2,
+    "regular_play_min": 2
+  }
+}
