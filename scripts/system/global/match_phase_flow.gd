@@ -1,5 +1,7 @@
 extends RefCounted
 
+const MAX_LOOP_ITERATIONS := 4096
+
 static func prepare(value: Variant, phases: Array, path: String) -> Dictionary:
 	if value == null: return {"ok":true, "value":{}}
 	if not value is Dictionary or value.size() != 2 or not value.get("entry") is String or not value.get("nodes") is Dictionary:
@@ -23,6 +25,10 @@ static func prepare(value: Variant, phases: Array, path: String) -> Dictionary:
 				if node.size() != 5 or node.get("query") not in ["round", "active_players"] or not _threshold(threshold):
 					return _invalid(path, "%s 只读条件无效" % id)
 				links[id] = [node.get("if_true"), node.get("if_false")]
+			"loop":
+				if node.size() != 4 or not _threshold(node.get("count")) or node.count > MAX_LOOP_ITERATIONS:
+					return _invalid(path, "%s 循环次数无效" % id)
+				links[id] = [node.get("body"), node.get("next")]
 			"end":
 				if node.size() != 1: return _invalid(path, "%s 结束节点含未知字段" % id)
 				links[id] = []
@@ -43,38 +49,63 @@ static func prepare(value: Variant, phases: Array, path: String) -> Dictionary:
 	var incoming := {}
 	for id in links: incoming[id] = 0
 	for id in links:
-		for target in links[id]: incoming[target] += 1
-	pending = [value.entry] if incoming[value.entry] == 0 else []
+		for target in _unbounded_links(nodes[id], links[id]): incoming[target] += 1
+	pending = []
+	for id in incoming:
+		if incoming[id] == 0: pending.append(id)
 	var visited := 0
 	while not pending.is_empty():
 		var id = pending.pop_back()
 		visited += 1
-		for target in links[id]:
+		for target in _unbounded_links(nodes[id], links[id]):
 			incoming[target] -= 1
 			if incoming[target] == 0: pending.append(target)
 	if visited != nodes.size(): return _invalid(path, "存在未声明循环边界的回路")
 	return {"ok":true, "value":{"entry":value.entry,"nodes":nodes.duplicate(true),"phase_nodes":phase_nodes}}
 
 
+static func _unbounded_links(node: Dictionary, links: Array) -> Array:
+	return [links[1]] if node.type == "loop" else links
+
+
 static func next_phase(flow: Dictionary, phases: Array, current: int, round_number: int, active_players: int) -> int:
 	if flow.is_empty(): return current + 1
+	return traverse(flow, phases, current, round_number, active_players, {}).stage
+
+
+static func traverse(flow: Dictionary, phases: Array, current: int, round_number: int, active_players: int, state: Dictionary, checkpoint: Callable = Callable()) -> Dictionary:
 	var cursor: String = flow.entry
+	var counts: Dictionary = state.get("counts", {}).duplicate()
+	var last_loop: String = state.get("loop", "")
 	if current >= 0 and current < phases.size():
 		var id = flow.phase_nodes.get(phases[current].name)
-		if id == null: return phases.size()
+		if id == null: return {"stage":phases.size(), "counts":counts}
 		cursor = flow.nodes[id].next
-	for step in flow.nodes.size():
+	cursor = state.get("cursor", cursor)
+	while true:
 		var node: Dictionary = flow.nodes[cursor]
+		if checkpoint.is_valid() and not checkpoint.call():
+			return {"paused":true, "cursor":cursor, "counts":counts, "loop":last_loop,
+				"iteration":counts.get(cursor, counts.get(last_loop, 0))}
 		match node.type:
 			"stage":
 				for index in phases.size():
-					if phases[index].name == node.phase: return index
-				return phases.size()
+					if phases[index].name == node.phase: return {"stage":index, "counts":counts}
+				return {"stage":phases.size(), "counts":counts}
 			"condition":
 				var value := round_number if node.query == "round" else active_players
 				cursor = node.if_true if value >= node.minimum else node.if_false
-			"end": return phases.size()
-	return phases.size()
+			"loop":
+				last_loop = cursor
+				var iteration: int = counts.get(cursor, 0)
+				if iteration >= node.count:
+					cursor = node.next
+				else:
+					counts[cursor] = iteration + 1
+					cursor = node.body
+			"end": return {"stage":phases.size(), "counts":counts}
+			_: return {"stage":phases.size(), "counts":counts}
+	return {"stage":phases.size(), "counts":counts}
 
 
 static func _threshold(value: Variant) -> bool:

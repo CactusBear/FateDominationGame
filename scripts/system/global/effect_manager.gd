@@ -271,6 +271,8 @@ func resolve_player_id(player_id:int) -> int:
 func restore_transaction_state(state:Dictionary, context:SessionContext = null) -> bool:
 	return _rt().restore_transaction_state(state, context)
 func resume_runtime_guard() -> bool:
+	if not GameProgress.phase_flow_pending.is_empty():
+		return preload("res://scripts/system/global/match_phase_advance.gd").resume(GameProgress)
 	return _rt().mod_runtime_guard_runner.resume_runtime_guard()
 func rollback_root(root_effect:BaseEffect, reason:String) -> bool:
 	return _rt().mod_guard_transactions.rollback_root(root_effect, reason)
@@ -287,7 +289,11 @@ func runtime_guard_effect():
 func runtime_guard_root_effect():
 	return _rt().mod_guard_transactions.runtime_guard_root_effect()
 func runtime_guard_status() -> Dictionary:
-	return _rt().mod_runtime_guard_runner.runtime_guard_status()
+	var status: Dictionary = _rt().mod_runtime_guard_runner.runtime_guard_status()
+	var pending: Dictionary = GameProgress.phase_flow_pending
+	if not pending.is_empty() and not status.paused:
+		status.merge({"paused":true, "reason":"phase_flow_budget", "node":pending.cursor, "iteration":pending.iteration}, true)
+	return status
 func skip_runtime_guard() -> bool:
 	return _rt().mod_guard_transactions.skip_runtime_guard()
 func submit_active_choice(effect:BaseEffect, should_activate:bool) -> bool:

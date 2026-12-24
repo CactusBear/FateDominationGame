@@ -24,6 +24,8 @@ static func create() -> Dictionary:
 		"event_placements": [],
 		"phases": [],
 		"phase_flow": {},
+		"phase_flow_counts": {},
+		"phase_flow_pending": {},
 		"route_mode": ROUTE_MODE_PLAYER,
 		"route_max_steps": 0
 	}

@@ -298,21 +298,6 @@ static func phase_is_skipped(gp, round_num:int, phase_index:int) -> bool:
 		and names.has(str(gp.phases[phase_index].get("name", "")))
 
 
-static func advance_phase(gp, context: SessionContext) -> void:
-	const Graph = preload("res://scripts/system/global/match_phase_flow.gd")
-	var active_count := 0 if gp.phase_flow.is_empty() else GameDataManager.get_active_player_ids().size()
-	gp.current_phase_index = Graph.next_phase(gp.phase_flow, gp.phases, gp.current_phase_index, gp.current_round, active_count)
-	gp.current_phase_player_index = 0
-	gp.current_player_id = -1
-	while gp.current_phase_index < gp.phases.size() and phase_is_skipped(gp, gp.current_round, gp.current_phase_index):
-		record_skipped_phase(gp, gp.current_round, gp.current_phase_index)
-		gp.current_phase_index = Graph.next_phase(gp.phase_flow, gp.phases, gp.current_phase_index, gp.current_round, active_count)
-	if gp.current_phase_index >= gp.phases.size():
-		gp.end_round(context)
-		return
-	gp.begin_phase(context)
-
-
 # 跳过的阶段没有开始，留一条只展示的事实。跳过战斗时清空上一回合的战果。
 static func record_skipped_phase(gp, round_num:int, phase_index:int) -> void:
 	var phase_name: String = str(gp.phases[phase_index].get("name", ""))

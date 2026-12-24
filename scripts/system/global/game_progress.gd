@@ -2,6 +2,7 @@ extends Node
 
 const InitialStateCapture = preload("res://scripts/match/replay_initial_state.gd")
 const Flow = preload("res://scripts/system/global/game_progress_flow.gd")
+const PhaseAdvance = preload("res://scripts/system/global/match_phase_advance.gd")
 const DefaultRules = preload("res://scripts/system/global/default_match_rules.gd")
 
 var _model = SessionGeneration.ModelBacking.new({
@@ -179,6 +180,15 @@ var phases:Array:
 var phase_flow:Dictionary:
 	get: return _model.read(&"phase_flow", {})
 	set(value): _write_progress(&"phase_flow", value)
+
+var phase_flow_counts:Dictionary:
+	get: return _model.read(&"phase_flow_counts", {})
+	set(value): _write_progress(&"phase_flow_counts", value)
+
+var phase_flow_pending:Dictionary:
+	get: return _model.read(&"phase_flow_pending", {})
+	set(value): _write_progress(&"phase_flow_pending", value)
+
 
 #选路策略："player" 由玩家逐段选路，"auto" 由规则自动按总费用、步数、稳定边 ID 决胜
 var route_mode:String:
@@ -375,6 +385,8 @@ func _clear_progress_values(requires_confirm:bool, context:SessionContext) -> bo
 	_phase_end_running = false
 	_round_end_running = false
 	_round_start_state = {}
+	if not phase_flow_pending.is_empty(): phase_flow_pending = {}
+	if not phase_flow_counts.is_empty(): phase_flow_counts = {}
 	_battle_broadcast_pending = false
 	_battle_broadcast_confirmed = []
 	_deploy_time_points_dispatched = {}
@@ -521,15 +533,7 @@ func refresh_first_player(context:Variant = null):
 
 #阶段
 func advance_phase(source_context:Variant = null):
-	var context:SessionContext = _capture_progress_context(source_context)
-	if context == null:
-		return
-	if is_game_over or _phase_end_running or _battle_broadcast_pending:
-		return
-	if _phase_end_pending:
-		end_phase(context)
-		return
-	Flow.advance_phase(self, context)
+	PhaseAdvance.advance(self, source_context)
 
 
 # self_climax 适用于高潮日程指定回合中的个人阶段。
@@ -538,27 +542,7 @@ func is_climax_round() -> bool:
 
 
 func begin_phase(source_context:Variant = null):
-	var context:SessionContext = _capture_progress_context(source_context)
-	if context == null:
-		return
-	var phase = get_current_phase()
-	if phase.is_empty():
-		return
-	_phase_end_pending = false
-	_phase_end_dispatched = false
-	_phase_player_end_dispatched = false
-	#整个阶段内都成立的时点。高潮回合额外挂CLIMAX、非高潮回合挂NON_CLIMAX，
-	#成对派发让效果两边都能表达（"仅高潮"与"仅非高潮"）
-	#日志上下文：当前回合与阶段名，之后记的每一条事实都带上它
-	GameLog.set_context(current_round, str(phase.get("name", "")))
-	var phase_tps:Array = [TimePoints.DAY, TimePoints.PHASE, phase["mid"]]
-	phase_tps.append(TimePoints.CLIMAX if is_climax_round() else TimePoints.NON_CLIMAX)
-	TimePointChecker.set_phase_time_points(phase_tps, context)
-	if not _progress_context_valid(context):
-		return
-	var reveal := Callable(Flow, "begin_phase_events").bind(self, phase, context)
-	if not EffectManager.defer_until_runtime_guard_complete(reveal, context):
-		reveal.call()
+	PhaseAdvance.begin(self, source_context)
 
 #等待接口已涵盖发动、选牌、选位置及选玩家；执行中的管线也不能被阶段推进打断。
 func _effects_block_progress() -> bool:

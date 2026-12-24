@@ -199,20 +199,7 @@ static func record_broadcast_management(host, fact: Dictionary, stage: String) -
 
 
 static func guard_diagnostic(host) -> Dictionary:
-	var effect = EffectManager.runtime_guard_effect()
-	if effect == null:
-		return {}
-	var source = GetEffSourceCard.new().exec(effect)
-	var origin = EffectManager.runtime_guard_root_effect()
-	if source == null and origin != null and origin != effect:
-		source = GetEffSourceCard.new().exec(origin)
-	var pid:int = EffectManager.effect_fact_actor_id(effect)
-	var data:Dictionary = GameData.player_data_library.get(pid, {})
-	var source_name:String = source.get_shown_name() if source != null else EffectManager.effect_source_name(effect)
-	return {"player":pid, "player_name":str(data.get("player_name", "未归属玩家")),
-		"card":source_name if not source_name.is_empty() else "无来源卡牌",
-		"effect":effect.get_shown_name(), "can_restart":not host._restart_selection.is_empty(),
-		"can_skip":EffectManager.can_rollback_runtime_guard()}
+	return preload("res://scripts/net/authority/match_guard_diagnostic.gd").build(not host._restart_selection.is_empty())
 
 
 static func restart_guarded_match(host) -> bool:
@@ -277,6 +264,11 @@ static func continue_runtime_guard(host, peer: int, sequence: int, action:String
 	var audit = preload("res://scripts/match/match_journal.gd")
 	if not host.confirm_audit(): return host._reject("事务审计不可用，管理操作未确认")
 	var actor:int = host.observer_for(peer)
+	if action == "guard_continue" and before.reason == "phase_flow_budget" and host.recorder != null and host.recorder._recording:
+		var resumed = host._run_recorded_driver(action, [actor, peer, sequence])
+		if resumed != true: return host._reject("流程续行未能录制")
+		host._revision += 1
+		return true
 	var accepted:bool = false
 	if action == "guard_continue":
 		accepted = EffectManager.resume_runtime_guard()
