@@ -54,6 +54,9 @@ static func resume_after_load(r, target: String, maintenance: Callable) -> bool:
 				return false
 		if not verify_copy(r, target, prefix + [guard] + after, maintenance): return false
 		r.last_restore.resume_error = ""
+	if not preload("res://scripts/system/global/match_phase_advance.gd").restore_choice(GameProgress, r._context):
+		r.error = "流程待选状态与恢复的请求不一致"
+		return false
 	r._loaded_files.clear()
 	r.truncated = r.truncated or stopped_at > 0
 	return true

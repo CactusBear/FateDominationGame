@@ -3,6 +3,7 @@ extends RefCounted
 const Graph = preload("res://scripts/system/global/match_phase_flow.gd")
 const Budget = preload("res://scripts/match/rule_budget.gd")
 const Flow = preload("res://scripts/system/global/game_progress_flow.gd")
+const Choice = preload("res://scripts/system/global/match_phase_choice.gd")
 
 static func advance(gp, source_context: Variant) -> void:
 	var context: SessionContext = gp._capture_progress_context(source_context)
@@ -79,8 +80,27 @@ static func _select_phase(gp, context: SessionContext, active_count: int, checkp
 
 
 static func _resume_choice(gp, waiting: Dictionary, context: SessionContext) -> void:
-	const Choice = preload("res://scripts/system/global/match_phase_choice.gd")
 	var outcome := await Choice.request(gp, gp.phase_flow.nodes[waiting.cursor], context)
+	_continue_choice(gp, waiting, context, outcome)
+
+
+static func restore_choice(gp, context: SessionContext) -> bool:
+	var waiting: Dictionary = gp.phase_flow_pending
+	if not waiting.get("waiting", false): return true
+	var node = gp.phase_flow.get("nodes", {}).get(waiting.get("cursor"))
+	var choice: BaseEffect = EffectManager.waiting_effect
+	if not node is Dictionary or node.get("type") != "choice" or choice == null \
+			or choice._name != "progress:ask_player_option_choice" or choice._options.size() != node.options.size(): return false
+	_wait_restored_choice(gp, waiting, context, node, choice)
+	return true
+
+
+static func _wait_restored_choice(gp, waiting: Dictionary, context: SessionContext, node: Dictionary, choice: BaseEffect) -> void:
+	var idle: Dictionary = await gp.wait_progress_state({"ok":true,"completed":true,"context":context}, context)
+	if idle.ok: _continue_choice(gp, waiting, context, Choice.resolve(node, choice))
+
+
+static func _continue_choice(gp, waiting: Dictionary, context: SessionContext, outcome: Dictionary) -> void:
 	if not gp._progress_context_valid(context) or not is_same(gp.phase_flow_pending, waiting) or not outcome.ok: return
 	var state := waiting.duplicate()
 	state.erase("waiting")
