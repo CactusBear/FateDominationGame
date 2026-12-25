@@ -137,6 +137,12 @@ func _commit(actor:int, args:Dictionary) -> void:
 		_cancel("批准条件变化，原请求已取消")
 		_session._fail(actor, "批准条件变化，不能确认旧请求")
 		return
+	if not _session.recovery_state_path.is_empty() and not preload("res://server/scripts/server_room_worker_content.gd").retain_approval(_session.recovery_state_path.get_base_dir(), _preparation.validation):
+		_actor = 0
+		_stage = "error"
+		_session.reject_mode(_preparation.validation.mode_revision)
+		_status("无法保存房间批准内容，请检查房间存储目录", actor)
+		return
 	if not _session.apply_room_data(_preparation.validation, _mode):
 		var reason:String = _session.error
 		_actor = 0

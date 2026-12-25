@@ -135,14 +135,14 @@ func _ready() -> void:
 		if not session.load_recovery_state(recovery_state_path):
 			_fail("恢复文件无效，原档保留：" + session.error, stage)
 			return
-		root = isolated
 		config.settings = session.room.settings.duplicate(true)
+		var approved := WorkerContent.approved_root(config.directory, session.room_files)
 		var archive_data:String = preload("res://server/scripts/archive_restore_content.gd").root_for_files(config.directory,session.room_files)
-		if not archive_data.is_empty() and DirAccess.dir_exists_absolute(archive_data):
-			isolated = archive_data
-			root = isolated
+		if not approved.is_empty() and DirAccess.dir_exists_absolute(approved): isolated = approved
+		elif not archive_data.is_empty() and DirAccess.dir_exists_absolute(archive_data): isolated = archive_data
+		root = isolated
 		# 读取模式或加载规则之前，固定副本必须通过完整树和逐文件校验。
-		if not RecoveryPaths.tree(_directory, isolated, [20000]) or not preload("res://scripts/net/validation/room_data_validator.gd").new().validate(isolated, session.room_files, config.settings.get("game_mode", "standard")):
+		if not WorkerContent.matches_listing(_directory, isolated, session.room_files) or not preload("res://scripts/net/validation/room_data_validator.gd").new().validate(isolated, session.room_files, config.settings.get("game_mode", "standard")):
 			_fail("恢复固定数据副本缺失或校验失败", stage)
 			return
 	_room_id = config.id

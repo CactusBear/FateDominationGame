@@ -185,7 +185,7 @@ func _execute(control, request:Dictionary, local_solo:bool) -> Dictionary:
 	# 现有原子恢复仍验证逐文件固定数据快照、初始 seat_kinds、全部在线真人和最终 ACK。
 	var approved:Dictionary = session.decode_approved_data_snapshot(saved.get("approved_data_snapshot",{}))
 	var parsed_source:Dictionary = SaveFile.read(source,Callable(),lease)
-	if not approved.get("ok",false) or not parsed_source.ok or not preload("res://scripts/net/session/archive_rule_manifest.gd").matches_header(parsed_source.header,approved.snapshot.files): return rejection("approved_data_mismatch")
+	if not approved.get("ok",false) or not parsed_source.ok or not preload("res://scripts/net/session/archive_rule_manifest.gd").matches_header(parsed_source.header,approved.snapshot.files,parsed_source.files): return rejection("approved_data_mismatch")
 	if not safe_archive(source) or lease.sha256(source) != entry.archive_hash: return rejection("archive_changed")
 	if not control.restore_snapshot.is_valid() or not control.restore_transaction.is_valid(): return rejection("snapshot_callback_unavailable")
 	var receipt_path:String = control.directory.path_join("restore-authorized."+control.instance_id+"."+str(int(request.request_seq))+".json")

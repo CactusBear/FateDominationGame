@@ -182,9 +182,9 @@ func _begin_session_context(ids:Array, resources: RefCounted = null) -> SessionC
 
 
 ## 只创建安装存档所需的新会话；阵容、牌堆和进度由已重建的图提供。
-func begin_restore_session(ids:Array, assignments:Dictionary, order:Array) -> SessionContext:
+func begin_restore_session(ids:Array, assignments:Dictionary, order:Array, resources: RefCounted = null) -> SessionContext:
 	if _started or not _valid_roster(ids, assignments, ids if order.is_empty() else order): return null
-	_startup_context = _begin_session_context(ids)
+	_startup_context = _begin_session_context(ids, resources)
 	return _startup_context
 
 

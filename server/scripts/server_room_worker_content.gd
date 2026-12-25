@@ -5,6 +5,33 @@ extends RefCounted
 
 const RecoveryPaths = preload("res://server/scripts/recovery_path_safety.gd")
 const Modes = preload("res://scripts/system/match_mode_definition.gd")
+const Snapshot = preload("res://server/scripts/archive_content_snapshot.gd")
+const Content = preload("res://scripts/match/save_content.gd")
+
+static func approved_root(directory:String, files:Array) -> String:
+	var address := Snapshot.root_for_files(directory, files)
+	if address.is_empty(): return ""
+	return directory.path_join("approved").path_join(address.get_file()).path_join("validation-data")
+
+# 先原子发布校验副本，再让 apply_room_data 在最终目录逐文件重验并提交恢复清单。
+static func retain_approval(directory:String, task:RoomValidationTask) -> bool:
+	var target := approved_root(directory, task.approved_files)
+	if not RecoveryPaths.checked(directory, target, true): return false
+	if not DirAccess.dir_exists_absolute(target):
+		var source := task.directory.path_join("validation-data")
+		if not RecoveryPaths.tree(directory.path_join("preflight"), source, [20000]): return false
+		if DirAccess.make_dir_recursive_absolute(target.get_base_dir()) != OK: return false
+		if DirAccess.rename_absolute(source, target) != OK: return false
+	if not matches_listing(directory, target, task.approved_files): return false
+	task.directory = target.get_base_dir()
+	return true
+
+static func matches_listing(directory:String, root:String, files:Array) -> bool:
+	if not RecoveryPaths.tree(directory, root, [20000]): return false
+	var listing := Content.list_files(root)
+	var names := files.map(func(file): return file.path)
+	names.sort()
+	return listing.ok and listing.files == names
 
 # 专服建房时客户端还没有权威目录。优先标准模式，只有一个候选时也可唯一确定。
 static func bind_creation_mode(root: String, settings: Dictionary) -> bool:

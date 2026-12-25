@@ -466,13 +466,13 @@ func _save_truncated(target: String, records: Array, maintenance: Callable) -> b
 func _open_resumed(target: String, numbers, dictionaries: Dictionary, maintenance: Callable, prefix_change_entries: int) -> bool:
 	return preload("res://scripts/match/match_replay_resume.gd").open_resumed(self, target, numbers, dictionaries, maintenance, prefix_change_entries)
 
-# 只在表校验与私有重建通过后调用：关旧局、按文件头建新局；新局凭据交给来源恢复与统一安装。
-func _begin_loaded_session(header: Dictionary, archive: String) -> Variant:
+# 私有重建通过后，按档内资源建立恢复会话。
+func _begin_loaded_session(header: Dictionary, archive: String, resources:RefCounted) -> Variant:
 	_close_unchecked()
 	if not Journal.reset_audit_memory(): return null
 	var assignments = _prepare_session(header, archive)
 	if assignments == null: return null
-	var context:SessionContext = GameStart.begin_restore_session(header.players, assignments, header.order)
+	var context:SessionContext = GameStart.begin_restore_session(header.players, assignments, header.order, resources)
 	if context == null:
 		error = "存档未能建立恢复会话"
 		return null

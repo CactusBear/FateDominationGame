@@ -17,7 +17,8 @@ class Prepared:
 
 
 static func from_standard(player_ids: Array, variant: Dictionary = {}) -> Dictionary:
-	return prepare(LoadHelper.get_data_dir().path_join("rulesets").path_join(Defaults.IDENTITY.ruleset + ".json"), player_ids, variant)
+	# 局外玩家模板不依赖当前安装的对局包。
+	return prepare(LoadHelper.resolve_path(LoadHelper.DATA_DIR_NAME).path_join("rulesets").path_join(Defaults.IDENTITY.ruleset + ".json"), player_ids, variant)
 
 static func prepare(path: String, player_ids: Array, variant: Dictionary = {}) -> Dictionary:
 	var parser := JSON.new()

@@ -2,6 +2,7 @@ extends Node
 
 const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 const InitialResources = preload("res://scripts/system/global/initial_match_resources.gd")
+var _session_defaults := {}
 
 var _model = SessionGeneration.ModelBacking.new({
 	"player_num":7,
@@ -67,6 +68,7 @@ var default_player_name_pattern:String:
 #player_name 是玩家本人的名字，与御主名是两份数据：空串表示"还没命名"，
 #开局由 GameStart 按号位写入默认名；界面只显示这个字段，缺失时留空、不拿御主名顶替。
 func new_player_data(values: Dictionary = {}) -> Dictionary:
+	if values.is_empty() and not SessionGeneration.in_private_frame(): values = _session_defaults
 	if values.is_empty():
 		var prepared := InitialResources.from_standard([])
 		if not prepared.ok:
@@ -247,6 +249,7 @@ func _reset_player_values(player_ids:Array, context:SessionContext, resources:In
 		return false
 	for key in InitialResources.GLOBAL_FIELDS:
 		set(key, BaseNumber.new(resources.values[key]))
+	_session_defaults = resources.values.duplicate()
 	for id in player_ids:
 		var overrides: Dictionary = resources.per_player.get(id, {})
 		var data := new_player_data(resources.values.merged(overrides, true))
@@ -298,6 +301,7 @@ func release_game_objects() -> void:
 	# D cleanup 不得碰 L 的 Load*/EM/static 池。
 	if SessionGeneration.in_private_frame(): return
 	preload("res://scripts/system/session_generation.gd").invalidate_generation(&"GameData.release_game_objects")
+	_session_defaults = {}
 	# 先解除恢复图的全局使用关系，再断环；原地图根交回既有重置流程。
 	if not preload("res://scripts/match/replay_install_lifetime.gd").detach_for_cleanup(): return
 	GameLog.reset()

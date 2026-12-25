@@ -91,9 +91,10 @@ func _open_archive(source:String) -> bool:
 		error = installed.error
 		return false
 	_source_data = installed.dir
-	var declared_mode:String = prepared.match_choice.selection
-	# 只用于启动空大厅；恢复直接采用档内阵容，绝不重新运行这个模式。
-	var settings:Dictionary = {"selection_mode":declared_mode,"capacity":seats.capacity,"minimum":1,"ai_count":seats.ai_count,"spectator_limit":0}
+	var choice:Dictionary = prepared.match_choice
+	# 空大厅按档内模式校验内容，恢复直接采用档内阵容，不重新选人。
+	var settings:Dictionary = {"game_mode":choice.mode,"selection_mode":choice.selection,
+		"capacity":seats.capacity,"minimum":1,"ai_count":seats.ai_count,"spectator_limit":0}
 	session = Session.new()
 	if not session.configure_identity(identity_path,"local_player","本机玩家"):
 		error = session.error

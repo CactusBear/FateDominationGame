@@ -19,11 +19,12 @@ static func _failure(message: String) -> Dictionary:
 
 static func resolve(header: Dictionary, jsons: Dictionary) -> Dictionary:
 	if not header.has("match_choice"):
-		return resolve_selection(jsons, "", true)
+		return _legacy(jsons, "", true)
 	var saved = header.match_choice
 	if not saved is Dictionary or not saved.get("selection") is String or saved.selection.is_empty():
 		return _failure("存档头 match_choice.selection 缺失或无效，请检查存档来源")
-	var expected := resolve_mode(jsons, saved.get("mode", "standard"), saved.selection, header.get("players", []).size(), header.get("assignments", {}), true)
+	if not header.get("players") is Array or not header.get("assignments") is Dictionary: return _failure("存档阵容无效")
+	var expected := resolve_mode(jsons, saved.get("mode"), saved.selection, header.players.size(), header.assignments, true)
 	if not expected.ok: return expected
 	for key in expected.value:
 		if not saved.get(key) is String or saved[key] != expected.value[key]:
@@ -59,12 +60,27 @@ static func build(path: String, engine: String, content: Dictionary, start: Dict
 	return {"ok":true,"value":header,"definition":selected.get("definition", {})}
 
 
+static func _legacy(jsons: Dictionary, selection: String, implicit: bool) -> Dictionary:
+	for path in jsons:
+		if path.begins_with("game_modes/") or (path.begins_with("maps/") and path != "maps/fuyuki.json") or (path.begins_with("rulesets/") and path != "rulesets/standard.json"):
+			return _failure("旧档不能唯一确定原版模式，请检查 match_choice 和依赖")
+	if not jsons.has("maps/fuyuki.json") or not jsons.has("rulesets/standard.json"): return _failure("旧档缺少原版地图或规则")
+	var original := resolve_selection(jsons, selection, implicit)
+	if not original.ok: return original
+	var rules = JSON.parse_string(jsons["rulesets/standard.json"].get_string_from_utf8())
+	if not rules is Dictionary: return _failure("旧档标准规则无效")
+	var prepared := preload("res://scripts/system/global/initial_match_resources.gd").prepare_definition(rules, "rulesets/standard.json", [], {}, original.value.ruleset)
+	if not prepared.ok: return prepared
+	var issue := preload("res://scripts/system/map_card_references.gd").check_snapshot(jsons)
+	if not issue.is_empty(): return _failure(issue)
+	original.definition = prepared
+	return original
+
+
 static func resolve_mode(jsons: Dictionary, mode_id: Variant, selection: String, player_count: int, assignments: Dictionary = {}, restoring := false) -> Dictionary:
 	if not mode_id is String: return _failure("对局模式标识无效")
 	if restoring and mode_id == "standard" and not jsons.has("game_modes/standard.json"):
-		var issue := preload("res://scripts/system/map_card_references.gd").check_snapshot(jsons)
-		if not issue.is_empty(): return _failure(issue)
-		return resolve_selection(jsons, selection)
+		return _legacy(jsons, selection, false)
 	var selected := preload("res://scripts/system/match_mode_definition.gd").resolve_snapshot(jsons, mode_id, player_count)
 	if not selected.ok: return selected
 	var mode: Dictionary = selected.mode
