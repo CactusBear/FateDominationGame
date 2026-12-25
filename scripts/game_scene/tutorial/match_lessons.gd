@@ -1,15 +1,17 @@
 extends RefCounted
 
 const First = preload("res://scripts/game_scene/tutorial/first_round.gd")
-const SPELL := ["令咒  /  关键时机再用", "行动阶段查看右下令咒。普通令咒可补 4 魔力、强化本战并在获胜后多拿战果，或从战场强制移动。看清次数与条件再选。"]
-const SKILL := ["技能  /  门槛和费用", "技能区的牌通常要有 8 魔力才可常规打出，实际支付看预览。金框也可能提示可发动的能力。点亮的效果按钮可查看选择。"]
+const Diagrams = preload("res://scripts/game_scene/tutorial/tutorial_diagrams.gd")
+const Targets = preload("res://scripts/game_scene/tutorial/battle_target_resolver.gd")
+const SPELL := ["行动阶段 · 令咒", "每枚普通令咒只能用一次。可补 4 魔力、从战场移走，或让合计威力 +2 并在获胜时额外得 2 战果。"]
+const SKILL := ["技能区 · 门槛和费用", Diagrams.SKILL]
 const ORDER := ["触发后，谁先结算？", "被动效果满足条件会自动处理。可选效果先决定是否发动、支付费用。同批通常按顺位询问，结算时优先级数值小的先处理，同级再看顺位。"]
 const POWER := ["威力  /  先看单牌", "从基本威力开始算单牌修正，再计地利并合计，最后处理合计威力修正与指定值。例如两张牌威力 3 和 4，地利 1，无其他变化时合计 8。"]
 const SCORE := ["战果  /  先找胜者", "有资格者比合计威力。单人通常只拿事件战果。多人争夺时，深山町通常另加 2，新都另加 3。并列胜者平分，分别向上取整。"]
-const TIE := ["决胜  /  看深山町", "通常由仍在场且累计战果最高的人夺杯。并列第一者中，恰有一人赢下本回合深山町则该人胜，否则圣杯溢出，全员判负。特殊效果可改写胜负。"]
-const PROMPT := ["发动  /  两种询问", "「稍后」只收起提醒，仍要在能力可用时发动。「确认发动」会按提示支付费用，「放弃」会跳过这次机会。没有放弃按钮时按要求完成选择。"]
+const TIE := ["终局同分 · 看深山町", Diagrams.TIE]
+const PROMPT := ["现在发动能力吗？", "先看费用和目标。「稍后」只收起提醒，想用就要在可用阶段内发动。"]
 const CLIMAX := ["高潮  /  地点受限", "例如「身处地狱之门」禁止部署或进入新都和侦察，魔术工房仅限一人部署。点左侧局势牌查看本回合的实际限制。"]
-const CUTOFF := ["淘汰  /  留意战果榜", "通常在第 8、9、10 回合结束效果处理后，分别看在场第 4、3、2 名。低于该战果才会被淘汰，同分都留下。效果可能让人免于淘汰。"]
+const CUTOFF := ["淘汰 · 留意战果榜", Diagrams.CUTOFF]
 const REFERENCE := [
 	SPELL, SKILL, PROMPT,
 	ORDER,
@@ -26,6 +28,61 @@ const PRACTICE := {
 	3: SKILL, 4: SPELL, 5: ORDER, 6: POWER,
 	7: ["准备迎接淘汰", "点右上「战果榜」，比较你和仍在场第 4 名的战果。下回合结束时通常会第一次淘汰。"],
 }
+
+static func my_area(view: Dictionary) -> Dictionary:
+	var location = Targets.my_player(view).get("location", 0)
+	for area in view.get("areas", []):
+		for seat in area.get("locations", []):
+			if seat.id == location: return area
+	return {}
+
+static func stakes(view: Dictionary) -> String:
+	var turn := int(view.get("round", 0))
+	if turn == view.get("state", {}).get("total_rounds", 11):
+		return "最后一回合，通常由在场战果最高者夺杯。" + Diagrams.TIE
+	# 标准教学局的提示，不据此判定实际出局者。
+	if turn == 7: return "下回合末首次淘汰。先看战果榜，比较你和在场第 4 名的战果。"
+	if turn in [8, 9, 10]:
+		return "本回合末，战果低于在场第 %d 名通常会被淘汰，同分保留。" % {8: 4, 9: 3, 10: 2}[turn]
+	return ""
+
+static func phase_end(view: Dictionary, effects: Array) -> Array:
+	var me := Targets.my_player(view)
+	var area := my_area(view)
+	var title := "点「结束阶段」交给下一位玩家"
+	var tip := "先确认没有要发动的能力。"
+	match view.get("phase"):
+		"prepare":
+			var name := str(view.get("situation", {}).get("name", ""))
+			title = "查看左侧局势，读完点「结束阶段」" if name.is_empty() else "查看《%s》，读完点「结束阶段」" % name
+			tip = "手牌通常补到 3 张。局势牌右上绿阵是全员回复量，正文会改变本回合规则。"
+			if me.has_all(["magic", "magic_limit"]):
+				tip += "\n你的魔力为 %s / %s，超出上限的部分不保留。" % [BaseNumber.display_text(me.magic), BaseNumber.display_text(me.magic_limit)]
+			if not stakes(view).is_empty(): tip = stakes(view)
+		"outpost":
+			title = "已部署到%s，点「结束阶段」" % area.get("name", "所选地点")
+			if area.has("score"):
+				tip = "当前地利为 %s。只有直接部署才能取得席位地利，移动离开就会失去。" % BaseNumber.display_text(me.get("power_breakdown", {}).get("location_benefit", 0))
+			elif area.get("name") == "魔术工房":
+				tip = "工房在部署时补魔力。留在这里不参加战斗，想争战果可在行动阶段出牌前移动。"
+		"action":
+			tip = "普通攻击牌回合末通常进弃牌堆，技能牌明置回到技能区。"
+			if me.get("command_spell_count", 0) > 0:
+				title = "要用令咒吗？不用就点「结束阶段」"
+				tip = SPELL[1]
+		"battle":
+			title = "检查战斗阶段能力，再点「结束阶段」"
+			if area.has("score"):
+				tip = "合计威力 %s，已含地利。同战场未败北者中，威力最高者胜。" % BaseNumber.display_text(me.get("total_power", 0))
+			elif area.get("name") == "侦察": tip = "侦察不比威力，战斗结算时通常获得 2 战果。"
+			elif area.get("name") == "魔术工房": tip = "工房不比威力，也不发战场奖励战果。可以在战报里查看其他战场。"
+	for effect in effects:
+		if not effect is Dictionary: continue
+		var label := str(effect.get("label", "")).split("\n")[0]
+		if label.is_empty() or label == "令咒": continue
+		tip += "\n可查看「%s」的发动条件。" % label.left(24)
+		break
+	return [title, tip]
 
 static func hint(view: Dictionary, actions: Dictionary, pending: Dictionary, group: Dictionary) -> Array:
 	var me := {}
@@ -98,17 +155,18 @@ static func _report(view: Dictionary) -> Array:
 		var r: Dictionary = results[area]
 		if not r.players.has(pid): continue
 		var earned = r.score_gained.get(str(pid), 0)
-		var title := "%s  ·  获得 %s 战果" % [area, earned]
-		var body := "这里不比较威力。"
+		var title := "%s · 战果变化 %s" % [area, BaseNumber.display_text(earned)]
+		var body := "这里不比威力。" if area != "侦察" else "侦察在战斗结算时发放战果，无需比较威力。"
 		if r.needs_win:
 			var power = r.powers.get(str(pid), {}).get("total")
-			body = "你的威力 %s，最高 %s。" % [power, r.highest_power] if power != null else "你未参与威力比较。"
-			body += "事件 %s，竞争 %s。" % [r.event_score, r.competition_score]
-			if r.winners.size() > 1: body += "并列胜者平分，向上取整。"
-			elif r.winners.has(pid): body += "你赢下了这场战斗。"
-			elif not r.get("effective_players", []).has(pid): body += "你没有争胜资格。"
-			else: body += "你未赢下这个战场。"
-		return [title, body + "读完点「继续」，稍后可查日志。"]
+			if not r.get("effective_players", []).has(pid): body = "你未参与争胜。【败北】时即使威力最高也不能赢。"
+			elif not r.winners.has(pid): body = "你未赢下战场。你的威力 %s，最高 %s。" % [power, r.highest_power]
+			elif r.players.size() == 1: body = "无人交战，你仍算获胜，但没有战场奖励战果。"
+			elif r.winners.size() > 1: body = "你和其他胜者平分战果，各自向上取整。"
+			elif power != null and power == r.highest_power: body = "你的合计威力 %s，本战场最高。" % power
+			else: body = "你赢下了这场战斗。"
+			body += "\n战场共 %s 战果（事件 %s，奖励 %s）。" % [r.total_score, r.event_score, r.competition_score]
+		return [title, body + "点「继续」。"]
 	return ["读战报", "滚动查看各战区的威力与战果。按提示点「继续」，之后也可以从右上「日志」查看。"]
 
 static func _ending(view: Dictionary, me: Dictionary) -> Array:

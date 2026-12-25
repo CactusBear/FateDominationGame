@@ -8,19 +8,24 @@ const Spotlight = preload("res://scripts/game_scene/tutorial/spotlight_overlay.g
 const Targets = preload("res://scripts/game_scene/tutorial/battle_target_resolver.gd")
 const Steps = preload("res://scripts/game_scene/tutorial/battle_step_builder.gd")
 const First = preload("res://scripts/game_scene/tutorial/first_round.gd")
+const RuleDiagramOverlay = preload("res://scripts/game_scene/tutorial/rule_diagram_overlay.gd")
+const TutorialDiagrams = preload("res://scripts/game_scene/tutorial/tutorial_diagrams.gd")
+const Lessons = preload("res://scripts/game_scene/tutorial/match_lessons.gd")
 
-const OBSTRUCTIONS := ["HoverZoom", "HoverDesc", "LogBrowser", "CardBrowser", "ModalLayer/OpponentDrawer", "ModalLayer/PauseMenu"]
+const OBSTRUCTIONS := ["HoverDesc", "LogBrowser", "CardBrowser", "CardModificationHistory", "ModalLayer/OpponentDrawer", "ModalLayer/PauseMenu", "ModalLayer/EffectResult"]
 const COMPLETABLE := ["deploy", "move", "cards", "tactical_confirm", "pending_location", "pending_active", "pending_player", "pending_card", "pending", "broadcast", "end"]
 
 var board: Control
 var source
 var guide_panel: Control
 var _overlay: Spotlight
+var _diagram: Control
+var _diagram_button: Button
+var _face := preload("res://scripts/game_scene/tutorial/card_face_guide.gd").new()
 var _step_id := "idle"
 var _last_step_id := ""
-var _alt_tip_dismissed := false
-var _alt_used_once := false
-var _alt_zoom_seen := false
+var _read_card := false
+var _saw_hand_face := false
 var _help_open := false
 var _last_blocking := false
 
@@ -37,10 +42,69 @@ func setup(owner: Control, reference_panel: Control = null) -> void:
 	_overlay.skip_requested.connect(_on_skip_requested)
 	_overlay.help_toggled.connect(_on_help_toggled)
 	add_child(_overlay)
+	add_child(_face)
+	_diagram = RuleDiagramOverlay.new()
+	_diagram.name = "BattleRuleDiagrams"
+	_diagram.visible = false
+	_diagram.closed.connect(_on_diagram_closed)
+	add_child(_diagram)
+	_create_diagram_button()
 	if source != null and not source.changed.is_connected(_refresh):
 		source.changed.connect(_refresh)
 	set_process(true)
 	set_process_input(true)
+	_refresh()
+
+func _create_diagram_button() -> void:
+	_diagram_button = Button.new()
+	_diagram_button.name = "TutorialDiagramButton"
+	_diagram_button.text = "图解规则"
+	_diagram_button.focus_mode = Control.FOCUS_NONE
+	_diagram_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_diagram_button.custom_minimum_size = Vector2(98, 34)
+	_diagram_button.add_theme_font_override("font", preload("res://assets/fonts/JiangChengJianRenHei.ttf"))
+	_diagram_button.add_theme_font_size_override("font_size", 15)
+	_diagram_button.add_theme_color_override("font_color", Color("f3d594"))
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.05, 0.07, 0.12, 0.92)
+	st.border_color = Color("cfa963")
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(8)
+	st.content_margin_left = 10
+	st.content_margin_right = 10
+	st.content_margin_top = 4
+	st.content_margin_bottom = 4
+	_diagram_button.add_theme_stylebox_override("normal", st)
+	var st_h := st.duplicate() as StyleBoxFlat
+	st_h.bg_color = Color(0.11, 0.14, 0.22, 0.98)
+	st_h.border_color = Color("ffe29f")
+	_diagram_button.add_theme_stylebox_override("hover", st_h)
+	_diagram_button.position = Vector2(16, 152)
+	_diagram_button.z_index = 2
+	_diagram_button.pressed.connect(open_rule_diagrams)
+	add_child(_diagram_button)
+
+func open_rule_diagrams() -> void:
+	if _diagram == null or source == null:
+		return
+	_overlay.clear_step()
+	_last_blocking = false
+	_face.hide()
+	_diagram_button.hide()
+	_diagram.show_slides(TutorialDiagrams.review(), "返回对局")
+
+func _fit_diagram_button() -> void:
+	if _diagram_button == null:
+		return
+	var rail := board.get_node_or_null("SituationRail") as Control
+	var target_x := 16.0
+	var target_y := 184.0
+	if rail != null and rail.is_visible_in_tree():
+		target_x = 12.0
+		target_y = maxf(152.0, rail.position.y - _diagram_button.size.y - 10.0)
+	_diagram_button.position = Vector2(target_x, target_y)
+
+func _on_diagram_closed(_completed: bool) -> void:
 	_refresh()
 
 func set_help_open(opened: bool) -> void:
@@ -57,33 +121,30 @@ func _on_help_toggled() -> void:
 
 func _on_skip_requested() -> void:
 	if _step_id == "intro_cards":
-		_alt_tip_dismissed = true
-		_overlay.show_feedback("✓ 随时可按住 Alt 划过卡牌快速放大查看", 1.5)
+		_read_card = true
 	_refresh()
 
 func _process(_delta: float) -> void:
 	if not is_inside_tree() or not is_instance_valid(board):
 		return
-	var hz := board.get_node_or_null("HoverZoom") as Control
-	var zoom_visible := hz != null and hz.is_visible_in_tree()
-	if _step_id == "intro_cards" and not _alt_used_once:
-		if zoom_visible and Input.is_key_pressed(KEY_ALT):
-			_alt_zoom_seen = true
-		elif _alt_zoom_seen and not Input.is_key_pressed(KEY_ALT):
-			_alt_used_once = true
-			_alt_tip_dismissed = true
-			_overlay.show_feedback("✓ 学会看牌了！随时按住 Alt 划过牌面可即时放大", 1.8)
 	_refresh()
 
 func _refresh() -> void:
 	if not is_inside_tree() or not is_instance_valid(board) or source == null or _overlay == null:
 		return
-	if _has_obstruction() or (_help_open and is_instance_valid(guide_panel) and guide_panel.is_visible_in_tree()):
+	_fit_diagram_button()
+	if _diagram.is_active(): return
+	var zooming: bool = board.get_node("HoverZoom").is_visible_in_tree()
+	var blocked := _has_obstruction() or (_help_open and is_instance_valid(guide_panel) and guide_panel.is_visible_in_tree())
+	_diagram_button.visible = not blocked and not zooming and not board.get_node("BattleBroadcast").visible and not board.get_node("ModalLayer/TacticalConfirm").visible and source.read_pending().is_empty()
+	_face.visible = not blocked and zooming
+	if blocked:
 		_overlay.clear_step()
 		_last_blocking = false
 		return
 	var view: Dictionary = source.read_view()
 	if view.is_empty():
+		_face.hide()
 		_overlay.clear_step()
 		_last_blocking = false
 		return
@@ -110,14 +171,17 @@ func _refresh() -> void:
 	if board.get_node("ModalLayer/TacticalConfirm").is_visible_in_tree():
 		_apply_built(Steps.build_tactical_confirm(board, _overlay, _help_open))
 		return
-	_handle_turn_actions(view)
+	var kind := _face.sync(board, view) if zooming else ""
+	if zooming and (_step_id not in ["cards", "intro_cards"] or kind not in ["attack", "skill"]):
+		_overlay.clear_step()
+		_last_blocking = false
+		return
+	_handle_turn_actions(view, kind)
 
 func _has_obstruction() -> bool:
 	for path in OBSTRUCTIONS:
 		var node := board.get_node_or_null(path) as Control
 		if node != null and node.is_visible_in_tree():
-			if path == "HoverZoom" and _step_id in ["cards", "intro_cards"]:
-				continue
 			return true
 	# 退出/保存投票层或原生存档/退出确认弹窗可见时，立刻让出输入与遮罩，避免教程拦截“知道了/退出/取消”
 	var save_exit_ui = board.get("_save_exit_ui")
@@ -135,7 +199,7 @@ func _has_obstruction() -> bool:
 			return true
 	return false
 
-func _handle_turn_actions(view: Dictionary) -> void:
+func _handle_turn_actions(view: Dictionary, zoom_kind: String) -> void:
 	var actions: Dictionary = source.read_actions()
 	var turn := int(view.get("round", 1))
 	var phase := str(view.get("phase", ""))
@@ -144,23 +208,27 @@ func _handle_turn_actions(view: Dictionary) -> void:
 		return
 
 	var deploy: Array = actions.get("deploy_areas", [])
-	if turn == 1 and not _alt_tip_dismissed and not deploy.is_empty():
+	if _saw_hand_face and zoom_kind.is_empty(): _read_card = true
+	if turn == 1 and not _read_card and not deploy.is_empty():
 		var hand_rects := Targets.all_hand_rects(board, _overlay)
 		if not hand_rects.is_empty():
-			var pass_intro := hand_rects.duplicate()
-			var toast_node := board.get_node_or_null("Toast") as Control
-			if toast_node != null and toast_node.is_visible_in_tree():
-				pass_intro.append(_overlay.rect_in_overlay(toast_node, 0.0))
-			var hz_intro := board.get_node_or_null("HoverZoom") as Control
+			var pass_intro := Targets.with_browse_controls(board, _overlay, hand_rects)
 			var lit_intro: Array = []
-			if hz_intro != null and hz_intro.is_visible_in_tree():
-				lit_intro.append(_overlay.rect_in_overlay(hz_intro, 4.0))
+			var title := "把鼠标停在下方一张牌上，或按住 Alt 划过"
+			var text := "先看这张牌要花多少魔力，再看它能提供多少威力。放大后，图上会标出这两处。"
+			if not zoom_kind.is_empty():
+				var slot := board.get("_hover_zoom_source") as Control
+				_saw_hand_face = _saw_hand_face or board.get_node("Hand").is_ancestor_of(slot)
+				var zoom_rect := _overlay.rect_in_overlay(board.get_node("HoverZoom"), 4.0)
+				lit_intro.append(zoom_rect.grow_individual(150, 0, 150, 0))
+				pass_intro.append(zoom_rect)
+				title = "《%s》 · 绿阵看费用，剑徽看基本威力" % slot.get_meta("zoom_title")
+				text = TutorialDiagrams.SKILL if zoom_kind == "skill" else "左上角是属性。对照局势和事件，看这张牌能否获得威力加成。"
+				text += "\n松开 Alt，右键点大图看说明。移开鼠标后去部署。"
 			_commit_step("intro_cards", {
-				"badge": "欢迎来到战场 · 先学会看牌",
-				"title": "欢迎进入冬木战场！先试试按住 Alt 放大看看手牌吧",
-				"body": "操作小技巧：按住【Alt】划过下方任意手牌（或悬停 1 秒）即可弹出高清大图；松开 Alt 后右键大图还能打开完整效果文字。左上局势牌、场中事件牌同样适用！试完松开 Alt 或点右上「知道了，去部署」继续。",
+				"badge": "前哨 · 先看牌", "title": title, "body": text,
 				"focus_rects": hand_rects, "lit_rects": lit_intro, "pass_rects": pass_intro,
-				"dim": true, "show_skip": true, "skip_label": "知道了，去部署",
+				"dim": true, "show_skip": true, "skip_label": "去部署",
 				"show_help": false, "help_active": _help_open, "anchor": "auto" if not lit_intro.is_empty() else "above_focus",
 				"top_safe": 240.0,
 			}, true)
@@ -204,8 +272,8 @@ func _handle_turn_actions(view: Dictionary) -> void:
 			pass_list.append(_overlay.rect_in_overlay(end_btn, 6.0))
 		_commit_step("move", {
 			"badge": "第 %d 回合 · 移动" % turn,
-			"title": "想转换阵地吗？点发光战区移动，或点「结束阶段」留守",
-			"body": "移动规则：可移动到【%s】（括号内为魔力消耗）。沿工房→深山町→新都→侦察单向移动；去【侦察】虽无战斗竞争，但结算可稳拿 2 战果。不想移动直接点右下「结束阶段」。" % First.destinations(view, move_targets, move_costs),
+			"title": "点卷轴移动，或点「结束阶段」留在原地",
+			"body": "括号里是移动所需的魔力。%s。移动后不获得新席位的地利。" % First.destinations(view, move_targets, move_costs),
 			"focus_rects": move_info.focus, "pass_rects": Targets.with_browse_controls(board, _overlay, pass_list),
 			"dim": false, "show_help": false, "help_active": _help_open, "anchor": "bottom",
 		}, false)
@@ -214,31 +282,23 @@ func _handle_turn_actions(view: Dictionary) -> void:
 	var end_button := board.get_node_or_null("Ops/EndButton") as Button
 	if end_button != null and end_button.is_visible_in_tree() and not end_button.disabled and bool(actions.get("can_end", false)):
 		var end_rect := _overlay.rect_in_overlay(end_button, 8.0)
-		var pass3: Array = [end_rect]
-		pass3.append_array(Targets.effect_source_rects(board, _overlay, Targets.all_effect_ids(effects)))
-		var title := "做得很好！点右下「结束阶段」继续吧"
-		var tip := "教学模式不会替你自动跳阶段——确认没有想发动的能力后，点击右下「结束阶段」把行动权交给下一位玩家。"
-		var badge := "第 %d 回合 · 结束阶段" % turn
+		var allowed: Array = [end_rect]
+		var lit := Targets.effect_source_rects(board, _overlay, Targets.all_effect_ids(effects))
+		var tip := Lessons.phase_end(view, effects)
+		if phase in ["action", "battle"]:
+			lit.append_array(Targets.all_hand_rects(board, _overlay))
+			for group_node in board._play_group_nodes():
+				if group_node.is_visible_in_tree():
+					lit.append(_overlay.rect_in_overlay(group_node, 4.0))
 		if phase == "prepare":
-			badge = "第 %d 回合 · 准备阶段" % turn
-			title = "欢迎来到第 %d 回合！先认识一下【准备阶段】" % turn if turn == 1 else "第 %d 回合开始啦，检查本回合局势与手牌吧" % turn
-			var sit_name := str(view.get("situation", {}).get("name", ""))
-			var sit_note := ("（当前局势「%s」，可按住 Alt 查看其具体效果）" % sit_name) if not sit_name.is_empty() else ""
-			tip = ("准备规则：每回合开始会翻开左侧【局势牌】并补齐手牌，同时发放基础魔力%s。点顶部头像可看任意玩家详情，准备就绪就点右下「结束阶段」进入前哨部署！" % sit_note) if turn == 1 else "每回合准备阶段都会翻开新局势并补牌。你可以先按住 Alt 看看左侧新局势牌，再点右下「结束阶段」。"
-		elif phase == "outpost":
-			badge = "第 %d 回合 · 前哨完成" % turn
-			title = "落子完成！点右下「结束阶段」进入行动出牌"
-			tip = "你已经顺利入驻战区并获得了对应收益（魔术工房补魔 / 战场抢占先手席位）。确认无其他前哨能力要发动后，点击右下「结束阶段」吧。"
-		elif phase == "battle":
-			badge = "第 %d 回合 · 战斗阶段" % turn
-			title = "战斗即将打响！确认无额外能力后点「结束阶段」"
-			tip = "战斗结算规则：按各战区【威力总和】决出胜者。深山町竞争 +2 战果、新都竞争 +3 战果（2 人及以上参战计竞争，最高威力并列向上取整均分），另加事件牌战果。不想再发动令咒或技能，就点右下「结束阶段」观看结算吧！"
-		elif not effects.is_empty() and effects[0] is Dictionary:
-			tip = "本阶段常规操作已完成！你还可以触发左下或手牌高亮的「%s」（例如令咒补魔/强化），或者直接点右下「结束阶段」结束本阶段。" % str(effects[0].get("label", "能力"))
+			for path in ["SituationRail", "Situation", "Top/Center"]:
+				var node := board.get_node_or_null(path) as Control
+				if node != null and node.is_visible_in_tree(): lit.append(_overlay.rect_in_overlay(node))
+		allowed.append_array(lit)
 		_commit_step("end", {
-			"badge": badge, "title": title, "body": tip,
-			"focus_rects": [end_rect], "pass_rects": Targets.with_browse_controls(board, _overlay, pass3),
-			"dim": turn == 1, "show_help": false, "help_active": _help_open, "anchor": "auto",
+			"badge": "第 %d 回合 · %s" % [turn, board.PHASE_NAMES.get(phase, "")], "title": tip[0], "body": tip[1], "lit_rects": lit,
+			"focus_rects": [end_rect], "pass_rects": Targets.with_browse_controls(board, _overlay, allowed),
+			"dim": turn == 1 and phase not in ["action", "battle"], "show_help": false, "help_active": _help_open, "anchor": "auto", "top_safe": 236.0,
 		}, turn == 1)
 		return
 
@@ -281,6 +341,14 @@ func _input(event: InputEvent) -> void:
 func handle_input(event: InputEvent) -> bool:
 	if _overlay == null:
 		return false
+	if _diagram != null and _diagram.is_active():
+		return false
+	if _diagram_button != null and _diagram_button.is_visible_in_tree():
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			if _diagram_button.get_global_rect().grow(4.0).has_point(event.position):
+				open_rule_diagrams()
+				get_viewport().set_input_as_handled()
+				return true
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if _overlay.handle_card_button_click(event.position):
 			get_viewport().set_input_as_handled()

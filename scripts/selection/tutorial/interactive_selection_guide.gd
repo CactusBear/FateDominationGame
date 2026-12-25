@@ -66,9 +66,9 @@ func _resolve_stage(stage: String) -> void:
 				lit_list.append(br)
 				pass_rects.append(br)
 			_overlay.configure_step({
-				"badge": "欢迎来到冬木圣杯战争 · 1/4",
-				"title": "欢迎游玩 FateDomination！一起开启你的第一场圣杯战争吧",
-				"body": "这是一场 7 人参与的圣杯争夺战：每回合依次经历【准备→前哨→行动→战斗】，高威力赢下战场拿战果，最终由仍在场且累计战果最高者夺得圣杯。\n本局已为你准备好经典教学阵容，点击金色按钮进入掷骰定顺位！",
+				"badge": "争夺圣杯 · 1/4",
+				"title": "赢下战场，累积战果",
+				"body": "同一战场上，合计威力最高的人赢得战果。通常到第 11 回合结束，仍在场且累计战果最高的人夺杯。\n点「开始教程」，掷骰决定谁先行动。",
 				"focus_rects": [r],
 				"lit_rects": lit_list,
 				"pass_rects": pass_rects,
@@ -96,8 +96,8 @@ func _resolve_stage(stage: String) -> void:
 			var area_rect := _overlay.rect_in_overlay(roll_area, 0.0)
 			_overlay.configure_step({
 				"badge": "掷骰定顺位 · 2/4",
-				"title": "轻轻点击屏幕，掷出你的开局顺位骰！",
-				"body": "规则小课堂：掷骰点数越高越先选御主，第 1 回合也按此顺位依次行动；之后每回合首家都会顺延轮换，让每位玩家都有先手优势。",
+				"title": "点击掷骰",
+				"body": "点数越高，越早选御主。第一回合的每个阶段也按这个顺位行动。",
 				"focus_rects": [hint_rect],
 				"pass_rects": [area_rect],
 				"dim": true,
@@ -115,8 +115,8 @@ func _resolve_stage(stage: String) -> void:
 				lit_dice.append(_overlay.rect_in_overlay(status_lbl, 6.0))
 			_overlay.configure_step({
 				"badge": "掷骰完成 · 2/4",
-				"title": "太棒了！你是第 1 顺位，点「%s」继续" % proceed_btn.text,
-				"body": "教学模式不会帮你自动跳走——确认好顺位后，随时点击下方金色按钮前往挑选御主吧。",
+				"title": "你先手，点「%s」" % proceed_btn.text,
+				"body": "先手能优先占有地利的席位。下一回合，先手顺延给下一位玩家。",
 				"focus_rects": [pr],
 				"lit_rects": lit_dice,
 				"pass_rects": [pr],
@@ -176,8 +176,8 @@ func _resolve_stage(stage: String) -> void:
 			var pass_pick: Array = [target_avatar_rect]
 			_overlay.configure_step({
 				"badge": "御主选取 · 3/4",
-				"title": "本局教学使用经典主角「卫宫士郎」",
-				"body": "每位御主都拥有专属能力与令咒。为保证首回合手牌与教学步骤完全一致，请先点击高亮的「卫宫士郎」头像。",
+				"title": "点选卫宫士郎",
+				"body": "每位御主都有自己的能力。士郎开局只有 2 点魔力，选战场时记得给出牌留够魔力。",
 				"focus_rects": [target_avatar_rect],
 				"lit_rects": lit_info,
 				"pass_rects": pass_pick,
@@ -198,8 +198,8 @@ func _resolve_stage(stage: String) -> void:
 				btn_label = "确认选择"
 			_overlay.configure_step({
 				"badge": "御主选取 · 3/4",
-				"title": "请点击「%s」，以卫宫士郎出战！" % btn_label,
-				"body": "普通对局中你可以自由挑选任意未被占用的御主；教学局由你扮演卫宫士郎、其余 6 位对手分别由经典御主出战，方便你体验标准首回合。",
+				"title": "点「%s」出战" % btn_label,
+				"body": "士郎以 2 点魔力开局。首次将被淘汰时，他会自动失去全部魔力，留在场上。" if is_preset_selected else "御主能力常驻生效，使用时留意牌上写的条件。",
 				"focus_rects": [confirm_rect],
 				"lit_rects": lit2,
 				"pass_rects": [confirm_rect],
@@ -228,8 +228,8 @@ func _resolve_stage(stage: String) -> void:
 				lit_summon.append(_overlay.rect_in_overlay(st, 6.0))
 			_overlay.configure_step({
 				"badge": "从者召唤 · 4/4",
-				"title": "魔法阵已就绪，点击「召唤」缔结从者契约吧！",
-				"body": "规则小课堂：全员选完御主后，系统会为每人配对一名不同职阶的从者（本教学局为你安排了 Saber 阿尔托莉雅）。从者拥有专属攻击牌、技能与宝具。",
+				"title": "点「召唤」，查看你的从者",
+				"body": "从者决定你的攻击牌堆和技能。每回合从牌堆补手牌，技能牌留在技能区，满足条件就能用。",
 				"focus_rects": [r],
 				"lit_rects": lit_summon,
 				"pass_rects": [r],
@@ -245,8 +245,8 @@ func _resolve_stage(stage: String) -> void:
 			var r2 := _overlay.rect_in_overlay(cont, 10.0)
 			_overlay.configure_step({
 				"badge": "契约已成 · 4/4",
-				"title": "从者已降临！准备好就点「%s」踏上冬木战场" % cont.text,
-				"body": "一切由你掌控——这里不会自动跳转，欣赏完立绘后点下方高亮按钮正式进入第 1 回合。",
+				"title": "点「%s」进入准备阶段" % cont.text,
+				"body": "对手起初看不到你的从者总览。触发【真名解放】后，总览和技能区的牌都会公开。",
 				"focus_rects": [r2],
 				"pass_rects": [r2],
 				"dim": false,

@@ -1,7 +1,7 @@
 {
   "feature": "map-rules-modes-json",
-  "stage": "implement",
-  "updatedAt": "2026-12-23T07:17:22.696Z",
+  "stage": "done",
+  "updatedAt": "2026-12-25T08:18:24.588Z",
   "history": [
     {
       "from": "grill",
@@ -20,6 +20,12 @@
       "to": "implement",
       "at": "2026-12-23T07:17:22.696Z",
       "evidence": "用户同意40张任务单并先完成P1。已写入40份独立验收与blocked-by，验证所有依赖指向先前任务。"
+    },
+    {
+      "from": "implement",
+      "to": "done",
+      "at": "2026-12-25T08:18:24.588Z",
+      "evidence": "已完成全部 40 张任务单（34–40 对应提交 36f94c0、cdad8d6、16da66f、af97948、41e7236、9dda66b、1e45b72），完成地图/规则/模式图形编辑与内容包往返、A–D 四组样例与 T1–T6 验收、仓外 Windows 客户端与专服一体版组装及空缓存非默认联机与重启恢复验收，临时测试目录与进程已全部清理，工作区无本计划未提交改动。"
     }
   ]
 }

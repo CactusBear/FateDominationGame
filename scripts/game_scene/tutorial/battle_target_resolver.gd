@@ -84,6 +84,8 @@ static func effect_source_rects(board: Control, overlay, effect_ids: Array) -> A
 		for child in hand.get_children():
 			if child is Control and child.is_visible_in_tree() and _slot_has_any_effect(child, effect_ids):
 				out.append(overlay.rect_in_overlay(child, 6.0))
+				var button := child.get_node_or_null("EffectButton") as Button
+				if button != null and button.is_visible_in_tree(): out.append(overlay.rect_in_overlay(button, 4.0))
 	var spell_box := board.get_node_or_null("Self/Spells") as Control
 	if spell_box != null and spell_box.is_visible_in_tree():
 		var primary := spell_box.get_node_or_null("SpellCard") as Control
@@ -100,7 +102,7 @@ static func _slot_has_any_effect(slot: Control, effect_ids: Array) -> bool:
 
 static func with_browse_controls(board: Control, overlay, base_rects: Array) -> Array:
 	var out := base_rects.duplicate()
-	for path in ["Situation", "Top", "Self/Spells", "Toast", "OpeningDigest"]:
+	for path in ["Situation", "SituationRail", "Top", "Self/Spells", "Toast", "OpeningDigest", "InteractiveBattleGuide/TutorialDiagramButton"]:
 		var node := board.get_node_or_null(path) as Control
 		if node != null and node.is_visible_in_tree():
 			out.append(overlay.rect_in_overlay(node, 0.0))

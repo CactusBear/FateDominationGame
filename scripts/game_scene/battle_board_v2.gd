@@ -273,6 +273,7 @@ var _broadcast_style := preload("res://scripts/game_scene/battle_broadcast_style
 var _score_reveal: ScoreReveal
 const SelfAndRivalsLayout = preload("res://scripts/game_scene/v2/self_and_rivals_layout.gd")
 const HandAndFieldLayout = preload("res://scripts/game_scene/v2/hand_and_field_layout.gd")
+const PlayedLayout = preload("res://scripts/game_scene/played_group_layout.gd")
 const SituationAndFlips = preload("res://scripts/game_scene/v2/situation_and_flips.gd")
 const OpeningDigest = preload("res://scripts/game_scene/v2/opening_digest.gd")
 const MatchChatPanel = preload("res://scripts/game_scene/v2/match_chat_panel.gd")
@@ -1756,15 +1757,12 @@ func _on_hscroll_wheel(event: InputEvent, sc: ScrollContainer) -> void:
 
 ## 展开状态跟随持久玩家组，刷新不重置；复用布局与尺寸过渡。
 func _set_group_spread(group: Control, expanded: bool) -> void:
-	group.set_meta("expanded", expanded)
 	if bool(group.get_meta("residue_pile", false)):
+		group.set_meta("expanded", expanded)
 		(group.get_node("Cards") as ScrollContainer).scroll_horizontal = 0
 		_layout_residue_pile(group)
 		return
-	group.get_node("Who/Avatar/CollapseHint").visible = expanded
-	group.get_node("Who").tooltip_text = "点击头像收起牌堆" if expanded else "点击牌堆或头像展开"
-	(group.get_node("Cards") as ScrollContainer).scroll_horizontal = 0
-	(group.get_node("Cards") as ScrollContainer).scroll_vertical = 0
+	PlayedLayout.set_expanded(group, expanded)
 	_layout_play_groups(group.get_parent().get_parent() as Control)
 
 
@@ -2105,9 +2103,6 @@ func _layout_scroll(strip: Control, openness: float) -> void:
 		card.scale = Vector2.ONE * lerpf(1.0, card_scale, openness)
 	# 席位与事件牌全部定位完成后再算出牌区，避免使用上一帧旧坐标。
 	var groups := refs["groups"] as Control
-	var play_rect := _play_area_rect(strip)
-	groups.position = play_rect.position
-	groups.size = play_rect.size
 	_layout_play_groups(groups)
 	if _scroll_is_animating():
 		for grp in groups.get_node("List").get_children():
@@ -5315,9 +5310,7 @@ func _bind_player_row(grp: Control, pid: int) -> void:
 	var player := _view_player_in(view, pid)
 	var played: Array = player.get("played_cards", [])
 	var who := grp.get_node("Who") as Control
-	var expanded := bool(grp.get_meta("expanded", false))
-	who.get_node("Avatar/CollapseHint").visible = expanded
-	who.tooltip_text = "点击头像收起牌堆" if expanded else "点击牌堆或头像展开"
+	PlayedLayout.sync_header(grp)
 	# 已启动的头像由卷轴自身裁切并随其移动，不在展开结束时重新显现。
 	var avatar := who.get_node("Avatar") as Control
 	_bind_field_avatar(avatar, player, "AvatarMana" if pid == _local_player_id else "AvatarGold3")
@@ -5645,9 +5638,6 @@ func _update_power_badges(rows = null) -> void:
 		if cards_box != null:
 			var blocked_right: float = maxf(av.position.x + av.size.x, badge.position.x + badge.size.x)
 			cards_box.position.x = blocked_right + maxf(who.size.y * PLAYED_SIDE_GAP_RATIO, PLAYED_SIDE_GAP_MIN)
-			var max_cards_w: float = maxf(1.0, (grp as Control).size.x - cards_box.position.x)
-			if cards_box.size.x > max_cards_w + 0.5:
-				cards_box.size.x = max_cards_w
 			# 判定用真实全局矩形：局部 position/size 推出来的关系不等于实际绘制矩形
 			# （Cards 是 ScrollContainer，局部量与实际矩形不同源）
 			if _fade_debug:
@@ -5758,57 +5748,6 @@ func _played_effect_top_padding() -> float:
 	return button.get_combined_minimum_size().y + float(button.get_meta("card_gap"))
 
 
-## 各玩家组按实际宽高装箱，每行整体居中；求解与最终布局共用这些矩形。
-func _packed_play_rows(units: Array[Vector2], card_h: float, avail_w: float, max_per_row: int, left_padding := 0.0) -> Array[Rect2]:
-	var side_gap := maxf(card_h * PLAYED_SIDE_GAP_RATIO, PLAYED_SIDE_GAP_MIN)
-	var result: Array[Rect2] = []
-	var line_start := 0
-	var cur_x := 0.0
-	var cur_y := 0.0
-	var line_h := 0.0
-	var remaining_rows := ceili(float(units.size()) / maxi(1, max_per_row))
-	var line_limit := ceili(float(units.size()) / maxi(1, remaining_rows))
-	var badge_outset := maxf(0.0, 1.0 - POWER_BADGE_INSET_RATIO) * 0.46 * PLAYED_AVATAR_W_RATIO
-	for unit in units:
-		var grp_w := card_h * (PLAYED_AVATAR_W_RATIO + badge_outset + unit.x) + side_gap + left_padding
-		if cur_x > 0.0 and (cur_x + grp_w > avail_w or result.size() - line_start >= line_limit):
-			var shift := maxf(0.0, (avail_w - cur_x + side_gap) * 0.5)
-			for j in range(line_start, result.size()):
-				result[j].position.x += shift
-			cur_y += line_h + card_h * PLAYED_ROW_GAP_RATIO
-			line_start = result.size()
-			remaining_rows = maxi(1, remaining_rows - 1)
-			line_limit = mini(maxi(1, max_per_row), ceili(float(units.size() - line_start) / remaining_rows))
-			cur_x = 0.0
-			line_h = 0.0
-		result.append(Rect2(Vector2(cur_x, cur_y), Vector2(grp_w, card_h * unit.y)))
-		line_h = maxf(line_h, card_h * unit.y)
-		cur_x += grp_w + side_gap
-	var shift := maxf(0.0, (avail_w - cur_x + side_gap) * 0.5)
-	for j in range(line_start, result.size()):
-		result[j].position.x += shift
-	return result
-
-## 同时检验全部组的宽高，求可用区域内最大的统一卡高。
-func _band_card_h(band: Rect2, units: Array[Vector2], max_per_row: int, card_aspect := 0.0) -> float:
-	if units.is_empty() or band.size.x <= 1.0 or band.size.y <= 1.0:
-		return 0.0
-	var low := 0.0
-	var high := band.size.y
-	for iteration in range(18):
-		var height := (low + high) * 0.5
-		var fits := true
-		var left_padding := _played_badge_left_padding(height * card_aspect) if card_aspect > 0.0 else 0.0
-		for placed in _packed_play_rows(units, height, band.size.x, max_per_row, left_padding):
-			if placed.end.x > band.size.x or placed.end.y > band.size.y:
-				fits = false
-				break
-		if fits:
-			low = height
-		else:
-			high = height
-	return low
-
 ## 尺寸变化带过渡：目标变了才重建 tween，避免每次刷新把动画重启
 ## 尺寸过渡
 func _tween_size(node: Control, target: Vector2, key: String, instant := false) -> void:
@@ -5845,12 +5784,7 @@ func _played_layout_bands(strip: Control, origin: Vector2, extent: Vector2) -> A
 	return HandAndFieldLayout.full_field_layout_bands(self, strip, origin, extent)
 
 
-## 取分栏与跨栏逐行布局中能容纳更大卡面的方案。
-func _solve_played_bands(bands: Array[Rect2], units: Array[Vector2], card_aspect := 0.0, max_per_row: int = 3) -> Dictionary:
-	return preload("res://scripts/game_scene/played_group_layout.gd").solve(self, bands, units, card_aspect, max_per_row)
-
-
-func _layout_play_groups(groups: Control) -> void:
+func _layout_play_groups(groups: ScrollContainer) -> void:
 	if groups == null:
 		return
 	# 可用矩形取滚动容器自身的尺寸；排容器是它内部唯一的 List
@@ -5858,86 +5792,48 @@ func _layout_play_groups(groups: Control) -> void:
 	if list == null:
 		return
 	var owner_strip := groups.get_parent().get_parent() as Control
-	var base_rect := _play_area_rect(owner_strip)
-	base_rect.size.y = maxf(1.0, owner_strip.size.y - PLAYED_AREA_MARGIN - base_rect.position.y)
-	var button_padding := _played_effect_top_padding()
-	var top_pad := minf(button_padding, maxf(0.0, base_rect.position.y))
-	groups.position = base_rect.position - Vector2(0, top_pad)
-	groups.size = base_rect.size + Vector2(0, top_pad)
-	if groups.size.x <= 1.0 or groups.size.y <= 1.0:
-		return
 	var rows: Array = []
 	for grp in list.get_children():
-		if grp is Control and grp.has_meta("player_id"):
+		if grp is Control and grp.has_meta("player_id") and grp.get_node("Cards/Row").get_child_count() > 0:
 			rows.append(grp)
 	if rows.is_empty():
+		groups.hide()
+		PlayedLayout.reset(groups)
 		return
-	var counts: Array[int] = []
-	var total_cards := 0
-	for grp in rows:
-		var n := ((grp as Control).get_node("Cards/Row") as Control).get_child_count()
-		counts.append(n)
-		total_cards += n
-	if total_cards == 0:
+	# 动画中由 Main 裁切与淡入淡出，不用半开的几何重排或重置战场滚动位置。
+	if not is_equal_approx(float(owner_strip.get_meta("open", 1.0)), 1.0):
+		groups.visible = groups.has_meta("layout_sig")
 		return
+	var base_rect := _play_area_rect(owner_strip)
+	base_rect.size.y = maxf(1.0, owner_strip.size.y - PLAYED_AREA_MARGIN - base_rect.position.y)
+	var top_pad := minf(_played_effect_top_padding(), maxf(0.0, base_rect.position.y))
+	groups.visible = base_rect.size.x > 1.0 and base_rect.size.y > 1.0
+	if not groups.visible: return
 	var aspect := _played_card_aspect(rows)
 	var row_count := rows.size()
-	var units: Array[Vector2] = []
-	for i in range(row_count):
-		var group := rows[i] as Control
-		var columns := maxi(1, int(group.get_meta("expanded_columns")))
-		var shown := mini(counts[i], columns)
-		var expanded_width := shown * aspect + maxi(0, shown - 1) * PLAYED_CARD_GAP_RATIO
-		var card_rows := ceili(float(counts[i]) / columns)
-		var visible_rows := mini(card_rows, maxi(1, int(group.get_meta("expanded_visible_rows"))))
-		var expanded_height := visible_rows + maxi(0, visible_rows - 1) * PLAYED_ROW_GAP_RATIO
-		if bool(group.get_meta("expanded", false)):
-			units.append(Vector2(expanded_width, expanded_height))
-		else:
-			var stack_width := aspect + maxf(0.0, counts[i] - 1) * _played_step_ratio(group, counts[i], aspect)
-			var reserve := clampf(float(group.get_meta("collapsed_reserve_ratio")), 0.0, 1.0)
-			units.append(Vector2(lerpf(stack_width, expanded_width, reserve), 1.0 + minf(1.0, expanded_height - 1.0) * reserve))
-	var bands := _played_layout_bands(owner_strip, groups.global_position + Vector2(0, top_pad), base_rect.size)
-	groups.clip_contents = true
-	list.clip_contents = true
-	var max_per_row := maxi(1, int(groups.get_meta("max_groups_per_row")))
-	# 缓存必须包含预留空间与展开行数；换行也会改变统一尺寸。
-	var sig := "%s|%d|%d|%s" % [str(bands), row_count, max_per_row, top_pad]
-	for i in range(row_count):
-		sig += ",%d:%d:%s" % [counts[i], 1 if (rows[i] as Control).has_meta("shown") else 0, str(units[i])]
-	if str(groups.get_meta("layout_sig", "")) == sig:
-		return
-	groups.set_meta("layout_sig", sig)
-	var solution := _solve_played_bands(bands, units, aspect, max_per_row)
-	var placements: Array[Rect2] = solution.placements
-	if placements.size() != row_count:
-		return
-	groups.set_meta("layout_bands", bands)
-	groups.set_meta("layout_band_counts", solution.counts)
-	var card_h: float = solution.height
-	var card_w := card_h * aspect
-	var badge_left_padding := _played_badge_left_padding(card_w)
-	var avatar_w := card_h * PLAYED_AVATAR_W_RATIO
-	var side_gap := maxf(card_h * PLAYED_SIDE_GAP_RATIO, PLAYED_SIDE_GAP_MIN)
-	var row_gap := card_h * PLAYED_ROW_GAP_RATIO
-	var widest := 0.0
-	var used_h := 0.0
+	var bands := _played_layout_bands(owner_strip, owner_strip.global_position + base_rect.position, base_rect.size)
+	var plan := PlayedLayout.arrange(self, groups, rows, bands, base_rect, aspect, top_pad)
+	if plan.is_empty(): return
 	for i in range(row_count):
 		var grp := rows[i] as Control
-		var n: int = counts[i]
+		var placed: Rect2 = plan.placements[i]
+		var spec: Dictionary = plan.specs[i]
+		# 只有可发动效果的组需要卡顶命中区，否则透明留白会挡住上一排。
+		var button_padding: float = spec.pad
+		var card_h: float = spec.height
+		var card_w := card_h * aspect
+		var avatar_w := card_h * PLAYED_AVATAR_W_RATIO
+		var badge_left_padding := _played_badge_left_padding(card_w)
+		var n: int = spec.count
 		# 还没露面的组整帧保持不可见（布局每帧都会跑，比等下一次绑定更及时）
 		if not grp.has_meta("shown") and not _slot_battlefield_open(grp):
 			grp.modulate.a = 0.0
 		grp.set_meta("laid_out", true)
 		var settling: bool = not grp.has_meta("shown")
 		var step := card_h * _played_step_ratio(grp, n, aspect)
-		var cards_width := card_h * units[i].x + badge_left_padding
-		var group_height := card_h * units[i].y
-		var grp_w := placements[i].size.x
-		var x := placements[i].position.x
-		var y := placements[i].position.y + top_pad
-		used_h = maxf(used_h, y + group_height)
-		widest = maxf(widest, x + grp_w)
+		var cards_width: float = spec.width * card_h + badge_left_padding
+		var group_height := placed.size.y
+		var grp_w := placed.size.x
 
 		var who := grp.get_node("Who") as Control
 		var cards_box := grp.get_node("Cards") as Control
@@ -5945,6 +5841,7 @@ func _layout_play_groups(groups: Control) -> void:
 		var deco := grp.get_node_or_null("DecoBar") as Control
 		# 装饰承接条：从头像区域延伸至牌区末尾，位于牌与头像后方，不接收鼠标
 		if deco != null:
+			deco.custom_minimum_size = Vector2.ZERO
 			deco.position = Vector2(0.0, (card_h - card_h * PLAYED_DECO_H_RATIO) * 0.5)
 			deco.size = Vector2(grp_w, card_h * PLAYED_DECO_H_RATIO)
 			deco.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -5973,17 +5870,16 @@ func _layout_play_groups(groups: Control) -> void:
 		var total_lbl := who.get_node_or_null("Total/Text") as Label
 		if total_lbl != null:
 			total_lbl.add_theme_font_size_override("font_size", clampi(int(card_h * 0.20), 9, 20))
-		var av_cur_right: float = (av.position.x + av.size.x) if av != null else avatar_w
-		var badge_cur_right: float = (total_badge.position.x + total_badge.size.x) if total_badge != null else 0.0
-		var blocked_right: float = maxf(avatar_w if settling else av_cur_right, badge_cur_right)
-		cards_box.position = Vector2(blocked_right + side_gap, -button_padding)
-		var fitted_cards_w: float = maxf(1.0, minf(cards_width, grp_w - cards_box.position.x))
-		_tween_size(cards_box, Vector2(fitted_cards_w, group_height + button_padding), "lay_cards", settling)
-		var columns := maxi(1, int(grp.get_meta("expanded_columns")))
-		var expanded := bool(grp.get_meta("expanded", false))
+		# 牌、滚动视口与行使用同一目标宽度。过渡中的头像只影响视口位置。
+		if settling: cards_box.position.x = grp_w - cards_width
+		cards_box.position.y = -button_padding
+		_tween_size(cards_box, Vector2(cards_width, group_height + button_padding), "lay_cards", settling)
+		var columns: int = spec.columns
+		var expanded: bool = spec.expanded
+		var row_gap: float = spec.gap
 		var content_rows := ceili(float(n) / columns) if expanded else 1
 		var content_height := content_rows * card_h + maxi(0, content_rows - 1) * row_gap
-		cards_row.custom_minimum_size = Vector2(fitted_cards_w, button_padding + maxf(group_height, content_height))
+		cards_row.custom_minimum_size = Vector2(cards_width, button_padding + maxf(group_height, content_height))
 		cards_row.size = cards_row.custom_minimum_size
 		for k in range(n):
 			var slot := cards_row.get_child(k) as Control
@@ -5991,7 +5887,7 @@ func _layout_play_groups(groups: Control) -> void:
 			var card_row := k / columns if expanded else 0
 			var row_cards := mini(columns, n - card_row * columns) if expanded else n
 			var row_width := card_w + maxi(0, row_cards - 1) * step
-			var slot_pos := Vector2(badge_left_padding + maxf(0.0, (fitted_cards_w - badge_left_padding - row_width) * 0.5) + column * step, button_padding + card_row * (card_h + row_gap))
+			var slot_pos := Vector2(badge_left_padding + maxf(0.0, (cards_width - badge_left_padding - row_width) * 0.5) + column * step, button_padding + card_row * (card_h + row_gap))
 			_tween_vec(slot, &"position", slot_pos, "lay_slot_pos", settling)
 			var target_size := Vector2(card_w, card_h)
 			_play_card_target_size = target_size
@@ -6014,8 +5910,7 @@ func _layout_play_groups(groups: Control) -> void:
 					tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 					tw.tween_property(slot, "size", target_size, FLY_SECONDS)
 					slot.set_meta("layout_size_tween", tw)
-		_tween_vec(grp, &"position", Vector2(x, y), "lay_grp_pos", settling)
+		_tween_vec(grp, &"position", placed.position, "lay_grp_pos", settling)
 		grp.custom_minimum_size = Vector2.ZERO
 		_tween_size(grp, Vector2(grp_w, group_height), "lay_grp", settling)
 	_update_power_badges(rows)
-	list.custom_minimum_size = Vector2(maxf(groups.size.x, widest), maxf(groups.size.y, used_h))
