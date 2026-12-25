@@ -103,8 +103,28 @@ func validate(data, kind_id:String, source_path:String = "") -> Array:
 		var result := preload("res://scripts/system/global/initial_match_resources.gd").validate_definition(data, source_path if not source_path.is_empty() else "规则集")
 		issues = [] if result.ok else [result.error]
 		return issues
+	if kind_id == "game_mode":
+		issues = _validate_game_mode_shape(data, source_path if not source_path.is_empty() else "对局模式")
+		return issues
 	issues = validator.validate(data, kind_id, source_path)
 	return issues
+
+
+func _validate_game_mode_shape(data, label: String) -> Array:
+	if not data is Dictionary: return [label + ": 对局模式必须为对象"]
+	if data.get("version") != 1: return [label + ".version: 版本必须为 1"]
+	var mid = data.get("id")
+	if not mid is String or not mid.is_valid_identifier(): return [label + ".id: 模式标识无效"]
+	var mname = data.get("name")
+	if not mname is String or mname.strip_edges().is_empty(): return [label + ".name: 显示名称不能为空"]
+	for k in ["map", "ruleset", "selection", "card_pool"]:
+		var v = data.get(k)
+		if not v is String or not v.is_valid_identifier(): return [label + "." + k + ": 引用标识无效"]
+	var p = data.get("players")
+	if not p is Dictionary or not (p.get("min") is int or p.get("min") is float) or not (p.get("max") is int or p.get("max") is float) or int(p.min) < 1 or int(p.min) > int(p.max):
+		return [label + ".players: 人数范围无效"]
+	if not data.get("area_roles") is Dictionary: return [label + ".area_roles: 需要战区角色表"]
+	return []
 
 
 func validate_detailed(data, kind_id:String, source_path:String = "") -> Dictionary:

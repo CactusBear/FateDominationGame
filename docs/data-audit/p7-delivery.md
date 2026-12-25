@@ -1,5 +1,11 @@
 # P7 图形制作与导出验收
 
+## 36 图形组装对局模式
+
+2026-12-25，基线 `cdad8d6`。在 JSON 编辑器顶部新增「模式编辑」入口（`mode_editor.gd`），支持切换内容根目录与刷新依赖扫描，图形化选择地图、规则集、选人方式、卡池及人数上下限，按所选地图动态绑定 `area_roles`（含快捷绑定 `tiebreak` 决胜战区与自定义角色）。右侧「依赖与容量核验」实时展示各项存在状态、可部署席位容量及 `MatchModeDefinition.resolve` 同源跨文件预检结论；打开含缺失依赖或容量超限的模式时自动在下拉框和诊断区标出缺失项，允许界面直接修复后保存，校验失败不覆盖原文件。
+
+Godot 4.7.2 Windows，隔离 APPDATA，临时场景加载 `res://json_maker/json_maker.tscn`。无头 9 项、1440×810 Vulkan 窗口 10 项全通：新建 `custom_duel` 绑定 `fuyuki`/`standard`/`unique_master_class_pool`/`all` 及 `tiebreak=shinto`，保存重开一致；人数上限 99 触发卡池选人容量不足报错且原文件字节不变；原版 `data/game_modes/standard.json` 另存对象完全等价；导入缺失 `missing_map`/`ghost_area` 的模式后清晰标出缺失并在界面重选修复通过。截图保存在 `.scratch/map-rules-modes-json/36-mode-editor.png`。
+
 ## 35 图形编排流程
 
 2026-12-25，基线 `36f94c0`。在规则编辑页新增「流程编排」标签（`ruleset_flow_panel.gd` + `ruleset_flow_canvas.gd`），支持由阶段一键生成初始流程链、关闭流程、指定入口节点，以及图形化添加/删除/改名 6 类节点（`stage`、`operation`、`condition`、`loop`、`choice`、`end`）并配置所有分支/循环/选项连线与参数。`MatchPhaseFlow.prepare` 返回结构化 `node_id`，校验失败或打开含可修复断线的规则集时自动切入流程页并选中高亮异常节点，无界回路与断线均可直接在界面定位修复。

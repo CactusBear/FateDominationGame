@@ -107,6 +107,14 @@ func blank(kind_id:String) -> Dictionary:
 		return {"name": "", "label": "", "start": "prepare_phase_start", "mid": "prepare_phase", "end": "prepare_phase_end"}
 	if kind_id == "ruleset_operation":
 		return {"type": "operation", "func_name": "edit_score", "target": "all_active", "amount": 1, "next": ""}
+	if kind_id == "game_mode":
+		return {
+			"version": 1, "id": "", "name": "",
+			"map": "", "ruleset": "", "selection": "",
+			"players": {"min": 1, "max": 4},
+			"card_pool": "all",
+			"area_roles": {},
+		}
 	var spec := kind_spec(kind_id)
 	if spec.is_empty():
 		return {}
