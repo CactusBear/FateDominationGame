@@ -100,4 +100,4 @@ static func _duplicate(path: String, value: String, first: String) -> Dictionary
 
 
 static func _error(path: String, message: String) -> Dictionary:
-	return {"ok":false, "error":path + "：" + message}
+	return {"ok":false, "path":path, "error":path + "：" + message}

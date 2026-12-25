@@ -1,6 +1,7 @@
 extends PanelContainer
 
 const Form = preload("res://json_maker/ui/definition_form.gd")
+const Definition = preload("res://scripts/system/map_definition.gd")
 var ui
 var form: Form
 var data: Dictionary
@@ -19,6 +20,9 @@ var save_button: Button
 var heading: Label
 var seat_list: ItemList
 var area_id_field: LineEdit
+var editor_scroll: ScrollContainer
+var links_page
+var tabs: Array[Button] = []
 
 static func attach(host) -> void:
 	var page = new()
@@ -49,7 +53,13 @@ func _ready() -> void:
 	form.button(bar,"SaveMapAs","另存为…",_browse.bind(true))
 	save_button = form.button(bar,"SaveMap","保存地图",save,true)
 	map_info = form.row(stack, 24)
+	var nav := form.row(stack)
+	for tab in [["AreaTab","战区与席位"],["EdgeTab","绘制连线"],["PreviewTab","路线预览"]]:
+		var item := form.button(nav,tab[0],tab[1],_switch.bind(tabs.size()))
+		item.toggle_mode = true
+		tabs.append(item)
 	var scroll := ScrollContainer.new()
+	editor_scroll = scroll
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	stack.add_child(scroll)
 	var body := form.row(scroll, 14)
@@ -70,6 +80,9 @@ func _ready() -> void:
 	form.button(left,"AddArea","＋  添加战区",_add_area,true)
 	area_form = form.panel(body)
 	seat_form = form.panel(body)
+	links_page = preload("res://json_maker/ui/map_links.gd").new()
+	links_page.setup(self)
+	stack.add_child(links_page)
 	status = ui.widgets.hint("")
 	status.name = "MapStatus"
 	stack.add_child(status)
@@ -81,6 +94,23 @@ func _ready() -> void:
 		else: open_path(file))
 	add_child(dialog)
 	_blank()
+
+func _switch(index: int) -> void:
+	_commit_numbers()
+	if index > 0:
+		var base := data.duplicate()
+		base.edges = []
+		var issue := Definition.validate(base.merged({"id":"draft","name":"draft"}, true),"地图")
+		if not issue.ok or (is_instance_valid(area_id_field) and area_id_field.text != data.areas[area_index].id):
+			_message(issue.get("error","请先修正战区标识"),true)
+			index = 0
+		elif index == 2 and not validate_map():
+			for i in tabs.size(): tabs[i].set_pressed_no_signal(i == (1 if links_page.visible else 0))
+			return
+	for i in tabs.size(): tabs[i].set_pressed_no_signal(i == index)
+	editor_scroll.visible = index == 0
+	links_page.visible = index != 0
+	if index != 0: links_page.display(index == 2)
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or dialog.visible: return
@@ -107,6 +137,8 @@ func _load(value: Dictionary, file: String, format: Dictionary) -> void:
 	form.text(map_info,"MapName","地图名称",data.name,_change_field.bind(data,"name"),"游戏内显示名")
 	for child in map_info.get_children(): child.size_flags_horizontal = SIZE_EXPAND_FILL
 	_select_area(0 if not data.areas.is_empty() else -1)
+	links_page.reset()
+	_switch(0)
 
 func _browse(saving: bool) -> void:
 	if saving and not validate_map(): return
@@ -122,9 +154,13 @@ func open_path(file: String) -> void:
 	if not result.ok:
 		_message(result.error, true)
 		return
-	var issues: Array = ui.maker.validate(result.data,"map",file)
-	if not issues.is_empty():
-		_message(issues[0],true)
+	var result_check := Definition.validate(result.data,"地图")
+	if not result_check.ok:
+		if result_check.path.begins_with("地图.edges[") and links_page.can_edit(result.data.edges):
+			_load(result.data,file,result.style)
+			_switch(1)
+			links_page.locate(result_check.path)
+		_message(result_check.error,true)
 		return
 	_load(result.data,file,result.style)
 	_message("已打开  " + file)
@@ -135,9 +171,13 @@ func validate_map() -> bool:
 		_message("战区标识为空或重复，请改为唯一值。",true)
 		area_id_field.grab_focus()
 		return false
-	var issues: Array = ui.maker.validate(data,"map")
-	if not issues.is_empty():
-		_message(issues[0],true)
+	var result := Definition.validate(data,"地图")
+	if not result.ok:
+		var at: String = result.path
+		if at.begins_with("地图.edges["):
+			_switch(1)
+			links_page.locate(at)
+		_message(result.error,true)
 		return false
 	if not data.id.is_valid_identifier():
 		_message("地图标识需由字母、数字或下划线组成，不能以数字开头。",true)
