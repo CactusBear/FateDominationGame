@@ -8,7 +8,7 @@ var _signals
 
 # autoload 与正式主场景复用同一角色表、同一 _ready 路由。
 const PROCESS_ROUTES:Dictionary = {
-	"--ai-card-baseline":"res://assets/scenes/main_menu/ai_card_baseline.tscn",
+	"--ai-card-baseline":"res://json_maker/ai_card_baseline.tscn",
 	"--server-signaling":"signaling-only",
 	"--server-console":"res://server/scenes/server_console.tscn",
 	"--server-room-worker":"res://server/scenes/server_room_worker.tscn",
