@@ -51,6 +51,21 @@ static func build(data: Dictionary, path: String) -> Dictionary:
 	return _assemble(parsed.data)
 
 
+static func for_session(data: Dictionary) -> Dictionary:
+	var graph := build(data, "maps/" + data.id + ".json")
+	if not graph.ok: return graph
+	var board := {"areas":graph.areas}
+	for id in LEGACY_SLOTS:
+		board[id] = graph.by_id.get(id)
+		for slot in LEGACY_SLOTS[id]: board[slot] = null
+	for area in data.areas:
+		if not LEGACY_SLOTS.has(area.id): continue
+		for index in area.locations.size():
+			var slot: String = area.locations[index].id
+			if LEGACY_SLOTS[area.id].has(slot): board[slot] = graph.by_id[area.id]._locations[index]
+	return {"ok":true,"board":board}
+
+
 static func _assemble(data: Dictionary) -> Dictionary:
 	var by_id := {}
 	var areas := []

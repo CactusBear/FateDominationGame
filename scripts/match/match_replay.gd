@@ -116,7 +116,7 @@ func _checkpoint(maintenance:Callable) -> bool:
 func _maintenance_callback(maintenance:Callable) -> Callable:
 	return _checkpoint.bind(maintenance) if maintenance.is_valid() else Callable()
 
-func begin(path: String, players: Array, match_seed: int, assignments: Dictionary = {}, order: Array = [], runtime_guard:Dictionary = {}, seat_kinds:Dictionary = {}, maintenance:Callable = Callable(), initial_random:Dictionary = {}, selection_id:String = "") -> bool:
+func begin(path: String, players: Array, match_seed: int, assignments: Dictionary = {}, order: Array = [], runtime_guard:Dictionary = {}, seat_kinds:Dictionary = {}, maintenance:Callable = Callable(), initial_random:Dictionary = {}, selection_id:String = "", mode_id:String = "standard") -> bool:
 	if _maintenance_busy or not _confirm_audit(): return false
 	_maintenance_busy = true
 	var serial:int = _recording_serial
@@ -127,7 +127,7 @@ func begin(path: String, players: Array, match_seed: int, assignments: Dictionar
 	if maintenance.is_valid():
 		checkpoint = func() -> bool: return _checkpoint(startup_maintenance[0])
 	var start := {"format":LOG_FORMAT, "players":players, "seed":match_seed, "assignments":assignments,
-		"order":order, "guard":runtime_guard, "seats":seat_kinds, "selection":selection_id}
+		"order":order, "guard":runtime_guard, "seats":seat_kinds, "selection":selection_id,"mode":mode_id}
 	var accepted:bool = _begin(path, start, checkpoint, initial_random)
 	startup_maintenance[0] = Callable()
 	if not _confirm_audit(): accepted = false
@@ -153,7 +153,7 @@ func _begin(path:String, start:Dictionary, maintenance:Callable, initial_random:
 	_source_data = LoadHelper.get_data_dir()
 	_begin_stage("collect_enter")
 	# D90.19-24：任何一个数据文件读不了就不开局，并点名该文件。
-	var collected := SaveContent.for_match(_source_data, maintenance)
+	var collected := preload("res://scripts/match/match_archive_header.gd").collect_start(_source_data, start, maintenance)
 	if not collected.ok:
 		if error.is_empty(): error = "开局数据无法存进存档，未开局: " + str(collected.error)
 		return false
@@ -186,7 +186,7 @@ func _begin(path:String, start:Dictionary, maintenance:Callable, initial_random:
 	# 捕获成功的同一个同步点写存档、装记录器，然后才允许派发 GAME_START。
 	_initial_capture.on_captured = Callable(self, "_on_initial_captured").bind(path, header, collected.jsons)
 	LoadHelper.image_fallback_root = image_root if not image_root.is_empty() else _source_data
-	if not _start(header, archive, _initial_capture, maintenance, initial_random):
+	if not _start(built, archive, _initial_capture, maintenance, initial_random):
 		_close_unchecked()
 		return false
 	_begin_stage("rules_exit")
@@ -329,14 +329,15 @@ func _prepare_session(header: Dictionary, archive: String):
 	RuleRandom.start_seed(int(header.seed))
 	return assignments
 
-func _start(header: Dictionary, archive: String, initial_state_capture, maintenance:Callable, initial_random:Dictionary) -> bool:
+func _start(built: Dictionary, archive: String, initial_state_capture, maintenance:Callable, initial_random:Dictionary) -> bool:
+	var header: Dictionary = built.value
 	var assignments = _prepare_session(header, archive)
 	if assignments == null: return false
 	if not initial_random.is_empty() and not RuleRandom.restore(initial_random):
 		error = "无法恢复选人后的随机流"
 		return false
 	var start_guard: Dictionary = header.get("runtime_guard", {}) if initial_state_capture != null else {}
-	if not GameStart.game_start(header.players, assignments, header.order, start_guard, initial_state_capture, maintenance):
+	if not GameStart.game_start(header.players, assignments, header.order, start_guard, initial_state_capture, maintenance, {}, header.match_choice.mode, built.definition):
 		error = "存档开局参数无效"
 		return false
 	return _bind_driver(Driver.capture_runtime_context())
@@ -568,15 +569,6 @@ func _tick(maintenance:Callable) -> bool:
 		if error.is_empty(): error = "维护回调取消了存档操作"
 		return false
 	return error.is_empty()
-
-func _file_hash(path:String, maintenance:Callable = Callable()) -> String:
-	return HashOps.file_hash(self, path, maintenance)
-
-func _engine_script_files(root:String, maintenance:Callable = Callable()) -> Array:
-	return HashOps.engine_script_files(self, root, maintenance)
-
-func _engine_script_payload(path:String, maintenance:Callable = Callable()) -> Dictionary:
-	return HashOps.engine_script_payload(self, path, maintenance)
 
 func _engine_hash(maintenance:Callable = Callable()) -> String:
 	return HashOps.engine_hash(self, maintenance)

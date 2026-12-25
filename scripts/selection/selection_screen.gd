@@ -3,6 +3,7 @@ extends Control
 ## 本地对局完整选人仪式控制器：配置人数/模式 -> 3D 掷骰决序 -> 按顺位选取御主 -> 从者召唤 -> 自动进入战局。
 
 const MODE_INTERFACE = preload("res://scripts/selection/selection_mode.gd")
+const Modes = preload("res://scripts/system/match_mode_definition.gd")
 const BATTLE_SCENE := "res://assets/scenes/game_scene/battle_board_v2.tscn"
 const LocalRoom = preload("res://scripts/net/session/local_room.gd")
 const MASTER_SELECT_SCENE = preload("res://assets/scenes/selection_room/master_select.tscn")
@@ -56,16 +57,10 @@ func _ready() -> void:
 	%RestartSetup.pressed.connect(_return_to_setup)
 	begin_button.pressed.connect(begin_selection)
 	mode_picker.item_selected.connect(_mode_changed)
-	var catalog := preload("res://scripts/selection/selection_catalog.gd").local_modes()
-	if not catalog.ok:
-		status.text = catalog.error
-		begin_button.disabled = true
-		return
-	var parsed: Dictionary = catalog.config
-	modes = parsed.modes
+	modes = Modes.local_choices(LoadHelper.get_data_dir())
 	for mode in modes:
-		mode_picker.add_item(str(mode.get("name", mode.get("id", ""))))
-		if mode.get("id", "") == parsed.get("default_mode", ""):
+		mode_picker.add_item(mode.get("label", "内容读取失败"))
+		if mode.ok and mode.mode.id == "standard":
 			mode_picker.select(mode_picker.item_count - 1)
 	_mode_changed(mode_picker.selected)
 	player_count.value = player_count.max_value
@@ -80,15 +75,17 @@ func _process(delta: float) -> void:
 		_refresh_roster()
 
 func _refresh_roster() -> void:
+	if mode_picker.selected < 0: return
+	var selected: Dictionary = modes[mode_picker.selected]
 	LoadGame.refresh_roster()
 	_update_card_problems()
 	var signature: Array = []
 	var master_names: PackedStringArray = []
 	var servant_names: PackedStringArray = []
-	for master in GameStart.get_masters_can_use():
+	for master in Modes.roster(selected, "master", GameStart.get_masters_can_use()):
 		signature.append([master.get_instance_id(), master.get_shown_name()])
 		master_names.append(master.get_shown_name())
-	for servant in GameStart.get_servants_can_use():
+	for servant in Modes.roster(selected, "servant", GameStart.get_servants_can_use()):
 		signature.append([servant.get_instance_id(), servant.get_shown_name(), servant._servant_class])
 		servant_names.append("%s · %s" % [servant.get_shown_name(), servant._servant_class.capitalize()])
 	if signature != _roster_signature:
@@ -119,10 +116,15 @@ func _update_card_problems() -> void:
 func _mode_changed(index: int) -> void:
 	session = null
 	if index < 0 or index >= modes.size():
-		status.text = "没有可用选人模式"
+		status.text = "没有可用对局模式"
 		begin_button.disabled = true
 		return
-	var script = preload("res://scripts/selection/selection_catalog.gd").registered_script(modes[index].get("script"))
+	var selected: Dictionary = modes[index]
+	if not selected.ok or (tutorial and (selected.mode.id != "standard" or selected.mode.map != "fuyuki" or selected.mode.ruleset != "standard")):
+		status.text = selected.get("error", "教程需要原版冬木和标准规则")
+		begin_button.disabled = true
+		return
+	var script = preload("res://scripts/selection/selection_catalog.gd").registered_script(selected.selection.get("script"))
 	if script == null or not script is Script or not script.can_instantiate():
 		status.text = "无法加载选人规则"
 		begin_button.disabled = true
@@ -132,15 +134,16 @@ func _mode_changed(index: int) -> void:
 		status.text = "选人规则未实现统一接口"
 		begin_button.disabled = true
 		return
-	var maximum: int = candidate.capacity(GameStart.get_masters_can_use(), GameStart.get_servants_can_use(), modes[index])
+	var maximum: int = candidate.capacity(Modes.roster(selected, "master", GameStart.get_masters_can_use()), Modes.roster(selected, "servant", GameStart.get_servants_can_use()), selected.selection)
+	maximum = mini(maximum, int(selected.mode.players.max))
 	if tutorial:
 		player_count.max_value = TUTORIAL_SEATS
 		player_count.min_value = TUTORIAL_SEATS
 		begin_button.disabled = maximum < TUTORIAL_SEATS
 		status.text = "你将与 6 名电脑对战。掷骰后点选可用御主，确认后点击召唤。" if not begin_button.disabled else "教程需要 7 人，当前阵容仅支持 %d 人。请检查可用御主和从者。" % maximum
 		return
-	begin_button.disabled = maximum <= 0
-	player_count.min_value = 1
+	begin_button.disabled = maximum < selected.mode.players.min
+	player_count.min_value = selected.mode.players.min
 	player_count.max_value = maxi(1, maximum)
 	status.text = candidate.error if maximum <= 0 else "选择模式与参战人数后进入御主选取。当前最大容量：%d 人" % maximum
 
@@ -148,7 +151,8 @@ func begin_selection() -> bool:
 	_refresh_roster()
 	if begin_button.disabled or mode_picker.selected < 0:
 		return false
-	var config: Dictionary = modes[mode_picker.selected]
+	var selected: Dictionary = modes[mode_picker.selected]
+	var config: Dictionary = selected.selection
 	var script = preload("res://scripts/selection/selection_catalog.gd").registered_script(config.get("script"))
 	if script == null: return false
 	session = script.new()
@@ -159,7 +163,7 @@ func begin_selection() -> bool:
 			break
 		if i != GameData.player_id:
 			ids.append(i)
-	if not session.setup(ids, GameStart.get_masters_can_use(), GameStart.get_servants_can_use(), config):
+	if not session.setup(ids, Modes.roster(selected, "master", GameStart.get_masters_can_use()), Modes.roster(selected, "servant", GameStart.get_servants_can_use()), config):
 		status.text = session.error
 		session = null
 		return false
@@ -335,7 +339,8 @@ func enter_battle() -> void:
 	if tutorial:
 		RuleRandom.start_seed(TutorialPreset.MATCH_SEED)
 	var room = LocalRoom.new()
-	var local_session = room.open(session, GameData.player_id, _local_player_label(GameData.player_id), {"selection_mode": str(modes[mode_picker.selected].get("id", ""))})
+	var mode: Dictionary = modes[mode_picker.selected].mode
+	var local_session = room.open(session, GameData.player_id, _local_player_label(GameData.player_id), {"selection_mode":mode.selection, "game_mode":mode.id})
 	if local_session == null:
 		if is_instance_valid(overlay): overlay.queue_free()
 		_entering_battle = false

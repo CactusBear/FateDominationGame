@@ -117,9 +117,11 @@ func _init():
 
 
 # 先完整构造，再替换回放根的固定引用。恢复入口直接安装档内对象图。
-func reset_board(event_plan: Array = [], tiebreak_area_id: String = "") -> bool:
+func reset_board(event_plan: Array = [], tiebreak_area_id: String = "", definition: Dictionary = {}, root: String = "") -> bool:
 	if SessionGeneration.in_private_frame() or SessionGeneration.current_token().ok: return false
-	var prepared := preload("res://scripts/system/map_board_factory.gd").original(LoadHelper.get_data_dir())
+	const Factory = preload("res://scripts/system/map_board_factory.gd")
+	if root.is_empty(): root = LoadHelper.get_data_dir()
+	var prepared := Factory.original(root) if definition.is_empty() else Factory.for_session(definition)
 	if not prepared.ok:
 		push_error(prepared.error)
 		return false

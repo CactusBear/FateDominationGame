@@ -7,14 +7,6 @@ extends RefCounted
 const SaveFile = preload("res://scripts/match/save_file.gd")
 const GENERATED_FILES:Array = ["tag_list.json"]
 
-## 仅新局检查即将封存的字节，旧档仍按既有准入规则恢复。
-static func for_match(root:String, maintenance:Callable) -> Dictionary:
-	var result := collect(root, maintenance)
-	if result.ok:
-		result.error = preload("res://scripts/system/map_card_references.gd").check_snapshot(result.jsons)
-		result.ok = result.error.is_empty()
-	return result
-
 ## 列出数据根下全部文件：manifest＝{相对路径: sha256}（存档头 data 同形），jsons＝{相对路径: 字节}（仅 .json）。
 ## 数据根不存在或读不了任何一个文件都算失败，并点名该文件（D90.19-24）。
 static func collect(root:String, maintenance:Callable = Callable()) -> Dictionary:

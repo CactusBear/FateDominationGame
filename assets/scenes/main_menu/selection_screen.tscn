@@ -96,7 +96,7 @@ theme_override_constants/separation = 14
 
 [node name="ModeLabel" type="Label" parent="SetupLayer/Card/Content/Settings"]
 layout_mode = 2
-text = "选人模式"
+text = "对局模式"
 
 [node name="Mode" type="OptionButton" parent="SetupLayer/Card/Content/Settings"]
 unique_name_in_owner = true

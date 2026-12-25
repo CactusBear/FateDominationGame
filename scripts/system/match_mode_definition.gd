@@ -5,10 +5,38 @@ const MapRefs = preload("res://scripts/system/map_card_references.gd")
 const Selection = preload("res://scripts/selection/selection_catalog.gd")
 
 static func resolve_snapshot(jsons: Dictionary, mode_id: String, player_count: int = 0) -> Dictionary:
+	return resolve(_documents(jsons), mode_id, player_count)
+
+
+static func _documents(jsons: Dictionary) -> Dictionary:
 	var documents := {}
 	for file in jsons:
 		documents[file] = JSON.parse_string(jsons[file].get_string_from_utf8())
-	return resolve(documents, mode_id, player_count)
+	return documents
+
+
+static func local_choices(root: String) -> Array:
+	var snapshot := MatchSaveContent.collect(root)
+	if not snapshot.ok: return [snapshot]
+	var documents := _documents(snapshot.jsons)
+	var choices := []
+	for file in documents:
+		if file.get_base_dir() != "game_modes": continue
+		var id: String = file.get_file().get_basename()
+		var selected := resolve(documents, id)
+		selected.label = selected.mode.name if selected.ok else id
+		choices.append(selected)
+	return choices
+
+
+static func roster(selected: Dictionary, role: String, templates: Array) -> Array:
+	if not selected.get("ok", false): return []
+	if selected.mode.card_pool == "all": return templates.duplicate()
+	var names := {}
+	for path in selected.cards:
+		if path.begins_with(role + "s/"):
+			names[selected.cards[path][role + "_name"]] = true
+	return templates.filter(func(template): return names.has(template._name))
 
 static func resolve(documents: Dictionary, mode_id: String, player_count: int = 0) -> Dictionary:
 	if not _id(mode_id): return _invalid("game_modes", "模式标识无效")

@@ -151,7 +151,7 @@ static func begin_selected_match(s) -> bool:
 		if s.room.revision != revision or s.room.phase != "selecting" or s.data_revision != approved_revision: return false
 		if not s.transport.keep_alive(): return false
 		return not s._begin_cancelled and not s._restore_failed_closed and s._host and not s.management_paused and s.room == original_room and s.match_authority == authority and s.selection == original_selection and s.room.revision == revision and s.room.phase == "selecting" and s.data_revision == approved_revision
-	var accepted:bool = authority.start(original_selection, s.room.settings.get("runtime_guard", {}), s.new_archive_path(), maintenance)
+	var accepted:bool = authority.start(original_selection, s.room.settings.get("runtime_guard", {}), s.new_archive_path(), maintenance, s.room.settings.get("game_mode", "standard"))
 	s._begin_in_progress = false
 	if s._begin_cancelled:
 		accepted = false

@@ -161,6 +161,9 @@ func _valid_settings(value: Dictionary, humans: int) -> bool:
 			return _reject("人数配置必须显式提供整数")
 	if not value.get("selection_mode") is String or value.selection_mode.is_empty():
 		return _reject("缺少选人模式")
+	var game_mode = value.get("game_mode", "standard")
+	if not game_mode is String or not game_mode.is_valid_identifier():
+		return _reject("对局模式标识无效")
 	if value.capacity < 1 or value.minimum < 1 or value.minimum > value.capacity or value.ai_count < 0 or humans + value.ai_count > value.capacity:
 		return _reject("人数配置无效")
 	if value.has("spectator_limit") and (not value.spectator_limit is int or value.spectator_limit < 0):

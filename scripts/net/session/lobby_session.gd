@@ -1091,8 +1091,9 @@ func _receive(sender: int, message: Dictionary) -> void:
 		var guard:Dictionary = _host_guard_inbox.receive(room.phase,sender,message.kind,args,match_authority.continue_runtime_guard,match_authority.get.bind("error"))
 		if not guard.ok:
 			_fail(sender,guard.reason,_request_sequence(message))
-			return
-		if guard.lobby:
+			if message.kind != "guard_restart" or match_authority.started: return
+			match_authority.end_closed_match()
+		if not guard.ok or guard.lobby:
 			room.return_to_lobby(sender)
 			selection = preload("res://scripts/net/authority/selection_authority.gd").new()
 			_masters = GameStart.get_masters_can_use()
@@ -1745,11 +1746,7 @@ func _selection_rules(config:Dictionary):
 	if not script is Script or not script.can_instantiate():
 		error = "本机选人规则无法实例化"
 		return null
-	var rules = script.new()
-	if not rules.has_method("capacity"):
-		error = "本机选人规则未声明容量入口"
-		return null
-	return rules
+	return script.new()
 
 ## 具体选人规则能力适配；错误投影保留旧 settings 路径，不存储 Callable。
 func _host_room_selection_rules(config:Dictionary):
