@@ -708,6 +708,12 @@ theme_override_font_sizes/font_size = 14
 theme_override_colors/font_color = Color(0.659, 0.718, 0.808, 1)
 text = "选人模式"
 
+[node name="GameMode" type="OptionButton" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack/Settings"]
+visible = false
+layout_mode = 2
+fit_to_longest_item = false
+clip_text = true
+
 [node name="Mode" type="OptionButton" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack/Settings"]
 layout_mode = 2
 
@@ -815,6 +821,14 @@ text = "房间席位（0 / 0）"
 [node name="Spacer" type="Control" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/SeatsHeader"]
 layout_mode = 2
 size_flags_horizontal = 3
+
+[node name="RoomGameMode" type="OptionButton" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/SeatsHeader"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(200, 0)
+fit_to_longest_item = false
+clip_text = true
 
 [node name="RoomModeText" type="Label" parent="Margin/Content/MainArea/RoomView/SeatsMargin/SeatsCol/SeatsHeader"]
 unique_name_in_owner = true

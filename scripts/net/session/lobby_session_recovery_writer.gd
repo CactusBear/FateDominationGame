@@ -17,6 +17,9 @@ static func persist_recovery_state(s) -> bool:
 		report_recovery_save_failure("path")
 		return false
 	var snapshot: Dictionary = s.room.snapshot()
+	# 改选未批准时，不能把候选模式写到上一份批准清单旁边。
+	if not s.room.previous_settings.is_empty() and s.data_revision > 0:
+		snapshot.settings = s.room.previous_settings.duplicate(true)
 	if snapshot.settings.has("runtime_guard"):
 		snapshot.settings.runtime_guard = RuleBudget.encode_json_config(snapshot.settings.runtime_guard)
 	var bindings: Dictionary = s._recovery_bindings.duplicate()

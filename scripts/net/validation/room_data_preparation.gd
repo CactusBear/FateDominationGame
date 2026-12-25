@@ -59,7 +59,9 @@ func start(selected:Array, base:Array, seconds:float) -> bool:
 		error = plan.error + "\n" + JSON.stringify(plan.conflicts if not plan.conflicts.is_empty() else plan.dependencies)
 		return false
 	_seconds = seconds
-	_simulation = preload("res://scripts/net/validation/rule_random_simulation.gd").room_options(_settings.call(), _humans.call())
+	var settings:Dictionary = _settings.call()
+	validation.mode_revision = settings.get("mode_revision", 0)
+	_simulation = preload("res://scripts/net/validation/rule_random_simulation.gd").room_options(settings, _humans.call())
 	_index = 0
 	var preparation_root:String = "user://net_session" if workspace_root.is_empty() else workspace_root
 	_report_key = Reports.identity(plan.files, validation_version, _simulation)
@@ -194,12 +196,9 @@ func _verify_step(generation:int) -> void:
 
 func simulation_is_current() -> bool:
 	if not _dependencies_valid(): return false
-	var original:Dictionary = _simulation.duplicate(true)
-	var current:Dictionary = preload("res://scripts/net/validation/rule_random_simulation.gd").room_options(_settings.call(), _humans.call())
-	# 随机采样人数不是数据来源资质；已收齐校验的候补不因提供者掉线而失效。
-	original.erase("player_ids")
-	current.erase("player_ids")
-	return original == current
+	var settings:Dictionary = _settings.call()
+	if validation.mode_revision != settings.get("mode_revision", 0): return false
+	return _simulation == preload("res://scripts/net/validation/rule_random_simulation.gd").room_options(settings, _humans.call())
 
 func _fail(reason:String) -> void:
 	cancel()

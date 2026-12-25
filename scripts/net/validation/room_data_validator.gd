@@ -2,6 +2,7 @@ class_name RoomDataValidator
 extends RefCounted
 
 var errors: Array = []
+var selected_mode:Dictionary = {}
 var max_json_depth: int = 128
 var max_file_bytes: int = 64 * 1024 * 1024
 ## 本机执行预算；只并行独立文件I/O、哈希及纯JSON解析。
@@ -26,6 +27,7 @@ func parse_manifest(text: String):
 
 func validate(directory: String, files: Array, mode_id: String = "standard", player_count: int = 0) -> bool:
 	errors.clear()
+	selected_mode = {}
 	performance.clear()
 	var started_usec:int = Time.get_ticks_usec() if profile_enabled else 0
 	if file_worker_count <= 0:
@@ -61,8 +63,9 @@ func validate(directory: String, files: Array, mode_id: String = "standard", pla
 			documents[selected[index].path] = result.document
 			check_value(result.document, selected[index].path)
 	if errors.is_empty():
-		var selected_mode := preload("res://scripts/system/match_mode_definition.gd").resolve(documents, mode_id, player_count)
-		if not selected_mode.ok: errors.append(selected_mode.error)
+		var resolved := preload("res://scripts/system/match_mode_definition.gd").resolve(documents, mode_id, player_count)
+		if resolved.ok: selected_mode = resolved
+		else: errors.append(resolved.error)
 	if profile_enabled: performance.references_wall_usec = Time.get_ticks_usec() - references_usec
 	return errors.is_empty()
 

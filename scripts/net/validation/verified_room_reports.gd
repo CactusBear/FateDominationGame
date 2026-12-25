@@ -10,7 +10,7 @@ static func identity(files:Array, version:String, simulation:Dictionary) -> Stri
 	var rows:Array = []
 	for file in files: rows.append([file.path, file.hash, int(file.size)])
 	rows.sort_custom(func(a,b): return a[0] < b[0])
-	return preload("res://scripts/net/content/content_cache.gd").digest(var_to_bytes([3, version, rows, simulation]))
+	return preload("res://scripts/net/content/content_cache.gd").digest(var_to_bytes([4, version, rows, simulation]))
 
 static func read_result(key:String) -> Dictionary:
 	if key.is_empty(): return {}

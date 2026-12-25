@@ -6,6 +6,8 @@ var complete: bool = false
 var error: String = ""
 var report: Dictionary = {}
 var reused_manifest_digest:String = ""
+## 由房间准备开始时捕获，不随后台进程重启或报告复用而变化。
+var mode_revision:int = 0
 var process_id: int = -1
 ## 仅本机配置；不从网络参数或房间设置读取。默认仍为合法 user 目录。
 var workspace_root: String = "user://room_validation"

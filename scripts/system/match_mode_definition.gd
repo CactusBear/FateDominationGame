@@ -96,6 +96,19 @@ static func resolve(documents: Dictionary, mode_id: String, player_count: int = 
 	var prepared := preload("res://scripts/system/global/initial_match_resources.gd").prepare_definition(rules, rules_path, [], {}, mode.ruleset)
 	if not prepared.ok: return prepared
 	var progress: Dictionary = prepared.resources.progress_rules
+	var climax := {}
+	for file in cards:
+		if not file.begins_with("situations/"): continue
+		var card = cards[file]
+		if not card is Dictionary or not card.get("is_climax", false) is bool:
+			return _invalid(file, "局势声明或 is_climax 类型无效")
+		if card.get("is_climax", false):
+			var key = card.get("card_name")
+			if not key is String or key.is_empty(): return _invalid(file, "缺少高潮局势标识")
+			climax[key] = climax.get(key, 0) + 1
+	for template_id in progress.climax_schedule.values():
+		if climax.get(template_id, 0) != 1:
+			return _invalid(rules_path + ".climax_schedule", "请在卡池中提供唯一的高潮局势 %s" % template_id)
 	for event in progress.event_placements:
 		if not area_ids.has(event.area_id): return _invalid(rules_path + ".event_placements", "未知战区 %s" % event.area_id)
 	if not progress.victory_tiebreak_area_id.is_empty() and not area_ids.has(progress.victory_tiebreak_area_id):

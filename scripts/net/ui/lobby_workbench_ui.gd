@@ -294,9 +294,7 @@ func refresh(screen) -> void:
 		if mode_badge_lbl != null:
 			mode_badge_lbl.text = mode_names[clampi(mode_idx, 0, 3)]
 		if sub_lbl != null:
-			var sel_name := ""
-			if screen.mode.selected >= 0 and screen.mode.selected < screen.modes.size():
-				sel_name = str(screen.modes[screen.mode.selected].get("name", ""))
+			var sel_name: String = screen.get_node("%RoomModeText").text
 			sub_lbl.text = sel_name if not sel_name.is_empty() else "WAITING ROOM"
 
 	# 选人进行中最小化回看大厅时提供“回到选人仪式”横幅

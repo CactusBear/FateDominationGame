@@ -7,8 +7,10 @@ extends RefCounted
 const InitialCapture = preload("res://scripts/match/replay_initial_state.gd")
 const InitialLoad = preload("res://scripts/match/replay_initial_load.gd")
 
-static func inspect(isolated_root:String) -> Dictionary:
+static func inspect(isolated_root:String, map_definition:Dictionary = {}) -> Dictionary:
 	GameStart.end_session()
+	if not map_definition.is_empty() and not MapData.reset_board([], "", map_definition):
+		return {"ok":false, "error":"静态模板预检无法创建所选地图"}
 	var generation:Dictionary = SessionGeneration.begin_generation(&"template_creation_check")
 	if not bool(generation.get("ok", false)):
 		GameStart.end_session()

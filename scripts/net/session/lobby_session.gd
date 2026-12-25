@@ -114,6 +114,7 @@ var _host_match_request_inbox = preload("res://scripts/net/session/host_match_re
 var _host_room_password_request = preload("res://scripts/net/session/host_room_password_request.gd").new()
 var _host_identity_request_codec = HostIdentityRequestCodec.new()
 var _selection_config: Dictionary = {}
+var _approved_roster := {}
 var _masters: Array = []
 var _servants: Array = []
 var view: Dictionary = {}
@@ -761,6 +762,7 @@ func close() -> void:
 	match_authority = preload("res://scripts/net/authority/match_authority.gd").new()
 	_match_inbox.reset()
 	_selection_config.clear()
+	_approved_roster.clear()
 	_masters.clear()
 	_servants.clear()
 	view.clear()
@@ -1058,10 +1060,14 @@ func _receive(sender: int, message: Dictionary) -> void:
 		return
 	# 全局授权顺序仍在上方；模块只收到已认证且在线的稳定成员编号。
 	if _host_room_inbox.handles(message.kind):
-		ok = _host_room_inbox.receive(room,sender,message.kind,args,member_data_ready(sender),require_room_data and (data_revision <= 0 or _rules_revision != data_revision),_selection_config,selection_modes,_masters,_servants,_host_room_selection_rules,configure_selection)
+		var mode_revision: int = room.mode_revision
+		ok = _host_room_inbox.receive(room,sender,message.kind,args,member_data_ready(sender),not content_approved(),_selection_config,selection_modes,_masters,_servants,_host_room_selection_rules,configure_selection)
 		if not ok:
 			_fail(sender,room.error if not room.error.is_empty() else "请求无效",_request_sequence(message))
 			return
+		if mode_revision != room.mode_revision:
+			require_room_data = true
+			_rules_revision = 0
 		if message.kind == "transfer" and room.phase == "playing": _publish_match()
 		if message.kind == "kick":
 			_resume_hashes.erase(args.target)
@@ -1096,8 +1102,7 @@ func _receive(sender: int, message: Dictionary) -> void:
 		if not guard.ok or guard.lobby:
 			room.return_to_lobby(sender)
 			selection = preload("res://scripts/net/authority/selection_authority.gd").new()
-			_masters = GameStart.get_masters_can_use()
-			_servants = GameStart.get_servants_can_use()
+			_refresh_approved_roster()
 			_clear_match_views()
 			for id in _peers:
 				if room.members.has(id): _send(id,{"kind":"match_reset"},1)
@@ -1258,8 +1263,7 @@ func _receive(sender: int, message: Dictionary) -> void:
 				_reject_request(connection, sender, message, "终局规则已清理，但大厅迁移失败；权威已停止，请联系管理员：" + room.error)
 				return
 			selection = preload("res://scripts/net/authority/selection_authority.gd").new()
-			_masters = GameStart.get_masters_can_use()
-			_servants = GameStart.get_servants_can_use()
+			_refresh_approved_roster()
 			_clear_match_views()
 			# 清镜像通知可能同步 close/reconnect；不得结算已退休请求。
 			if finish_generation != _request_generation or _request_reset_in_progress: return
@@ -1316,6 +1320,7 @@ func _publish(persist_recovery:bool = true) -> void:
 	state.password_required = not room_password.verifier.is_empty()
 	state.can_start = room.can_start() and data_ready()
 	state.data_ready = data_ready()
+	state.content_approved = content_approved()
 	state.data_revision = data_revision
 	state.dedicated = dedicated
 	state.authority_host_mode = authority_host_mode
@@ -1398,7 +1403,18 @@ func create_data_preparation() -> RefCounted:
 	return preparation
 
 func _data_preparation_settings() -> Dictionary:
-	return room.settings
+	return room.settings.merged({"mode_revision":room.mode_revision}, true)
+
+func configure_game_modes(choices: Array) -> bool:
+	if not _host or not room.register_modes(choices):
+		error = room.error
+		return false
+	return true
+
+func reject_mode(version: int) -> void:
+	if not _host or not room.revert_mode(version): return
+	_rules_revision = data_revision
+	_publish()
 
 func _data_preparation_humans() -> int:
 	return room._humans()
@@ -1457,13 +1473,15 @@ func _recovery_barrier_ready() -> bool:
 		return false
 	return preload("res://scripts/net/session/recovery_seat_bindings.gd").ready(validation, room.members, _data_confirmed, data_revision)
 
+func content_approved() -> bool:
+	return not require_room_data or (data_revision > 0 and _rules_revision == data_revision)
+
 func member_data_ready(member:int) -> bool:
-	if require_room_data and (data_revision <= 0 or _rules_revision != data_revision): return false
+	if not content_approved(): return false
 	return data_revision == 0 or _data_confirmed.get(member, 0) == data_revision
 
 func data_ready() -> bool:
-	if require_room_data and (data_revision == 0 or _rules_revision != data_revision):
-		return false
+	if not content_approved(): return false
 	if room.phase == "restoring":
 		return _recovery_barrier_ready()
 	if data_revision == 0:
@@ -1639,55 +1657,27 @@ func apply_room_data(task, config:Dictionary) -> bool:
 	if not _host or room.phase != "lobby" or not task.complete:
 		error = "当前房间无法采用此次校验结果"
 		return false
-	if not _can_publish_room_files(task.approved_files): return false
-	var candidate:Dictionary = _prepare_rule_data(task, config)
-	if candidate.is_empty(): return false
+	var candidate:Dictionary = _prepare_rule_data(task, config) if _can_publish_room_files(task.approved_files) else {}
+	if candidate.is_empty():
+		if task is RoomValidationTask: reject_mode(task.mode_revision)
+		return false
 	_commit_rule_data(candidate)
 	_rules_revision = data_revision + 1
 	_commit_room_files(task.approved_files, candidate.assets)
 	return true
 
 func _prepare_rule_data(task, config:Dictionary) -> Dictionary:
-	error = ""
-	if not _host or room.phase != "lobby" or not task.complete:
-		error = "校验结果或本机选人配置无效"
-		return {}
-	var rules = _selection_rules(config)
-	if rules == null: return {}
-	var directory: String = task.directory.path_join("validation-data")
-	var validator = preload("res://scripts/net/validation/room_data_validator.gd").new()
-	var reused:bool = task is RoomValidationTask and not task.reused_manifest_digest.is_empty() and task.reused_manifest_digest == preload("res://scripts/net/content/content_cache.gd").digest(var_to_bytes(task.approved_files))
-	if not reused and not validator.validate(directory, task.approved_files):
-		error = "\n".join(validator.errors)
-		return {}
-	var assets = preload("res://scripts/net/content/room_assets.gd").new()
-	if not assets.install(task.approved_files, directory, blobs.cache.max_file_bytes):
-		error = assets.error
-		return {}
-	var previous_environment:Dictionary = ContentEnvironmentScope.install(directory, task.directory.path_join("stored_jsons.dat"))
-	GameStart.end_session()
-	var masters: Array = GameStart.get_masters_can_use()
-	var servants: Array = GameStart.get_servants_can_use()
-	var candidate_room = _copy_room()
-	if not candidate_room.configure_rules({"capacity": rules.capacity(masters, servants, config)}):
-		error = candidate_room.error
-		ContentEnvironmentScope.restore(previous_environment)
-		GameStart.end_session()
-		_masters = GameStart.get_masters_can_use()
-		_servants = GameStart.get_servants_can_use()
-		return {}
-	return {"room":candidate_room, "assets":assets, "masters":masters, "servants":servants, "config":config.duplicate(true), "previous_environment":previous_environment}
+	return preload("res://scripts/net/session/room_mode_adoption.gd").prepare(self, task, config)
 
 func _commit_rule_data(candidate:Dictionary) -> void:
+	room.previous_settings.clear()
 	if not _room_rules_active:
 		_previous_content_environment = candidate.previous_environment
 		_room_rules_active = true
 	room.settings = candidate.room.settings
 	room.members = candidate.room.members
 	room.revision = candidate.room.revision
-	_selection_config = candidate.config
-	_masters = candidate.masters
-	_servants = candidate.servants
+	configure_selection(candidate.config, candidate.masters, candidate.servants)
 	_assets = candidate.assets
 	require_room_data = true
 
@@ -1730,7 +1720,12 @@ func configure_selection(config: Dictionary, masters: Array, servants: Array) ->
 	_selection_config = config.duplicate(true)
 	_masters = masters.duplicate()
 	_servants = servants.duplicate()
+	_approved_roster = {"masters":masters.map(func(card): return card._name), "servants":servants.map(func(card): return card._name)}
 	return true
+
+func _refresh_approved_roster() -> void:
+	_masters = GameStart.get_masters_can_use().filter(func(card): return _approved_roster.is_empty() or _approved_roster.masters.has(card._name))
+	_servants = GameStart.get_servants_can_use().filter(func(card): return _approved_roster.is_empty() or _approved_roster.servants.has(card._name))
 
 func _copy_room():
 	var candidate = Room.new()

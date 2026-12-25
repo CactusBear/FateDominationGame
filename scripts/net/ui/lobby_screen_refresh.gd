@@ -16,30 +16,23 @@ func refresh(s) -> void:
 	var p2p_host:bool = s.session.authority_host != null and s.session.connection_driver == s._p2p
 	s.get_node("%P2P/Buttons/Invite").disabled = not p2p_host
 	s.get_node("%P2P/Buttons/Apply").disabled = not p2p_host
-	if s._data_sync.running and s._sync_revision != s.session.data_revision:
+	if s._data_sync.running and s._sync_revision != s.approved_revision():
 		s._data_sync.cancel()
-	s.get_node("%Sync").disabled = s.session.view.is_empty() or s.session._host or s.session.data_revision <= 0 or s._data_sync.running or s._synced_revision == s.session.data_revision
+	s.get_node("%Sync").disabled = s.session.view.is_empty() or s.session._host or s.approved_revision() <= 0 or s._data_sync.running or s._synced_revision == s.session.data_revision
 	var members:ItemList = s.get_node("%Members")
 	members.clear()
 	var view:Dictionary = s.session.view
 	var authority_mode:String = str(view.get("authority_host_mode", ""))
 	var is_dedicated_authority:bool = authority_mode == "dedicated"
-	var displayed:Array = s.session.server_data.get("modes", []) if is_dedicated_authority else s._local_modes
-	if not displayed.is_empty() and s.modes != displayed:
-		s.modes = displayed.duplicate(true)
-		s.mode.clear()
-		for declaration in s.modes: s.mode.add_item(declaration.name)
-	if not view.is_empty():
-		for index in range(s.modes.size()):
-			if s.modes[index].id == view.get("settings", {}).get("selection_mode"): s.mode.select(index)
-		s.ai.max_value = maxi(0, s._capacity() - 1)
+	if not view.is_empty(): s.ai.max_value = maxi(0, int(view.get("settings", {}).get("capacity", 0)) - 1)
 	if is_dedicated_authority and s.get_node("%Protocol/NetworkMode").selected != 1:
 		s.get_node("%Protocol/NetworkMode").select(1)
 		s._network_mode_changed(1)
 	s._owner = not view.is_empty() and view.get("owner") == s.session.peer_id()
+	s.game_modes.refresh(s)
 	s.get_node("%Sync").visible = not s._owner or not s._data_sync.error.is_empty()
 	s.get_node("%Sync").text = "重试准备本局内容" if s._owner else "下载本局内容"
-	if s._owner and not s.session._host and view.get("phase") == "lobby" and s.session.data_revision > 0 and not s.session.room_files.is_empty() and s._synced_revision != s.session.data_revision and not s._data_sync.running:
+	if s._owner and not s.session._host and view.get("phase") == "lobby" and s.approved_revision() > 0 and not s.session.room_files.is_empty() and s._synced_revision != s.session.data_revision and not s._data_sync.running:
 		if s._sync_revision != s.session.data_revision or s._data_sync.error.is_empty(): s.call_deferred("_sync_data")
 	s.get_node("%RoomPassword/Apply").disabled = not s._owner or view.get("phase") != "lobby"
 	s.get_node("%RoomPassword/State").text = "已设置密码" if view.get("password_required", false) else "无密码"
@@ -48,7 +41,7 @@ func refresh(s) -> void:
 	s.get_node("%Archives/Path").tooltip_text = ProjectSettings.globalize_path(s.session.archive_root)
 	if not s.session.server_room_id.is_empty(): s.get_node("%Protocol/RoomID").text = s.session.server_room_code
 	s.get_node("%Data").disabled = view.get("phase") != "lobby" or (s.session._host and not s._owner)
-	s.get_node("%Data").text = "本局内容" if s.session._host or (is_dedicated_authority and s._owner) else "分享我的内容"
+	s.get_node("%Data").text = "本局内容" if s.session._host or (view.get("dedicated", false) and s._owner) else "分享我的内容"
 	var local_can_ready := false
 	for member in view.get("members", []):
 		var state := "已准备" if member.ready else "未准备"
@@ -71,7 +64,7 @@ func refresh(s) -> void:
 	s.get_node("%Ready").disabled = not local_can_ready or view.get("phase") not in ["lobby", "restoring"] or (not s._ready_state and not s._local_content_ready())
 	s.get_node("%Ready").tooltip_text = s._start_block_reason() if not s._local_content_ready() else ""
 	s.get_node("%Ready").text = "取消准备" if s._ready_state else "准备"
-	s.mode.disabled = not view.is_empty()
+	s.mode.disabled = s.mode.visible or not view.is_empty()
 	s.ai.editable = view.is_empty() or (s._owner and view.get("phase") == "lobby")
 	if not view.is_empty(): s.ai.set_value_no_signal(count)
 	s._refresh_guard_config(view)

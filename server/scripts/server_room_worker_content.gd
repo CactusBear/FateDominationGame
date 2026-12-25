@@ -4,10 +4,26 @@ extends RefCounted
 ## 单向辅助模块：不反向 preload server_room_worker.gd。
 
 const RecoveryPaths = preload("res://server/scripts/recovery_path_safety.gd")
+const Modes = preload("res://scripts/system/match_mode_definition.gd")
+
+# 专服建房时客户端还没有权威目录。优先标准模式，只有一个候选时也可唯一确定。
+static func bind_creation_mode(root: String, settings: Dictionary) -> bool:
+	var choices := Modes.local_choices(root).filter(func(choice): return choice.ok)
+	var requested = settings.get("game_mode", "standard")
+	if not settings.has("game_mode") and choices.size() == 1: requested = choices[0].mode.id
+	for choice in choices:
+		if choice.mode.id == requested:
+			settings.game_mode = requested
+			settings.selection_mode = choice.mode.selection
+			return true
+	return false
 
 static func prepare_and_load(worker, config:Dictionary, root:String, isolated:String, has_recovery_state:bool, arguments:PackedStringArray, stage:String) -> Dictionary:
 	stage = worker._startup_next(stage, "selection_mode")
 	var catalog = preload("res://scripts/net/content/data_catalog.gd").new()
+	if not has_recovery_state and worker._authority_host_mode == "dedicated" and not bind_creation_mode(root, config.settings):
+		worker._fail("无法确定专服开局模式，请提供有效的标准模式或唯一候选", stage)
+		return {"ok":false}
 	var content := catalog.base_content(root, "server", config.settings.get("selection_mode", ""), has_recovery_state)
 	if not content.ok:
 		worker._fail(content.error, stage)
@@ -19,6 +35,17 @@ static func prepare_and_load(worker, config:Dictionary, root:String, isolated:St
 	var plan: Dictionary = {}
 	if has_recovery_state:
 		stage = worker._startup_next(stage, "recovery_plan")
+		# 重新批准仅可使用固定副本内原先登记的文件，不能重新扫描外部候选目录。
+		var approved := {}
+		for file in worker.session.room_files: approved[file.path] = file.hash
+		var fixed := catalog.base_content(isolated, "server", mode.id)
+		if not fixed.ok:
+			worker._fail(fixed.error, stage)
+			return {"ok":false}
+		base = fixed.files.filter(func(file): return approved.get(file.path) == file.hash)
+		for entry in catalog.scan(isolated, "server"):
+			if entry.category != "command_spells" and entry.files.all(func(file): return approved.get(file.path) == file.hash):
+				entries.append(entry)
 		# load_recovery_state 已完成 schema、整数、身份和座位校验。
 		plan = {"ok":true, "files":worker.session.room_files.duplicate(true), "sources":[]}
 	else:
@@ -65,9 +92,10 @@ static func prepare_and_load(worker, config:Dictionary, root:String, isolated:St
 	stage = worker._startup_next(stage, "data_assembly")
 	var assembler = preload("res://scripts/net/content/room_data_assembler.gd").new()
 	var validator = preload("res://scripts/net/validation/room_data_validator.gd").new()
+	var mode_id: String = config.settings.get("game_mode", "standard")
 	if DirAccess.dir_exists_absolute(isolated):
 		# 重启只复用逐文件校验仍完整的目录；不覆盖或删除未知残留。
-		if not RecoveryPaths.tree(worker._directory, isolated, [20000]) or not validator.validate(isolated, plan.files):
+		if not RecoveryPaths.tree(worker._directory, isolated, [20000]) or not validator.validate(isolated, plan.files, mode_id):
 			worker._fail("房间已有数据目录不完整，拒绝覆盖恢复：" + "\n".join(validator.errors), stage)
 			return {"ok":false}
 	elif has_recovery_state:
@@ -78,7 +106,7 @@ static func prepare_and_load(worker, config:Dictionary, root:String, isolated:St
 			worker._fail(assembler.error, stage)
 			return {"ok":false}
 	stage = worker._startup_next(stage, "data_validation")
-	if not RecoveryPaths.tree(worker._directory, isolated, [20000]) or not validator.validate(isolated, plan.files):
+	if not RecoveryPaths.tree(worker._directory, isolated, [20000]) or not validator.validate(isolated, plan.files, mode_id):
 		worker._fail("\n".join(validator.errors), stage)
 		return {"ok":false}
 	stage = worker._startup_next(stage, "fixed_source_registration")
@@ -90,12 +118,28 @@ static func prepare_and_load(worker, config:Dictionary, root:String, isolated:St
 	stage = worker._startup_next(stage, "process_content")
 	worker._load_process_content(isolated, config.directory.path_join("stored_jsons.dat"))
 	stage = worker._startup_next(stage, "roster")
-	var masters: Array = GameStart.get_masters_can_use()
-	var servants: Array = GameStart.get_servants_can_use()
+	var selected: Dictionary = validator.selected_mode
+	if selected.mode.selection != mode.id:
+		worker._fail("对局模式与选人声明不一致", stage)
+		return {"ok":false}
+	var masters := Modes.roster(selected, "master", GameStart.get_masters_can_use())
+	var servants := Modes.roster(selected, "servant", GameStart.get_servants_can_use())
 	if masters.is_empty() or servants.is_empty():
 		worker._fail("房间数据缺少可用阵容", stage)
 		return {"ok":false}
+	var selector = preload("res://scripts/selection/selection_catalog.gd").registered_script(mode.script).new()
+	var capacity: int = selector.capacity(masters, servants, mode)
+	if capacity < selected.mode.players.max:
+		worker._fail("已加载的角色不足以支持对局模式人数", stage)
+		return {"ok":false}
+	config.settings.capacity = int(selected.mode.players.max)
+	config.settings.minimum = int(selected.mode.players.min)
 	return {"ok":true, "stage":stage, "modes":modes, "mode":mode, "entries":entries, "base":base, "plan":plan, "shared_cache":shared_cache, "masters":masters, "servants":servants}
+
+
+static func register_modes(session, directory: String) -> bool:
+	if session.room.phase != "lobby": return true
+	return session.configure_game_modes(Modes.local_choices(directory))
 
 static func publish_and_install(worker, plan:Dictionary, isolated:String, shared_cache:bool, has_recovery_state:bool, stage:String) -> String:
 	stage = worker._startup_next(stage, "blob_publication")

@@ -49,8 +49,9 @@ func _catalogs_changed() -> void:
 		_publish_catalog(_session.room.owner)
 
 func _publish_catalog(actor:int) -> void:
-	var declared:Array = []
-	for mode in _session.selection_modes: declared.append({"id":mode.id, "name":str(mode.get("name", mode.id))})
+	var declared:Array = _session.room.game_modes.values()
+	if declared.is_empty():
+		for mode in _session.selection_modes: declared.append({"id":mode.id, "name":str(mode.get("name", mode.id))})
 	var payload := {"kind":"server_data_catalog", "catalog_revision":_catalog_revision, "entries":_available(), "selected":_approved, "modes":declared, "validation_seconds":validation_seconds}
 	if _session.send_catalog_message(actor, payload, 2) != OK:
 		_session._fail(actor, "候选目录超过消息预算或连接不可用")
@@ -117,6 +118,7 @@ func poll() -> void:
 		var recipient:int = _actor
 		_actor = 0
 		_stage = "error"
+		_session.reject_mode(_preparation.validation.mode_revision)
 		_status(_preparation.error, recipient)
 		return
 	if _preparation.validation.complete:

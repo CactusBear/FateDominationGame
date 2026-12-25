@@ -56,9 +56,6 @@ func refresh(screen) -> void:
 	var seat_header := screen.get_node_or_null("%RoomSeatsTitle") as Label
 	if seat_header != null:
 		seat_header.text = "房间席位（%d / %d）" % [occupied, cap]
-	var seat_mode := screen.get_node_or_null("%RoomModeText") as Label
-	if seat_mode != null and screen.mode.selected >= 0 and screen.mode.selected < screen.modes.size():
-		seat_mode.text = str(screen.modes[screen.mode.selected].get("name", ""))
 
 	var data_btn := screen.get_node_or_null("%Data") as Button
 	var sync_btn := screen.get_node_or_null("%Sync") as Button
