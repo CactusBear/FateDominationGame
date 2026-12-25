@@ -63,6 +63,17 @@ static func prepare_definition(definition: Dictionary, path: String, player_ids:
 		return _invalid(path + ".battle_scoring", "参战人数门槛或并列取整配置无效")
 	var progress: Dictionary = deck_rules.values.merged(calendar.values)
 	progress.battle_scoring = scoring
+	var mode = definition.get("route_mode", Defaults.ROUTE_MODE_PLAYER)
+	if not mode is String or mode not in Defaults.ROUTE_MODES:
+		return _invalid(path + ".route_mode", "选路方式必须为 %s" % " 或 ".join(Defaults.ROUTE_MODES))
+	var steps = definition.get("route_max_steps", 0)
+	# JSON 的数字以浮点数读取，先确认是精确整数再转换。
+	if steps is float and is_finite(steps) and absf(steps) <= MAX_EXACT and floor(steps) == steps:
+		steps = int(steps)
+	if not Defaults.valid_route_max_steps(steps):
+		return _invalid(path + ".route_max_steps", "移动步数上限必须是 0 到 %d 的整数" % Defaults.MAX_CONFIGURED_ROUTE_STEPS)
+	progress.route_mode = mode
+	progress.route_max_steps = steps
 	var tiebreak = definition.get("victory_tiebreak_area_id", "miyama")
 	if not tiebreak is String:
 		return _invalid(path + ".victory_tiebreak_area_id", "决胜战区必须为战区标识，空串表示并列全负")

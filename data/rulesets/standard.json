@@ -19,6 +19,8 @@
     {"special_key": "SKILLS", "area": "servant_skills", "shuffle": false, "concealed": false}
   ],
   "refill_reshuffle_discard": true,
+  "route_mode": "player",
+  "route_max_steps": 0,
   "total_rounds": 11,
   "event_placements": [
     {"area_id": "miyama", "concealed": false},
