@@ -67,14 +67,44 @@ static func prepare(value: Variant, phases: Array, path: String) -> Dictionary:
 	for id in incoming:
 		if incoming[id] == 0: pending.append(id)
 	var visited := 0
+	var predecessors := {}
 	while not pending.is_empty():
 		var id = pending.pop_back()
 		visited += 1
 		for target in _unbounded_links(nodes[id], links[id]):
+			if not predecessors.has(target): predecessors[target] = []
+			predecessors[target].append(id)
 			incoming[target] -= 1
 			if incoming[target] == 0: pending.append(target)
 	if visited != nodes.size(): return _invalid(path, "存在未声明循环边界的回路")
-	return {"ok":true, "value":{"entry":value.entry,"nodes":nodes.duplicate(true),"phase_nodes":phase_nodes}}
+	var flow := {"entry":value.entry,"nodes":nodes.duplicate(true),"phase_nodes":phase_nodes}
+	var nested := {}
+	for id in nodes:
+		if nodes[id].type != "loop": continue
+		var children := _nested_loops(id, nodes, links, predecessors)
+		if not children.is_empty(): nested[id] = children
+	if not nested.is_empty(): flow.nested = nested
+	return {"ok":true, "value":flow}
+
+
+# 只重置从循环体可达且沿普通连线能回到本循环的子循环，排除祖先和提前退出的分支。
+static func _nested_loops(id: String, nodes: Dictionary, links: Dictionary, predecessors: Dictionary) -> Array:
+	var returning := {}
+	var pending := [id]
+	while not pending.is_empty():
+		var cursor = pending.pop_back()
+		if returning.has(cursor): continue
+		returning[cursor] = true
+		pending.append_array(predecessors.get(cursor, []))
+	returning.erase(id)
+	var children := []
+	pending.append(nodes[id].body)
+	while not pending.is_empty():
+		var cursor = pending.pop_back()
+		if not returning.erase(cursor): continue
+		if nodes[cursor].type == "loop": children.append(cursor)
+		pending.append_array(_unbounded_links(nodes[cursor], links[cursor]))
+	return children
 
 
 static func _unbounded_links(node: Dictionary, links: Array) -> Array:
@@ -99,7 +129,7 @@ static func traverse(flow: Dictionary, phases: Array, current: int, round_number
 		var node: Dictionary = flow.nodes[cursor]
 		if checkpoint.is_valid() and not checkpoint.call():
 			return {"paused":true, "cursor":cursor, "counts":counts, "loop":last_loop,
-				"iteration":counts.get(cursor, counts.get(last_loop, 0))}
+				"iteration":counts.get(cursor if node.type == "loop" else last_loop, 0)}
 		match node.type:
 			"stage":
 				for index in phases.size():
@@ -114,6 +144,7 @@ static func traverse(flow: Dictionary, phases: Array, current: int, round_number
 				if iteration >= node.count:
 					cursor = node.next
 				else:
+					for child in flow.get("nested", {}).get(cursor, []): counts.erase(child)
 					counts[cursor] = iteration + 1
 					cursor = node.body
 			"choice":
