@@ -20,53 +20,53 @@ static func prepare(value: Variant, phases: Array, path: String) -> Dictionary:
 			"stage":
 				var phase = node.get("phase")
 				if node.size() != 3 or not phase_ids.has(phase) or phase_nodes.has(phase):
-					return _invalid(path, "%s 阶段未知或重复" % id)
+					return _invalid(path, "%s 阶段未知或重复" % id, id)
 				phase_nodes[phase] = id
 				links[id] = [node.get("next")]
 			"operation":
 				var key = node.get("func_name")
 				if key not in OPERATIONS or AllOperations.get_entry(key).is_empty():
-					return _invalid(path, "%s.func_name 请使用已支持的流程操作" % id)
+					return _invalid(path, "%s.func_name 请使用已支持的流程操作" % id, id)
 				if node.get("target") not in TARGETS:
-					return _invalid(path, "%s.target 请指定首位或全体存活玩家" % id)
+					return _invalid(path, "%s.target 请指定首位或全体存活玩家" % id, id)
 				if key == DRAW:
-					if node.size() != 4: return _invalid(path, "%s 每次抽一张牌，无需数量" % id)
+					if node.size() != 4: return _invalid(path, "%s 每次抽一张牌，无需数量" % id, id)
 				else:
 					var amount = node.get("amount")
 					if node.size() != 5 or not (amount is int or amount is float) or not _threshold(absf(amount)):
-						return _invalid(path, "%s.amount 请提供有符号整数变化量" % id)
+						return _invalid(path, "%s.amount 请提供有符号整数变化量" % id, id)
 				links[id] = [node.get("next")]
 			"condition":
 				var threshold = node.get("minimum")
 				if node.size() != 5 or node.get("query") not in ["round", "active_players"] or not _threshold(threshold):
-					return _invalid(path, "%s 只读条件无效" % id)
+					return _invalid(path, "%s 只读条件无效" % id, id)
 				links[id] = [node.get("if_true"), node.get("if_false")]
 			"loop":
 				if node.size() != 4 or not _threshold(node.get("count")) or node.count > MAX_LOOP_ITERATIONS:
-					return _invalid(path, "%s 循环次数无效" % id)
+					return _invalid(path, "%s 循环次数无效" % id, id)
 				links[id] = [node.get("body"), node.get("next")]
 			"choice":
 				var choices = node.get("options")
 				if node.size() != 3 or not _text(node.get("prompt")) or not choices is Array or choices.is_empty():
-					return _invalid(path, "%s 玩家选择声明无效" % id)
+					return _invalid(path, "%s 玩家选择声明无效" % id, id)
 				var targets := []
 				var option_ids := {}
 				for option in choices:
 					if not option is Dictionary or option.size() != 3 or not _text(option.get("id")) \
 							or not _text(option.get("label")) or option_ids.has(option.id):
-						return _invalid(path, "%s 选项标识、标题或字段无效" % id)
+						return _invalid(path, "%s 选项标识、标题或字段无效" % id, id)
 					option_ids[option.id] = true
 					targets.append(option.get("next"))
 				links[id] = targets
 			"end":
-				if node.size() != 1: return _invalid(path, "%s 结束节点含未知字段" % id)
+				if node.size() != 1: return _invalid(path, "%s 结束节点含未知字段" % id, id)
 				links[id] = []
 			_:
-				return _invalid(path, "%s 节点行为未知" % id)
+				return _invalid(path, "%s 节点行为未知" % id, id)
 	if not nodes.has(value.entry): return _invalid(path, "入口节点不存在")
 	for id in links:
 		for target in links[id]:
-			if not target is String or not nodes.has(target): return _invalid(path, "%s 的连线目标不存在" % id)
+			if not target is String or not nodes.has(target): return _invalid(path, "%s 的连线目标不存在" % id, id)
 	var reachable := {}
 	var pending := [value.entry]
 	while not pending.is_empty():
@@ -74,7 +74,9 @@ static func prepare(value: Variant, phases: Array, path: String) -> Dictionary:
 		if reachable.has(id): continue
 		reachable[id] = true
 		pending.append_array(links[id])
-	if reachable.size() != nodes.size(): return _invalid(path, "存在不可达节点")
+	if reachable.size() != nodes.size():
+		for id in nodes:
+			if not reachable.has(id): return _invalid(path, "存在不可达节点 %s" % id, id)
 	var incoming := {}
 	for id in links: incoming[id] = 0
 	for id in links:
@@ -92,7 +94,9 @@ static func prepare(value: Variant, phases: Array, path: String) -> Dictionary:
 			predecessors[target].append(id)
 			incoming[target] -= 1
 			if incoming[target] == 0: pending.append(target)
-	if visited != nodes.size(): return _invalid(path, "存在未声明循环边界的回路")
+	if visited != nodes.size():
+		for id in incoming:
+			if incoming[id] > 0: return _invalid(path, "存在未声明循环边界的回路 %s" % id, id)
 	var flow := {"entry":value.entry,"nodes":nodes.duplicate(true),"phase_nodes":phase_nodes}
 	var nested := {}
 	for id in nodes:
@@ -185,5 +189,5 @@ static func _text(value: Variant) -> bool:
 	return value is String and not value.strip_edges().is_empty()
 
 
-static func _invalid(path: String, reason: String) -> Dictionary:
-	return {"ok":false, "error":"%s.phase_flow: %s" % [path, reason]}
+static func _invalid(path: String, reason: String, node_id: String = "") -> Dictionary:
+	return {"ok":false, "error":"%s.phase_flow: %s" % [path, reason], "node_id":node_id}

@@ -1,5 +1,11 @@
 # P7 图形制作与导出验收
 
+## 35 图形编排流程
+
+2026-12-25，基线 `36f94c0`。在规则编辑页新增「流程编排」标签（`ruleset_flow_panel.gd` + `ruleset_flow_canvas.gd`），支持由阶段一键生成初始流程链、关闭流程、指定入口节点，以及图形化添加/删除/改名 6 类节点（`stage`、`operation`、`condition`、`loop`、`choice`、`end`）并配置所有分支/循环/选项连线与参数。`MatchPhaseFlow.prepare` 返回结构化 `node_id`，校验失败或打开含可修复断线的规则集时自动切入流程页并选中高亮异常节点，无界回路与断线均可直接在界面定位修复。
+
+Godot 4.7.2 Windows，隔离 APPDATA，临时场景加载 `res://json_maker/json_maker.tscn`。无头 9 项、1440×810 Vulkan 窗口 10 项全部通过：无手写 JSON 完成条件分支、2 次循环、操作节点改名连线迁移与双选项等待选择；故意断开选项去向后校验及重新导入均自动定位高亮 `ask_branch`，界面重新连线后保存通过；无界回路被拒并高亮节点；重新导入 `flow_demo.json` 语义完全往返。截图保存在 `.scratch/map-rules-modes-json/35-flow-editor.png`。
+
 ## 34 图形编辑阶段与操作
 
 2026-12-25，基线 `cb3493f`。在 JSON 编辑器顶部新增「规则编辑」入口。左栏维护阶段数组顺序（添加、上移、下移、删除），中栏配置显示名称、阶段标识（防重名保护并同步流程引用）、开始/进行/结束时点下拉及行为开关（`reveal_events`、`resolve_battle`、`player_window`），右栏配置阶段后操作动作（`edit_score`、`edit_magic`、`draw_card_from_pl_deck_to_hand`）、目标玩家及整数变化量（抽牌自动省略 `amount`）。「参数与日程」页图形化编辑初始资源、发牌与重洗、选路策略、总轮数、战斗计分、决胜战区、事件放置与高潮/淘汰日程。校验统一委托 `InitialMatchResources.validate_definition`，文件名须为 `<id>.json`，校验失败不覆盖原文件。

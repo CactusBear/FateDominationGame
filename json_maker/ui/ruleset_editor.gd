@@ -4,6 +4,7 @@ const Form = preload("res://json_maker/ui/definition_form.gd")
 const Rules = preload("res://scripts/system/global/initial_match_resources.gd")
 const PhasesPanel = preload("res://json_maker/ui/ruleset_phases_panel.gd")
 const ParamsPanel = preload("res://json_maker/ui/ruleset_params_panel.gd")
+const FlowPanel = preload("res://json_maker/ui/ruleset_flow_panel.gd")
 
 var ui
 var form: Form
@@ -18,6 +19,7 @@ var save_button: Button
 var dialog: FileDialog
 var phases_panel: PhasesPanel
 var params_panel: ParamsPanel
+var flow_panel: FlowPanel
 var tabs: Array[Button] = []
 
 
@@ -56,7 +58,7 @@ func _ready() -> void:
 	save_button = form.button(bar, "SaveRuleset", "保存规则", save, true)
 	rule_info = form.row(stack, 24)
 	var nav := form.row(stack)
-	for tab in [["PhasesTab", "阶段与操作"], ["ParamsTab", "参数与日程"]]:
+	for tab in [["PhasesTab", "阶段与操作"], ["ParamsTab", "参数与日程"], ["FlowTab", "流程编排"]]:
 		var item := form.button(nav, tab[0], tab[1], _switch.bind(tabs.size()))
 		item.toggle_mode = true
 		tabs.append(item)
@@ -68,6 +70,10 @@ func _ready() -> void:
 	params_panel.name = "ParamsPanel"
 	params_panel.setup(self)
 	stack.add_child(params_panel)
+	flow_panel = FlowPanel.new()
+	flow_panel.name = "FlowPanel"
+	flow_panel.setup(self)
+	stack.add_child(flow_panel)
 	status = ui.widgets.hint("")
 	status.name = "RulesetStatus"
 	stack.add_child(status)
@@ -89,8 +95,13 @@ func _switch(index: int) -> void:
 		tabs[i].set_pressed_no_signal(i == index)
 	phases_panel.visible = index == 0
 	params_panel.visible = index == 1
-	if index == 1:
+	flow_panel.visible = index == 2
+	if index == 0:
+		phases_panel.load_data()
+	elif index == 1:
 		params_panel.load_data()
+	elif index == 2:
+		flow_panel.load_data()
 
 
 func _input(event: InputEvent) -> void:
@@ -124,8 +135,10 @@ func _load(value: Dictionary, file: String, format: Dictionary) -> void:
 	form.text(rule_info, "RulesetName", "规则名称", str(data.get("name", "")), func(v): data.name = v; mark_changed(), "游戏内显示名")
 	for child in rule_info.get_children():
 		child.size_flags_horizontal = SIZE_EXPAND_FILL
+	flow_panel.reset()
 	phases_panel.load_data()
 	params_panel.load_data()
+	flow_panel.load_data()
 	_switch(0)
 	_update_heading()
 
@@ -148,6 +161,15 @@ func open_path(file: String) -> void:
 		return
 	var check := Rules.validate_definition(result.data, "规则集")
 	if not check.ok:
+		if result.data is Dictionary and str(check.get("error", "")).contains(".phase_flow:") and FlowPanel.can_edit(result.data.get("phase_flow")):
+			var base: Dictionary = result.data.duplicate(false)
+			base.erase("phase_flow")
+			if Rules.validate_definition(base, "规则集").ok:
+				_load(result.data, file, result.style)
+				_switch(2)
+				flow_panel.locate(str(check.get("node_id", "")))
+				show_message(check.error, true)
+				return
 		show_message(check.error, true)
 		return
 	_load(result.data, file, result.style)
@@ -160,10 +182,18 @@ func validate_ruleset() -> bool:
 		show_message("阶段标识为空或重复，请改为唯一值。", true)
 		phases_panel.phase_id_field.grab_focus()
 		return false
+	if flow_panel.has_pending_node_id():
+		show_message("流程节点标识为空或重复，请改为唯一值。", true)
+		flow_panel.id_field.grab_focus()
+		return false
 	var check := Rules.validate_definition(data, "规则集")
 	if not check.ok:
+		if str(check.get("error", "")).contains(".phase_flow:"):
+			_switch(2)
+			flow_panel.locate(str(check.get("node_id", "")))
 		show_message(check.error, true)
 		return false
+	flow_panel.locate("")
 	show_message("检查通过 · %d 个阶段，%d 个操作动作" % [data.phases.size(), phases_panel.operation_count()])
 	return true
 
@@ -205,8 +235,15 @@ func mark_changed() -> void:
 
 
 func _update_heading() -> void:
-	var ops := phases_panel.operation_count()
-	var flow_tag := "  ·  自定义流程" if phases_panel.custom_flow else ""
+	var ops := 0
+	var has_flow: bool = data.has("phase_flow") and data.phase_flow is Dictionary and data.phase_flow.get("nodes") is Dictionary
+	if has_flow:
+		for n in data.phase_flow.nodes.values():
+			if n is Dictionary and n.get("type") == "operation":
+				ops += 1
+	else:
+		ops = phases_panel.operation_count()
+	var flow_tag := "  ·  自定义流程" if has_flow else ""
 	heading.text = "规则编辑   ·   %d 阶段   %d 动作%s%s" % [data.phases.size(), ops, flow_tag, "  *" if dirty else ""]
 
 
