@@ -42,6 +42,7 @@
 
 - 组合 `map`、`ruleset`、`selection`（引用 `data/selection_modes.json` 中已登记模式）、`card_pool`（`"all"` 或 `data/card_pools/<id>.json`）、`players: {min, max}` 和 `area_roles`（如 `{"tiebreak": "miyama"}`）。
 - 预检会核验地图可部署容量 ≥ `players.max`、卡池选人容量 ≥ `players.max`、高潮局势唯一存在以及卡池中所有卡牌引用的战区兼容名均可解析。
+- 御主和从者牌库中的攻击牌引用、显式指定的令咒都要在所选卡池内提供。模式编辑器的「导出内容包」使用当前编辑内容，打包所选地图、规则、选人声明、卡池声明（如有）、卡牌及相关图片。导出不会保存或覆盖源模式，若要保留编辑改动，请另点「保存模式」。
 
 ## 5. 内置四组样例
 

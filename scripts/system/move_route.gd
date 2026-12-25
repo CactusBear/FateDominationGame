@@ -1,8 +1,9 @@
 extends RefCounted
 
 const MAX_EXACT := 9007199254740991
-const ROUTE_MODE_PLAYER := "player"
-const ROUTE_MODE_AUTO := "auto"
+const Defaults = preload("res://scripts/system/global/default_match_rules.gd")
+const ROUTE_MODE_PLAYER := Defaults.ROUTE_MODE_PLAYER
+const ROUTE_MODE_AUTO := Defaults.ROUTE_MODE_AUTO
 
 ## 只读路线。单出边沿用旧效果的断链语义，多出边不隐选一条。
 static func outgoing(area: BaseMapArea) -> Array:
@@ -32,7 +33,7 @@ static func total_cost(data: Dictionary, start: BaseMapArea, subtotal: int) -> i
 
 static func start_discount(data: Dictionary, start: BaseMapArea) -> int:
 	var discount = data.get("move_cost_discount_from_workshop")
-	if start == MapData.magic_workshop and discount is BaseNumber:
+	if start != null and start.matches_reference("魔术工房") and discount is BaseNumber:
 		if not is_finite(discount.number) or absf(discount.number) > MAX_EXACT: return MAX_EXACT + 1
 		return int(discount.number)
 	return 0
@@ -192,9 +193,8 @@ static func better_record(a: Dictionary, b: Dictionary, discount: int = 0) -> bo
 	return ea.size() < eb.size()
 
 
-## 非负权最短路，严格遵循「总费用（含起点折扣）→ 步数 → 稳定边 ID 序列」全序决胜；
-## 起点折扣大于 0 时，为避免折后截断为 0 的路径丢失更短步数解，先求小计最短路，
-## 再对仍可能压在折扣线内的节点做有限步数（<= 节点数 - 1）BFS 补齐最优零费短步解，不枚举全部路径。
+## 非负费用的最优路线去环后只会更短。起点折扣可能让不同小计都变成零费，
+## 与限步路线共用逐层后缀费用表，保留所有可达最优实付的前缀参与字典序决胜。
 static func shortest_paths(graph: Dictionary, start: String, excluded: Dictionary = {}, reverse: bool = false) -> Dictionary:
 	var adjacency := {}
 	for key in graph.nodes: adjacency[key] = []
@@ -204,8 +204,10 @@ static func shortest_paths(graph: Dictionary, start: String, excluded: Dictionar
 			if reverse: adjacency[edge.to].append({"id":edge.id, "to":key, "cost":edge.cost})
 			else: adjacency[key].append(edge)
 	var limit: int = graph.get("route_max_steps", 0)
-	if not reverse and limit > 0 and limit < graph.nodes.size() - 1:
-		return _limited_paths(adjacency, start, excluded, int(graph.get("discount", 0)), limit)
+	var discount: int = graph.get("discount", 0)
+	var simple_limit := maxi(0, adjacency.size() - 1)
+	if not reverse and (discount > 0 or (limit > 0 and limit < simple_limit)):
+		return _limited_paths(adjacency, start, excluded, discount, mini(limit, simple_limit) if limit > 0 else simple_limit)
 	var done := {}
 	var pending := {start:{"cost":0, "steps":0, "edges":[]}}
 	while not pending.is_empty():
@@ -222,17 +224,6 @@ static func shortest_paths(graph: Dictionary, start: String, excluded: Dictionar
 			var candidate := {"cost":cost, "steps":record.steps + 1, "edges":[] if reverse else record.edges + [edge.id]}
 			if pending.has(edge.to) and not better_record(candidate, pending[edge.to], 0): continue
 			pending[edge.to] = candidate
-	var discount: int = 0 if reverse else int(graph.get("discount", 0))
-	if discount <= 0 or discount > MAX_EXACT:
-		return done
-	# 起点折扣 > 0 时，任何 subtotal <= discount 的简单路径折后实付总费用均为 0。
-	# 在满足小计 <= discount 的子图中，按「步数最小 → 边 ID 字典序最小」求到每个节点的最优零费简单路径。
-	var max_steps: int = maxi(0, graph.nodes.size() - 1)
-	var zero_best := _best_within_budget(adjacency, start, excluded, discount, max_steps)
-	for key in zero_best:
-		if key == start: continue
-		if not done.has(key) or better_record(zero_best[key], done[key], discount):
-			done[key] = zero_best[key]
 	return done
 
 
@@ -242,7 +233,10 @@ static func _limited_paths(adjacency: Dictionary, start: String, excluded: Dicti
 		if target == start or excluded.has(target): continue
 		var layers: Array[Dictionary] = [{target:0}]
 		for step in limit:
-			layers.append(preceding_costs(adjacency, layers.back(), excluded))
+			var costs := preceding_costs(adjacency, layers.back(), excluded)
+			if costs.is_empty(): break
+			layers.append(costs)
+			if costs.has(start) and costs[start] <= discount: break
 		var best_cost := MAX_EXACT + 1
 		var best_steps := 0
 		for step in range(1, layers.size()):
@@ -268,54 +262,6 @@ static func _limited_paths(adjacency: Dictionary, start: String, excluded: Dicti
 			node = chosen.to
 		result[target] = {"cost":subtotal, "steps":best_steps, "edges":edges}
 	return result
-
-
-## 在不重复节点、总小计不超过 cap 的前提下，按步数层序 DP 求每点「折后免费（subtotal <= cap）」的
-## 最小步数、最小边 ID 序列简单路径。最多迭代 max_steps 层，节点每层仅保留不劣的最小小计前沿，绝不无限枚举。
-static func _best_within_budget(adjacency: Dictionary, start: String, excluded: Dictionary, cap: int, max_steps: int) -> Dictionary:
-	var best := {}
-	var frontier := {start:[{"cost":0, "steps":0, "edges":[], "visited":{start:true}}]}
-	for step_num in range(1, max_steps + 1):
-		if frontier.is_empty(): break
-		var next_frontier := {}
-		for node in frontier:
-			for state in frontier[node]:
-				for edge in adjacency[node]:
-					var nxt: String = edge.to
-					if excluded.has(nxt) or state.visited.has(nxt): continue
-					var cost: int = state.cost + edge.cost
-					if cost > cap or cost > MAX_EXACT: continue
-					var vis: Dictionary = state.visited.duplicate()
-					vis[nxt] = true
-					var cand := {"cost":cost, "steps":step_num, "edges":state.edges + [edge.id], "visited":vis}
-					if not best.has(nxt) or better_record(cand, best[nxt], cap):
-						best[nxt] = {"cost":cost, "steps":step_num, "edges":cand.edges}
-					if not next_frontier.has(nxt): next_frontier[nxt] = []
-					_insert_pareto(next_frontier[nxt], cand)
-		frontier = next_frontier
-	return best
-
-
-## 同层同节点只保留「小计更低或边序列字典序更小」的有限前沿，避免指数爆炸。
-static func _insert_pareto(bucket: Array, cand: Dictionary) -> void:
-	var kept := []
-	for existing in bucket:
-		var ex_better_lex: bool = better_record({"cost":0, "steps":existing.steps, "edges":existing.edges}, {"cost":0, "steps":cand.steps, "edges":cand.edges}, 0)
-		var ca_better_lex: bool = better_record({"cost":0, "steps":cand.steps, "edges":cand.edges}, {"cost":0, "steps":existing.steps, "edges":existing.edges}, 0)
-		if existing.cost <= cand.cost and not ca_better_lex:
-			return
-		if cand.cost <= existing.cost and not ex_better_lex:
-			continue
-		kept.append(existing)
-	if kept.size() >= 16:
-		# 极端稠密图上限保护：只保留小计最小和字典序最小的组合
-		kept.sort_custom(func(a, b): return a.cost < b.cost or (a.cost == b.cost and better_record({"cost":0, "steps":a.steps, "edges":a.edges}, {"cost":0, "steps":b.steps, "edges":b.edges}, 0)))
-		if cand.cost >= kept[kept.size() - 1].cost:
-			bucket.assign(kept)
-			return
-		kept.pop_back()
-	kept.append(cand)
-	bucket.assign(kept)
 
 
 ## 规则自动选路入口：返回从当前位置到 target 的稳定最优边 ID 序列，不可达返回空数组。

@@ -3,6 +3,7 @@ extends RefCounted
 const MapDefinition = preload("res://scripts/system/map_definition.gd")
 const MapRefs = preload("res://scripts/system/map_card_references.gd")
 const Selection = preload("res://scripts/selection/selection_catalog.gd")
+const DEFINITION_DIRS := ["maps", "rulesets", "game_modes", "card_pools"]
 
 static func resolve_snapshot(jsons: Dictionary, mode_id: String, player_count: int = 0) -> Dictionary:
 	return resolve(_documents(jsons), mode_id, player_count)
@@ -38,8 +39,20 @@ static func roster(selected: Dictionary, role: String, templates: Array) -> Arra
 			names[selected.cards[path][role + "_name"]] = true
 	return templates.filter(func(template): return names.has(template._name))
 
+static func declaration_error(file: String, data: Variant) -> String:
+	var folder := file.get_slice("/", 0)
+	if folder not in DEFINITION_DIRS: return ""
+	if not data is Dictionary or not _id(data.get("id")): return file + ".id 标识无效"
+	var expected := folder + "/" + str(data.id) + ".json"
+	if file != expected: return file + ".id 请检查重复标识，声明路径应为 " + expected
+	return ""
+
+
 static func resolve(documents: Dictionary, mode_id: String, player_count: int = 0) -> Dictionary:
 	if not _id(mode_id): return _invalid("game_modes", "模式标识无效")
+	for file in documents:
+		var issue := declaration_error(file, documents[file])
+		if not issue.is_empty(): return {"ok":false,"error":issue}
 	var path := "game_modes/%s.json" % mode_id
 	var mode = documents.get(path)
 	if not mode is Dictionary or mode.get("version") != 1 or mode.get("id") != mode_id:
@@ -86,6 +99,8 @@ static func resolve(documents: Dictionary, mode_id: String, player_count: int = 
 	var capacity := _selection_capacity(cards, selection.mode)
 	if not capacity.ok: return capacity
 	if capacity.value < players.max: return _invalid(path + ".players", "卡池的选人容量小于模式最大人数")
+	var decks := _check_deck_references(cards)
+	if not decks.ok: return decks
 	var area_ids := areas.map(func(area): return area.id)
 	var roles = mode.get("area_roles")
 	if not roles is Dictionary: return _invalid(path + ".area_roles", "需要战区角色表")
@@ -93,7 +108,7 @@ static func resolve(documents: Dictionary, mode_id: String, player_count: int = 
 		if not _id(role) or not area_ids.has(roles[role]): return _invalid(path + ".area_roles", "未知战区或角色标识")
 	rules = rules.duplicate(true)
 	if roles.has("tiebreak"): rules.victory_tiebreak_area_id = roles.tiebreak
-	var prepared := preload("res://scripts/system/global/initial_match_resources.gd").prepare_definition(rules, rules_path, [], {}, mode.ruleset)
+	var prepared := preload("res://scripts/system/global/initial_match_resources.gd").validate_definition(rules, rules_path)
 	if not prepared.ok: return prepared
 	var progress: Dictionary = prepared.resources.progress_rules
 	var climax := {}
@@ -116,6 +131,46 @@ static func resolve(documents: Dictionary, mode_id: String, player_count: int = 
 	var issue := MapRefs.check_cards(cards, parsed.references)
 	if not issue.is_empty(): return {"ok":false,"error":issue}
 	return {"ok":true,"mode":mode,"map":parsed.data,"rules":rules,"selection":selection.mode,"cards":cards,"resources":prepared.resources}
+
+
+static func _check_deck_references(cards: Dictionary) -> Dictionary:
+	# 从选定卡池解析，不让本机已加载的全量模板掩盖缺牌。
+	var attacks := []
+	var spells := {}
+	for file in cards:
+		var card = cards[file]
+		if not card is Dictionary: return _invalid(file, "卡牌声明必须是对象")
+		if file.begins_with("attacks/"): attacks.append(card)
+		if file.begins_with("command_spells/"):
+			var name = card.get("card_name")
+			if not name is String or name.is_empty() or spells.has(name): return _invalid(file + ".card_name", "令咒标识缺失或重复")
+			spells[name] = true
+	for file in cards:
+		if file.get_slice("/", 0) not in ["masters", "servants"]: continue
+		var checked := _check_specials(cards[file], file, attacks, spells)
+		if not checked.ok: return checked
+	return {"ok":true}
+
+
+static func _check_specials(card: Variant, path: String, attacks: Array, spells: Dictionary) -> Dictionary:
+	if not card is Dictionary or not card.get("specials") is Dictionary:
+		return _invalid(path + ".specials", "需要角色配件声明")
+	var extras: Dictionary = card.specials
+	var deck = extras.get("ATTACKS", [])
+	if not deck is Array: return _invalid(path + ".specials.ATTACKS", "需要攻击牌列表")
+	for i in deck.size():
+		var ref = deck[i]
+		if ref is Dictionary: continue
+		if not ref is String or LoadAttack.resolve_definition(ref, attacks).is_empty():
+			return _invalid("%s.specials.ATTACKS[%d]" % [path,i], "请在卡池中补齐攻击牌 %s" % str(ref).left(100))
+	for name in LoadCommandSpell.declared_names(extras):
+		if not spells.has(name): return _invalid(path + ".specials.COMMAND_SPELLS", "请在卡池中补齐令咒 %s" % name)
+	var masters = extras.get("MASTERS", [])
+	if not masters is Array: return _invalid(path + ".specials.MASTERS", "需要御主列表")
+	for i in masters.size():
+		var nested := _check_specials(masters[i], "%s.specials.MASTERS[%d]" % [path,i], attacks, spells)
+		if not nested.ok: return nested
+	return {"ok":true}
 
 
 static func _selection_capacity(cards: Dictionary, selection: Dictionary) -> Dictionary:

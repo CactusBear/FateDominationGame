@@ -230,7 +230,7 @@ func _enter_ritual_master_select() -> void:
 	var view = MASTER_SELECT_SCENE.instantiate()
 	_mount_view(view)
 	var current_id: int = int(_pick_order[_next_player])
-	var entries := _build_master_entries(GameStart.get_masters_can_use())
+	var entries := _build_master_entries(Modes.roster(modes[mode_picker.selected], "master", GameStart.get_masters_can_use()))
 	var available_names: Dictionary = {}
 	for m in session.available_masters(current_id):
 		available_names[m._name] = true

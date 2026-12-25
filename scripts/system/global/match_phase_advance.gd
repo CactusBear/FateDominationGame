@@ -4,12 +4,18 @@ const Graph = preload("res://scripts/system/global/match_phase_flow.gd")
 const Budget = preload("res://scripts/match/rule_budget.gd")
 const Flow = preload("res://scripts/system/global/game_progress_flow.gd")
 const Choice = preload("res://scripts/system/global/match_phase_choice.gd")
+const SYNC_ADVANCE := &"phase_sync_advance"
 
 static func advance(gp, source_context: Variant) -> void:
 	var context: SessionContext = gp._capture_progress_context(source_context)
 	if context == null or gp.is_game_over or gp._phase_end_running or gp._battle_broadcast_pending: return
 	if gp._phase_end_pending:
 		gp.end_phase(context)
+		return
+	# 无玩家窗口、无等待的阶段可同步结束。交还外层循环，避免递归和重置预算。
+	var active: Dictionary = gp.get_meta(SYNC_ADVANCE, {})
+	if is_same(active.get("context"), context):
+		active.again = true
 		return
 	run(gp, context)
 
@@ -45,17 +51,22 @@ static func run(gp, context: SessionContext, resume := false) -> void:
 	if not gp.phase_flow.is_empty():
 		var guard := EffectManager.runtime_guard_status()
 		budget.configure({"enabled":guard.enabled, "steps":guard.steps, "seconds":guard.seconds})
-	if gp.current_phase_index < 0 and pending.is_empty() and not gp.phase_flow_counts.is_empty(): gp.phase_flow_counts = {}
-	if not await _select_phase(gp, context, budget.checkpoint, pending): return
-	gp.current_phase_player_index = 0
-	gp.current_player_id = -1
-	while gp.current_phase_index < gp.phases.size() and Flow.phase_is_skipped(gp, gp.current_round, gp.current_phase_index):
-		Flow.record_skipped_phase(gp, gp.current_round, gp.current_phase_index)
-		if not await _select_phase(gp, context, budget.checkpoint, {}): return
-	if gp.current_phase_index >= gp.phases.size():
-		gp.end_round(context)
-		return
-	gp.begin_phase(context)
+	while gp._progress_context_valid(context) and not gp.is_game_over:
+		if gp.current_phase_index < 0 and pending.is_empty() and not gp.phase_flow_counts.is_empty(): gp.phase_flow_counts = {}
+		if not await _select_phase(gp, context, budget.checkpoint, pending): return
+		pending = {}
+		gp.current_phase_player_index = 0
+		gp.current_player_id = -1
+		while gp.current_phase_index < gp.phases.size() and Flow.phase_is_skipped(gp, gp.current_round, gp.current_phase_index):
+			Flow.record_skipped_phase(gp, gp.current_round, gp.current_phase_index)
+			if not await _select_phase(gp, context, budget.checkpoint, {}): return
+		# 只在同步调用栈上保留推进请求。等待玩家、效果或战报时立即释放。
+		var active := {"context":context,"again":false}
+		gp.set_meta(SYNC_ADVANCE, active)
+		if gp.current_phase_index >= gp.phases.size(): gp.end_round(context)
+		else: gp.begin_phase(context)
+		gp.remove_meta(SYNC_ADVANCE)
+		if not active.again: return
 
 
 static func _select_phase(gp, context: SessionContext, checkpoint: Callable, pending: Dictionary) -> bool:

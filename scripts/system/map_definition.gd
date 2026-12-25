@@ -24,6 +24,7 @@ static func validate(data: Variant, path: String) -> Dictionary:
 	var result := _fields(data, ROOT, path)
 	if not result.ok: return result
 	if data.version != 1: return _error(path + ".version", "请使用版本 1")
+	if not data.id.is_valid_identifier(): return _error(path + ".id", "请使用合法地图标识，不能以数字开头")
 	if data.areas.is_empty(): return _error(path + ".areas", "请添加战区")
 	var areas := {}
 	var locations := {}

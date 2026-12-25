@@ -45,6 +45,15 @@ static func bind_creation_mode(root: String, settings: Dictionary) -> bool:
 			return true
 	return false
 
+static func validate_fixed(validator: RoomDataValidator, session, directory: String, files: Array, settings: Dictionary, recovering: bool) -> bool:
+	var mode: String = settings.get("game_mode", "standard")
+	if recovering and session.room.phase == "restoring" and mode == "standard":
+		var choice := preload("res://scripts/system/global/default_match_rules.gd").IDENTITY.duplicate()
+		choice.selection = settings.selection_mode
+		return validator.validate(directory, files, mode, session._recovery_bindings.size(), choice)
+	return validator.validate(directory, files, mode)
+
+
 static func prepare_and_load(worker, config:Dictionary, root:String, isolated:String, has_recovery_state:bool, arguments:PackedStringArray, stage:String) -> Dictionary:
 	stage = worker._startup_next(stage, "selection_mode")
 	var catalog = preload("res://scripts/net/content/data_catalog.gd").new()
@@ -119,10 +128,9 @@ static func prepare_and_load(worker, config:Dictionary, root:String, isolated:St
 	stage = worker._startup_next(stage, "data_assembly")
 	var assembler = preload("res://scripts/net/content/room_data_assembler.gd").new()
 	var validator = preload("res://scripts/net/validation/room_data_validator.gd").new()
-	var mode_id: String = config.settings.get("game_mode", "standard")
 	if DirAccess.dir_exists_absolute(isolated):
 		# 重启只复用逐文件校验仍完整的目录；不覆盖或删除未知残留。
-		if not RecoveryPaths.tree(worker._directory, isolated, [20000]) or not validator.validate(isolated, plan.files, mode_id):
+		if not RecoveryPaths.tree(worker._directory, isolated, [20000]) or not validate_fixed(validator, worker.session, isolated, plan.files, config.settings, has_recovery_state):
 			worker._fail("房间已有数据目录不完整，拒绝覆盖恢复：" + "\n".join(validator.errors), stage)
 			return {"ok":false}
 	elif has_recovery_state:
@@ -133,7 +141,7 @@ static func prepare_and_load(worker, config:Dictionary, root:String, isolated:St
 			worker._fail(assembler.error, stage)
 			return {"ok":false}
 	stage = worker._startup_next(stage, "data_validation")
-	if not RecoveryPaths.tree(worker._directory, isolated, [20000]) or not validator.validate(isolated, plan.files, mode_id):
+	if not RecoveryPaths.tree(worker._directory, isolated, [20000]) or not validate_fixed(validator, worker.session, isolated, plan.files, config.settings, has_recovery_state):
 		worker._fail("\n".join(validator.errors), stage)
 		return {"ok":false}
 	stage = worker._startup_next(stage, "fixed_source_registration")

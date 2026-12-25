@@ -217,7 +217,7 @@ static func restore_match_source(s, source:String, crash_recovery:bool) -> bool:
 		s.error = "自动恢复存档与房间批准模式不一致"
 		return false
 	var validator := RoomDataValidator.new()
-	if not validator.validate(fixed_root, approved_files, choice.mode, parsed.header.players.size()):
+	if not validator.validate(fixed_root, approved_files, choice.mode, parsed.header.players.size(), choice):
 		s.error = "已采用固定数据副本校验失败：" + "\n".join(validator.errors)
 		return false
 	var previous_environment:Dictionary = s.ContentEnvironmentScope.install(LoadHelper.session_data_dir, LoadGame.stored_jsons_path)

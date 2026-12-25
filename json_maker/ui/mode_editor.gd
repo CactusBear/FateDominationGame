@@ -242,33 +242,12 @@ func _browse_zip() -> void:
 
 
 func export_pack_zip(zip_path: String) -> Dictionary:
-	if not validate_mode():
-		return {"ok": false, "error": status.text}
-	var mode_file := data_root.path_join("game_modes").path_join(str(data.id) + ".json")
-	if dirty or not FileAccess.file_exists(mode_file):
-		save_to(mode_file)
-		if dirty:
-			return {"ok": false, "error": status.text}
-	var rels: Array = [
-		"maps/%s.json" % str(data.map),
-		"rulesets/%s.json" % str(data.ruleset),
-		"game_modes/%s.json" % str(data.id),
-		"selection_modes.json",
-	]
-	if str(data.card_pool) != "all":
-		rels.append("card_pools/%s.json" % str(data.card_pool))
-	var files: Array = []
-	for rel in rels:
-		var full := data_root.path_join(rel)
-		if not FileAccess.file_exists(full):
-			_message("导出失败，缺少文件：" + rel, true)
-			return {"ok": false, "error": "缺少文件：" + rel}
-		files.append(full)
-	var packed: Dictionary = ui.maker.zip_files(files, zip_path, data_root)
+	_commit_numbers()
+	var packed: Dictionary = ui.maker.exporter.zip_mode(data, style, zip_path, data_root)
 	if not packed.ok:
 		_message(str(packed.get("error", "导出失败")), true)
 		return packed
-	_message("已导出内容包（%d 项）  %s" % [int(packed.count), zip_path])
+	_message("已导出内容包（%d 项）  %s%s" % [int(packed.count), zip_path, " · 当前修改尚未保存到源文件" if dirty else ""])
 	return packed
 
 

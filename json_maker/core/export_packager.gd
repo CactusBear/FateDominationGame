@@ -284,24 +284,84 @@ func card_files(data, kind_id:String, json_path:String) -> Array:
 	return out
 
 
+## 导出当前编辑内容，避免切换目录后混入另一份同名模式或覆盖源文件。
+func zip_mode(mode:Dictionary, style:Dictionary, target:String, root:String) -> Dictionary:
+	var snapshot := MatchSaveContent.collect(root)
+	if not snapshot.ok: return snapshot
+	var id := str(mode.get("id", ""))
+	var file := "game_modes/%s.json" % id
+	if not snapshot.jsons.has(file) or JSON.parse_string(snapshot.jsons[file].get_string_from_utf8()) != mode:
+		snapshot.jsons[file] = export_text(mode, style).to_utf8_buffer()
+	var selected := preload("res://scripts/system/match_mode_definition.gd").resolve_snapshot(snapshot.jsons, id)
+	if not selected.ok: return selected
+	var paths := [file, "maps/%s.json" % mode.map, "rulesets/%s.json" % mode.ruleset, "selection_modes.json"]
+	if mode.card_pool != "all": paths.append("card_pools/%s.json" % mode.card_pool)
+	paths.append_array(selected.cards.keys())
+	var entries := {}
+	var catalog := MatchDataCatalog.new()
+	var folders := {"card_backs":true}
+	for path in paths:
+		entries[path] = snapshot.jsons[path]
+		# 独立卡目录还包含按命名约定读取的立绘。平铺卡只取自身引用，避免带入池外卡图。
+		var folder: String = path.get_base_dir()
+		if folder.contains("/"):
+			folders[folder] = true
+			continue
+		var doc: Dictionary = selected.cards[path] if selected.cards.has(path) else JSON.parse_string(entries[path].get_string_from_utf8())
+		for asset in catalog.referenced_paths(root, path, doc):
+			if asset != path: entries[asset] = null
+	for path in snapshot.manifest:
+		if path.get_extension().to_lower() not in IMAGE_EXTS: continue
+		var parent: String = path.get_base_dir()
+		while not parent.is_empty():
+			if folders.has(parent):
+				entries[path] = null
+				break
+			parent = parent.get_base_dir()
+	return _zip_entries(entries, target, root, snapshot.manifest)
+
+
 func zip_files(files:Array, zip_path:String, base:String) -> Dictionary:
 	if files.is_empty():
 		return {"ok": false, "error": "没有要打包的文件"}
-	ensure_dir(zip_path.get_base_dir())
-	var zip := ZIPPacker.new()
-	if zip.open(abs_path(zip_path)) != OK:
-		return {"ok": false, "error": "zip 写不进去"}
+	var entries := {}
 	var base_abs := abs_path(base).replace("\\", "/").trim_suffix("/")
 	for f in files:
 		var file_abs := abs_path(str(f)).replace("\\", "/")
-		var entry := file_abs.trim_prefix(base_abs).trim_prefix("/")
-		if entry == file_abs:
-			entry = str(f).get_file()
-		zip.start_file(entry)
-		zip.write_file(FileAccess.get_file_as_bytes(str(f)))
-		zip.close_file()
-	zip.close()
-	return {"ok": true, "path": zip_path, "count": files.size()}
+		var entry := file_abs.trim_prefix(base_abs + "/") if file_abs.begins_with(base_abs + "/") else file_abs.get_file()
+		if entries.has(entry) and entries[entry] != f: return {"ok":false,"error":"ZIP 内文件重名：" + entry}
+		entries[entry] = f
+	return _zip_entries(entries, zip_path)
+
+
+func _zip_entries(entries:Dictionary, zip_path:String, root:String = "", manifest:Dictionary = {}) -> Dictionary:
+	ensure_dir(zip_path.get_base_dir())
+	var zip := ZIPPacker.new()
+	var target := abs_path(zip_path)
+	var temporary := target + ".tmp-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	if zip.open(temporary) != OK: return {"ok":false,"error":"无法创建 ZIP"}
+	var success := true
+	for entry in entries:
+		# JSON 直接使用预检快照，图片逐个读取并核对，不在内存保留整套素材。
+		var bytes = entries[entry]
+		if not bytes is PackedByteArray:
+			var source: String = root.path_join(entry) if bytes == null else bytes
+			bytes = FileAccess.get_file_as_bytes(source)
+			if FileAccess.get_open_error() != OK or (not manifest.is_empty() and MatchSaveContent.digest_hex(bytes) != manifest.get(entry)):
+				zip.close()
+				DirAccess.remove_absolute(temporary)
+				return {"ok":false,"error":"导出时文件缺失或已变化：" + entry}
+		if not MatchDataCatalog.safe_path(entry) or zip.start_file(entry) != OK:
+			success = false
+			break
+		var written := zip.write_file(bytes)
+		if zip.close_file() != OK or written != OK:
+			success = false
+			break
+	if zip.close() != OK or not success or DirAccess.rename_absolute(temporary, target) != OK:
+		DirAccess.remove_absolute(temporary)
+		return {"ok":false,"error":"ZIP 写入失败，请检查目标路径和磁盘空间"}
+	return {"ok":true,"path":zip_path,"count":entries.size()}
 
 
 func zip_base(kind_id:String, json_path:String) -> String:

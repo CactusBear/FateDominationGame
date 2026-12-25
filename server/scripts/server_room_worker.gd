@@ -142,7 +142,7 @@ func _ready() -> void:
 		elif not archive_data.is_empty() and DirAccess.dir_exists_absolute(archive_data): isolated = archive_data
 		root = isolated
 		# 读取模式或加载规则之前，固定副本必须通过完整树和逐文件校验。
-		if not WorkerContent.matches_listing(_directory, isolated, session.room_files) or not preload("res://scripts/net/validation/room_data_validator.gd").new().validate(isolated, session.room_files, config.settings.get("game_mode", "standard")):
+		if not WorkerContent.matches_listing(_directory, isolated, session.room_files) or not WorkerContent.validate_fixed(RoomDataValidator.new(), session, isolated, session.room_files, config.settings, true):
 			_fail("恢复固定数据副本缺失或校验失败", stage)
 			return
 	_room_id = config.id

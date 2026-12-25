@@ -15,8 +15,10 @@ static func save(authority, persist_recovery:Callable, verify:bool = false, reta
 	var saved_hash:String = recorder.state_hash()
 	if not recorder.error.is_empty(): return {"ok":false,"error":recorder.error}
 	if not recorder.save.flush(): return {"ok":false,"error":"对局日志刷新失败"}
-	var guard_paused:bool = EffectManager.runtime_guard_status().paused
-	if verify or guard_paused:
+	# 流程游标与已处理目标在 GameProgress 中录制，只有效果暂停另需保护检查点。
+	var guard := EffectManager.runtime_guard_status()
+	var effect_paused:bool = guard.paused and guard.reason != "phase_flow_budget"
+	if verify or guard.paused:
 		var parsed:Dictionary = SaveFile.read(recorder.save.path)
 		if not parsed.ok or parsed.truncated or not parsed.incomplete.is_empty():
 			return {"ok":false,"error":"存档读回校验失败，未退出：" + str(parsed.error)}
@@ -25,7 +27,7 @@ static func save(authority, persist_recovery:Callable, verify:bool = false, reta
 		var points:Dictionary = recorder.PendingPoint.archive_points(records)
 		if not points.error.is_empty(): return {"ok":false,"error":"存档停点校验失败，未退出：" + str(points.error)}
 		if not recorder.PendingPoint.unsupported_reason(points.pending.back()).is_empty():
-			if not guard_paused:
+			if not effect_paused:
 				return {"ok":false,"error":"当前停点暂不能续玩，本次未退出。请先处理当前暂停或选择，再保存并退出。"}
 			var seats:Dictionary = RecoverySeats.validate(parsed.header, authority.controllers)
 			if not seats.ok: return {"ok":false,"error":seats.error}
@@ -34,7 +36,7 @@ static func save(authority, persist_recovery:Callable, verify:bool = false, reta
 			var confirmed:Dictionary = SaveFile.read(recorder.save.path)
 			if not confirmed.ok or confirmed.truncated or not confirmed.incomplete.is_empty() or not GuardPoint.is_tail(confirmed):
 				return {"ok":false,"error":"保护停点末尾记录未通过存档读回"}
-		elif guard_paused:
+		elif effect_paused:
 			return {"ok":false,"error":"保护现场没有对应的暂停检查点"}
 	if not persist_recovery.is_valid() or not persist_recovery.call(): return {"ok":false,"error":"房间恢复状态写入失败"}
 	if not authority.confirm_audit(): return {"ok":false,"error":authority.error}

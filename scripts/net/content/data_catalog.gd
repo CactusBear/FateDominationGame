@@ -99,7 +99,7 @@ func scan(root: String, provider: String) -> Array:
 			var files: Array = []
 			var fingerprint := ""
 			var base_dir: String = relative.get_base_dir()
-			var candidate_paths: Array = _flat_entry_paths(root, relative, data) if base_dir == category else _files(root, base_dir)
+			var candidate_paths: Array = referenced_paths(root, relative, data) if base_dir == category else _files(root, base_dir)
 			for path in candidate_paths:
 				var local: String = path.trim_prefix(base_dir + "/")
 				if path.get_extension().to_lower() not in EXTENSIONS:
@@ -182,7 +182,7 @@ static func safe_path(path: String) -> bool:
 			return false
 	return true
 
-func _flat_entry_paths(root: String, relative: String, data: Dictionary) -> Array:
+func referenced_paths(root: String, relative: String, data: Dictionary) -> Array:
 	var base_dir: String = relative.get_base_dir()
 	var seen: Dictionary = {relative: true}
 	var out: Array = [relative]
@@ -253,9 +253,8 @@ func base_content(root: String, provider: String, selection: String, restoring :
 				data = parsed.data
 			else:
 				data = JSON.parse_string(bytes.get_string_from_utf8())
-			if not data is Dictionary or not data.get("id") is String or data.id.is_empty() or data.id.strip_edges() != data.id:
-				return _base_error(path + " 的 id 无效，请填写非空标识")
-			if groups[kind].has(data.id): return _base_error("%s 的 id '%s' 重复，请改为唯一标识" % [path,data.id.left(100)])
+			var issue := preload("res://scripts/system/match_mode_definition.gd").declaration_error(path, data)
+			if not issue.is_empty(): return _base_error(issue)
 			groups[kind][data.id] = {"path":path, "data":data}
 		if not restoring:
 			files.append({"provider":provider,"path":path,"hash":Cache.digest(bytes),"size":size})
