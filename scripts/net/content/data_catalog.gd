@@ -218,7 +218,7 @@ func base_content(root: String, provider: String, selection: String, restoring :
 	var dir := DirAccess.open(root)
 	if provider not in ["host", "server"] or dir == null or dir.is_link("selection_modes.json"):
 		return _base_error("请检查权威内容目录和 selection_modes.json 来源")
-	var groups := {"maps":{}, "rulesets":{}, "game_modes":{}}
+	var groups := {"maps":{}, "rulesets":{}, "game_modes":{}, "card_pools":{}}
 	var paths: Array = []
 	if not restoring:
 		var existing := dir.get_directories()
@@ -263,6 +263,9 @@ func base_content(root: String, provider: String, selection: String, restoring :
 	if not selected.ok: return selected
 	var targets := {"map":groups.maps, "ruleset":groups.rulesets, "selection":selected.by_id}
 	for entry in groups.game_modes.values():
+		var pool = entry.data.get("card_pool")
+		if pool != "all" and (not pool is String or groups.card_pools.get(pool, {}).get("path") != "card_pools/%s.json" % pool):
+			return _base_error("%s 的 card_pool 引用 '%s' 无效，请补齐对应的卡池文件或更正标识" % [entry.path,str(pool).left(100)])
 		for key in targets:
 			var id = entry.data.get(key)
 			if not id is String or not targets[key].has(id):
