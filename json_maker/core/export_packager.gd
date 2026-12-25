@@ -291,10 +291,11 @@ func zip_files(files:Array, zip_path:String, base:String) -> Dictionary:
 	var zip := ZIPPacker.new()
 	if zip.open(abs_path(zip_path)) != OK:
 		return {"ok": false, "error": "zip 写不进去"}
-	var base_abs := abs_path(base).trim_suffix("/")
+	var base_abs := abs_path(base).replace("\\", "/").trim_suffix("/")
 	for f in files:
-		var entry := abs_path(str(f)).trim_prefix(base_abs).trim_prefix("/")
-		if entry == abs_path(str(f)):
+		var file_abs := abs_path(str(f)).replace("\\", "/")
+		var entry := file_abs.trim_prefix(base_abs).trim_prefix("/")
+		if entry == file_abs:
 			entry = str(f).get_file()
 		zip.start_file(entry)
 		zip.write_file(FileAccess.get_file_as_bytes(str(f)))

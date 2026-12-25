@@ -22,6 +22,7 @@ var roles_col: VBoxContainer
 var diag_col: VBoxContainer
 var dialog: FileDialog
 var root_dialog: FileDialog
+var zip_dialog: FileDialog
 
 
 static func attach(host) -> void:
@@ -60,6 +61,7 @@ func _ready() -> void:
 	form.button(bar, "ValidateMode", "检查模式", validate_mode)
 	form.button(bar, "SaveModeAs", "另存为…", _browse.bind(true))
 	form.button(bar, "SaveMode", "保存模式", save, true)
+	form.button(bar, "ExportModePack", "导出内容包…", _browse_zip)
 	var root_bar := form.row(stack, 10)
 	root_label = ui.widgets.hint("")
 	root_label.name = "DataRootLabel"
@@ -97,6 +99,12 @@ func _ready() -> void:
 	root_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 	root_dialog.dir_selected.connect(set_data_root)
 	add_child(root_dialog)
+	zip_dialog = FileDialog.new()
+	zip_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	zip_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	zip_dialog.filters = PackedStringArray(["*.zip ; 内容包 ZIP"])
+	zip_dialog.file_selected.connect(export_pack_zip)
+	add_child(zip_dialog)
 	_blank()
 
 
@@ -116,7 +124,7 @@ func refresh_catalog() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or dialog.visible or root_dialog.visible:
+	if not is_visible_in_tree() or dialog.visible or root_dialog.visible or zip_dialog.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.ctrl_pressed and event.keycode == KEY_S:
 		get_viewport().set_input_as_handled()
@@ -222,6 +230,46 @@ func save_to(file: String) -> void:
 	dirty = false
 	_update_heading()
 	_message("已保存  " + path)
+
+
+func _browse_zip() -> void:
+	if not validate_mode():
+		return
+	zip_dialog.title = "导出模式内容包"
+	zip_dialog.current_dir = ProjectSettings.globalize_path(data_root)
+	zip_dialog.current_file = str(data.get("id", "mode")) + "_pack.zip"
+	zip_dialog.popup_centered_ratio(0.76)
+
+
+func export_pack_zip(zip_path: String) -> Dictionary:
+	if not validate_mode():
+		return {"ok": false, "error": status.text}
+	var mode_file := data_root.path_join("game_modes").path_join(str(data.id) + ".json")
+	if dirty or not FileAccess.file_exists(mode_file):
+		save_to(mode_file)
+		if dirty:
+			return {"ok": false, "error": status.text}
+	var rels: Array = [
+		"maps/%s.json" % str(data.map),
+		"rulesets/%s.json" % str(data.ruleset),
+		"game_modes/%s.json" % str(data.id),
+		"selection_modes.json",
+	]
+	if str(data.card_pool) != "all":
+		rels.append("card_pools/%s.json" % str(data.card_pool))
+	var files: Array = []
+	for rel in rels:
+		var full := data_root.path_join(rel)
+		if not FileAccess.file_exists(full):
+			_message("导出失败，缺少文件：" + rel, true)
+			return {"ok": false, "error": "缺少文件：" + rel}
+		files.append(full)
+	var packed: Dictionary = ui.maker.zip_files(files, zip_path, data_root)
+	if not packed.ok:
+		_message(str(packed.get("error", "导出失败")), true)
+		return packed
+	_message("已导出内容包（%d 项）  %s" % [int(packed.count), zip_path])
+	return packed
 
 
 func _changed() -> void:
