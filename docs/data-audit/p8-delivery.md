@@ -1,5 +1,21 @@
 # P8 样例回归与发布验收
 
+## 40 专服组装与联机恢复验收
+
+2026-12-25，基线 `9dda66b`。在仓库外 `E:\Projects\Godot\export\export-20261225-41e7236\` 完成 Windows 专用服务端导出与一体版组装，并执行实机联机与重启恢复验收：
+
+- **仓外导出与一体版组装**：
+  - 使用 Godot 4.7.2 release 导出 `FateServer Windows` 裸包，复制完整 `data/`（215 文件）与 `server/config/server.cfg` 打成标准裸 ZIP（SHA256 `93eb6c159a55c41b07953de28843977db32f1b3f0e4eeb1d7bff25666d78c22b`）。
+  - 执行 `python server/manager/assemble.py` 生成一体版 `FateServer-Windows-integrated.zip` 并解压至 `E:\Projects\Godot\export\export-20261225-41e7236\server\`，产物包含 WinForms 管理窗口 `FateServer.exe`、命令行入口 `FateServer.console.exe`、Godot 内核 `FateServer.bin`、`FateServer.pck`、三枚原生 DLL、`data/`、`server.cfg` 与 `Windows服务端使用指南.md`。
+  - `icacls` 核查导出目录及 `FateServer.exe`、`FateServer.console.exe`、`FateServer.bin` 均无 `Low Mandatory Level`。
+- **一体版实机检查**：
+  - 直接启动 `FateServer.exe`（无参数），管理窗口正常弹出（标题 `Fate Domination · 本机服务端`）并可正常关闭（退出码 `0`）。
+  - 使用 `FateServer.console.exe --headless -- --server-gateway --config <cfg>` 独立启动网关，控制台通道 `status` 返回全部 4 项原生能力就绪（`FateAtomicFileReplace`、`FateCollectionIdentity`、`FateProcessOwner`、`FateServerSignals`），`rooms` 与 `stop` 均正常响应并输出 `SERVER_STOP_COMPLETE`。
+- **空缓存非默认联机局与重启恢复（23/23 + 8/8 通过）**：
+  - 独立网关进程以导出目录 `server/data` 为权威数据根，房主与空缓存客机（`local_roots = []`）经 ENet 与密钥认证接入，房主将房间切换至非默认样例 D（`harbor_short`），提交 `server_data_prepare` 经独立校验子进程通过后 `server_data_commit` 批准 214 文件清单。
+  - 空缓存客机与房主经 `RoomDataSync` 全量拉取 214 文件并本地安装（核验 `harbor_short.json`、`harbor_loop.json`、`short_loop.json`），完成 `data_ack`、双方准备、掷骰决序、顺位选主、从者召唤并进入对局，两端战板视图均同步为 5 战区 / 3 轮；房间目录持久化 `recovery.json`、`approved/` 固定副本与 `.fatesave` 存档。
+  - 通过控制台 `stop` 正常停服（`SERVER_STOP_COMPLETE`）后重启网关，`SERVER_ROOM_DISCOVERY` 自动发现已登记房间；房主与空缓存客机携带原密钥与恢复凭据重连，专服按 `approved/` 固定副本拉起房间子进程并恢复存档，双方再次空缓存同步清单（`rev=2`）并发送 `ready` 通过恢复屏障，房间自动回到 `playing`，两端视图均恢复为 5 战区 / 3 轮。
+
 ## 39 客户端仓外导出与实机验收
 
 2026-12-25，基线 `41e7236`。使用 Godot 4.7.2 release 导出 Windows 客户端到仓库外 `E:\Projects\Godot\export\export-20261225-41e7236\client\`，并经 `tools/copy_data_after_export.py` 完整复制 215 个数据文件（含 4 组对局模式与全量卡牌素材）。`icacls` 核查导出目录与 `FateDomination.exe` 均无 `Low Mandatory Level`。
