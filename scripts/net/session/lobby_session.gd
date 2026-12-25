@@ -1741,10 +1741,7 @@ func _copy_room():
 	return candidate
 
 func _selection_rules(config:Dictionary):
-	if not config.get("script") is String or not ResourceLoader.exists(config.script):
-		error = "本机选人规则未声明"
-		return null
-	var script = load(config.script)
+	var script = preload("res://scripts/selection/selection_catalog.gd").registered_script(config.get("script"))
 	if not script is Script or not script.can_instantiate():
 		error = "本机选人规则无法实例化"
 		return null
@@ -1764,15 +1761,14 @@ func _prepare_selection() -> bool:
 	if _selection_config.is_empty():
 		room.error = "主机尚未注册选人规则"
 		return false
-	var script = load(_selection_config.script)
-	if not script is Script or not script.can_instantiate():
-		return false
+	var rules = _host_room_selection_rules(_selection_config)
+	if rules == null: return false
 	var seats:Dictionary = _room_seats()
 	# 与本地选人同一可信边界：任何选主（含 setup 内 AI 选主）前声明随机流；已声明则保持原流。
 	if not GameStart.declare_local_random_stream():
 		room.error = "无法声明本局随机流"
 		return false
-	if not selection.setup(script.new(), seats, _masters, _servants, _selection_config):
+	if not selection.setup(rules, seats, _masters, _servants, _selection_config):
 		room.error = selection.error
 		return false
 	return true

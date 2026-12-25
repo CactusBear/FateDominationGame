@@ -56,16 +56,12 @@ func _ready() -> void:
 	%RestartSetup.pressed.connect(_return_to_setup)
 	begin_button.pressed.connect(begin_selection)
 	mode_picker.item_selected.connect(_mode_changed)
-	var file := FileAccess.open(LoadHelper.get_data_dir().path_join("selection_modes.json"), FileAccess.READ)
-	if file == null:
-		status.text = "无法读取选人模式配置"
+	var catalog := preload("res://scripts/selection/selection_catalog.gd").local_modes()
+	if not catalog.ok:
+		status.text = catalog.error
 		begin_button.disabled = true
 		return
-	var parsed = JSON.parse_string(file.get_as_text())
-	if not parsed is Dictionary or not parsed.get("modes") is Array:
-		status.text = "选人模式配置无效"
-		begin_button.disabled = true
-		return
+	var parsed: Dictionary = catalog.config
 	modes = parsed.modes
 	for mode in modes:
 		mode_picker.add_item(str(mode.get("name", mode.get("id", ""))))
@@ -126,7 +122,7 @@ func _mode_changed(index: int) -> void:
 		status.text = "没有可用选人模式"
 		begin_button.disabled = true
 		return
-	var script = load(str(modes[index].get("script", "")))
+	var script = preload("res://scripts/selection/selection_catalog.gd").registered_script(modes[index].get("script"))
 	if script == null or not script is Script or not script.can_instantiate():
 		status.text = "无法加载选人规则"
 		begin_button.disabled = true
@@ -153,7 +149,9 @@ func begin_selection() -> bool:
 	if begin_button.disabled or mode_picker.selected < 0:
 		return false
 	var config: Dictionary = modes[mode_picker.selected]
-	session = load(str(config.script)).new()
+	var script = preload("res://scripts/selection/selection_catalog.gd").registered_script(config.get("script"))
+	if script == null: return false
+	session = script.new()
 	var ids: Array = []
 	ids.append(GameData.player_id)
 	for i in int(player_count.value):

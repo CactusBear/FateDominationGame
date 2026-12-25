@@ -30,10 +30,7 @@ func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool,
 	if tree == null or GameStart._started or player_ids.is_empty() or not guard.get("enabled", false) or not preload("res://scripts/match/rule_budget.gd").new().configure(guard):
 		report.errors.append("随机模拟需要独立规则会话、显式席位及已启用的保护配置")
 		return report
-	if not mode_config.get("script") is String or not ResourceLoader.exists(mode_config.script):
-		report.errors.append("随机模拟选人模式未声明")
-		return report
-	var script = load(mode_config.script)
+	var script = preload("res://scripts/selection/selection_catalog.gd").registered_script(mode_config.get("script"))
 	if not script is Script or not script.can_instantiate() or not is_instance_of(script.new(), preload("res://scripts/selection/selection_mode.gd")):
 		report.errors.append("随机模拟选人模式类型无效")
 		return report

@@ -112,15 +112,11 @@ func _ready() -> void:
 	%P2P/Buttons/Invite.pressed.connect(_new_invite)
 	%P2P/Buttons/Apply.pressed.connect(_apply_answer)
 	%P2P/Buttons/Copy.pressed.connect(func(): if not %P2P/Output.text.is_empty(): DisplayServer.clipboard_set(%P2P/Output.text))
-	var file := FileAccess.open(LoadHelper.get_data_dir().path_join("selection_modes.json"), FileAccess.READ)
-	if file == null:
-		status.text = "无法读取选人模式"
+	var declared := preload("res://scripts/selection/selection_catalog.gd").local_modes()
+	if not declared.ok:
+		status.text = declared.error
 		return
-	var declared = JSON.parse_string(file.get_as_text())
-	if not declared is Dictionary or not declared.get("modes") is Array:
-		status.text = "选人模式数据无效"
-		return
-	modes = declared.modes
+	modes = declared.config.modes
 	_local_modes = modes.duplicate(true)
 	for item in modes:
 		mode.add_item(str(item.get("name", "")))
@@ -188,7 +184,9 @@ func _capacity() -> int:
 	if mode.selected < 0 or mode.selected >= modes.size():
 		return 0
 	var declared: Dictionary = modes[mode.selected]
-	var rules = load(str(declared.script)).new()
+	var script = preload("res://scripts/selection/selection_catalog.gd").registered_script(declared.get("script"))
+	if script == null: return 0
+	var rules = script.new()
 	return rules.capacity(GameStart.get_masters_can_use(), GameStart.get_servants_can_use(), declared)
 
 func _network_mode_changed(index: int) -> void:

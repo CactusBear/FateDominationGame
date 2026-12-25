@@ -4,6 +4,12 @@ const MapDefinition = preload("res://scripts/system/map_definition.gd")
 const MapRefs = preload("res://scripts/system/map_card_references.gd")
 const Selection = preload("res://scripts/selection/selection_catalog.gd")
 
+static func resolve_snapshot(jsons: Dictionary, mode_id: String, player_count: int = 0) -> Dictionary:
+	var documents := {}
+	for file in jsons:
+		documents[file] = JSON.parse_string(jsons[file].get_string_from_utf8())
+	return resolve(documents, mode_id, player_count)
+
 static func resolve(documents: Dictionary, mode_id: String, player_count: int = 0) -> Dictionary:
 	if not _id(mode_id): return _invalid("game_modes", "模式标识无效")
 	var path := "game_modes/%s.json" % mode_id
@@ -89,7 +95,7 @@ static func _selection_capacity(cards: Dictionary, selection: Dictionary) -> Dic
 		else:
 			if not card.get("servant_class") is String: return _invalid(path, "缺少从者职阶")
 			servants.append({"_name":card[field],"_servant_class":card.servant_class})
-	var selector = load(selection.script).new()
+	var selector = Selection.registered_script(selection.script).new()
 	var seats: int = selector.capacity(masters, servants, selection)
 	if not selector.error.is_empty(): return _invalid("selection_modes.json", selector.error)
 	return {"ok":true,"value":seats}
