@@ -18,7 +18,7 @@ static func create(type_name:String, operation:String = "") -> Object:
 		"BaseBuff": return BaseBuff.new("","",false)
 		"BaseEffect": return BaseEffect.new("",[],0,false,false,false)
 		"BaseLocation": return BaseLocation.new(null,null)
-		"BaseMapArea": return BaseMapArea.new("",null,null,null,false)
+		"BaseMapArea": return BaseMapArea.new("")
 		"BaseFunc":
 			var script = LoadHelper.registered_script(operation)
 			if script == null: return null
@@ -156,6 +156,10 @@ static func write(object:Object, owner:String, name:String, value) -> bool:
 		"BaseMapArea.from": object.from = value
 		"BaseMapArea._locations": object._locations = value
 		"BaseMapArea._area_name": object._area_name = value
+		"BaseMapArea._area_id": object._area_id = value
+		"BaseMapArea._display_name": object._display_name = value
+		"BaseMapArea._area_aliases": object._area_aliases = value
+		"BaseMapArea._edges": object._edges = value
 		"BaseMapArea._events": object._events = value
 		"BaseMapArea._score": object._score = value
 		"BaseMapArea._score_need_win": object._score_need_win = value

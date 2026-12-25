@@ -158,9 +158,15 @@ func accept(view: Dictionary) -> bool:
 	if not _broadcast(view.get("battle_broadcast"), player_ids):
 		return reject("播报确认投影无效")
 	var map_ids: Array = []
+	var area_keys := {}
+	var titles := {}
 	for area in view.areas:
-		if not area is Dictionary or not _keys(area, ["id", "name", "locations", "events", "score"]) or not _types(area, {"id": TYPE_INT, "name": TYPE_STRING, "locations": TYPE_ARRAY}) or not _cards(area.get("events")):
+		if not area is Dictionary or not _keys(area, ["id", "area_key", "name", "locations", "events", "score"]) or not _types(area, {"id": TYPE_INT, "area_key":TYPE_STRING, "name": TYPE_STRING, "locations": TYPE_ARRAY}) or not _cards(area.get("events")):
 			return reject("地图视图无效")
+		if area.area_key.strip_edges().is_empty() or area.name.strip_edges().is_empty() or area_keys.has(area.area_key) or titles.has(area.name):
+			return reject("战区标识为空、重复或标题冲突")
+		area_keys[area.area_key] = true
+		titles[area.name] = true
 		if area.has("score") and (typeof(area.score) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(area.score))):
 			return reject("竞争战果无效")
 		if area.id <= 0 or map_ids.has(area.id):
@@ -227,7 +233,7 @@ static func _broadcast(value, player_ids: Array) -> bool:
 	return true
 
 static func _timeline_state(value, phase: String) -> bool:
-	if not value is Dictionary or not _keys(value, ["phases", "total_rounds", "climax_rounds"]) or not value.has_all(["phases", "total_rounds", "climax_rounds"]):
+	if not value is Dictionary or not _keys(value, ["phases", "phase_labels", "total_rounds", "climax_rounds"]) or not value.has_all(["phases", "total_rounds", "climax_rounds"]):
 		return false
 	if not value.phases is Array or not value.total_rounds is int or value.total_rounds < 0 or not value.climax_rounds is Array:
 		return false
@@ -238,6 +244,10 @@ static func _timeline_state(value, phase: String) -> bool:
 		seen.append(name)
 	if not phase.is_empty() and not seen.has(phase):
 		return false
+	var labels = value.get("phase_labels", {})
+	if not labels is Dictionary: return false
+	for id in labels:
+		if not seen.has(id) or not labels[id] is String or labels[id].is_empty(): return false
 	seen.clear()
 	for night in value.climax_rounds:
 		if not night is int or night < 1 or seen.has(night):
@@ -251,8 +261,9 @@ static func _servant_view(value: Dictionary, released: bool, own: bool) -> bool:
 	return _keys(value, ["present", "visible", "concealed", "placeholder_kind"]) and _types(value, {"present":TYPE_BOOL, "visible":TYPE_BOOL, "concealed":TYPE_BOOL, "placeholder_kind":TYPE_STRING}) and value.present and not value.visible and value.concealed and value.placeholder_kind == "servant"
 
 static func _source_discard(value: Dictionary) -> bool:
-	if not _keys(value, ["shinto", "miyama", "other"]): return false
-	for key in ["shinto", "miyama", "other"]:
+	const MapView = preload("res://scripts/match/map_view.gd")
+	if not _keys(value, MapView.GROUPS): return false
+	for key in MapView.GROUPS:
 		if not value.has(key) or not _cards(value[key]):
 			return false
 	return true

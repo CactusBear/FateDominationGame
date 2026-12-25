@@ -32,7 +32,7 @@ func open(path:String) -> bool:
 	var attempt := Loader.LoadAttempt.new()
 	attempt.image_fallback_root = fallback
 	var pf:Dictionary = input.preflight
-	var initial:Dictionary = _reader.InitialLoad.load(pf.table, pf.engine, pf.data_version, attempt.begin.bind(_reader, parsed.header, input.directory))
+	var initial:Dictionary = _reader.InitialLoad.load(pf.table, pf.engine, pf.data_version, attempt.begin.bind(_reader, parsed.header, input.directory, pf.resources))
 	_context = attempt.context
 	if not initial.get("ok", false): return _fail(str(initial.get("error", "无法装载录像初始局面")))
 	var graph = _reader.InstallLifetime.publication_backing().get("result")

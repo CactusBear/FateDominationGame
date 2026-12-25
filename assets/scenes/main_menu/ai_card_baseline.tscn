@@ -1,0 +1,5 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://json_maker/ai_card_baseline.tscn" id="1"]
+
+[node name="AiCardBaseline" instance=ExtResource("1")]

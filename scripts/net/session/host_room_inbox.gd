@@ -47,7 +47,7 @@ func receive_start(actor:int, is_owner:Callable, can_start:Callable, data_ready:
 
 ## 完整候选事务：复用 Room 验证，不复制房主/在线/字段规则；全部拒绝完成后再提交。
 func set_settings(room:Room, actor:int, changes:Dictionary, selection_config:Dictionary, modes:Array, masters:Array, servants:Array, resolve_rules:Callable, install_selection:Callable) -> bool:
-	if not changes.has("selection_mode") or changes.selection_mode == room.settings.selection_mode or selection_config.is_empty():
+	if not room.game_modes.is_empty() or not changes.has("selection_mode") or changes.selection_mode == room.settings.selection_mode or selection_config.is_empty():
 		return room.set_settings(actor,changes)
 	var candidate = Room.new()
 	candidate.owner = room.owner

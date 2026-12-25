@@ -19,13 +19,18 @@ func _init(maker, owner) -> void:
 	_owner_ref = weakref(owner)
 
 
+const BODY_CONFLICT := "options 与 funcs 互斥，不能同时填写"
+
+static func conflicting_bodies(data:Dictionary) -> bool:
+	return data.has("options") and data.get("funcs") is Array and not data.funcs.is_empty()
+
 func check_effect_shape(data:Dictionary, spec:Dictionary, where:String, obj_kind:String, current_kind:String) -> void:
 	var has_opt_key := data.has("options")
 	if has_opt_key:
 		if not data.options is Array or data.options.is_empty():
 			_owner.add_error(_pfx(where) + "options 必须为非空数组（否则会短路 funcs）")
-		if data.has("funcs") and data.funcs is Array and not data.funcs.is_empty():
-			_owner.add_error(_pfx(where) + "options 与 funcs 互斥，不能同时填写")
+		if conflicting_bodies(data):
+			_owner.add_error(_pfx(where) + BODY_CONFLICT)
 	else:
 		if not data.has("funcs"):
 			_owner.add_error(_pfx(where) + "执行步骤（funcs）没填")
@@ -52,6 +57,12 @@ func check_effect_shape(data:Dictionary, spec:Dictionary, where:String, obj_kind
 				_owner.add_error(_pfx(where) + "引擎规则校验：" + msg)
 		_check_number_refs(data, where)
 		_check_option_qty_refs(data, where)
+
+
+static func missing_slot(op:Dictionary, index:int, value, loop_fill:int) -> bool:
+	if value != null or index == loop_fill or index >= op.get("params", []).size(): return false
+	var param:Dictionary = op.params[index]
+	return bool(param.required) and not param.has("null_label")
 
 
 func check_block(block, label:String, is_power_query:bool, event_root := false) -> void:

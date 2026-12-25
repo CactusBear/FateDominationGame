@@ -1,0 +1,31 @@
+extends RefCounted
+
+# P1 仅声明随引擎提供的原版组合，供无独立模式定义的内容包使用。
+const IDENTITY := {"mode":"standard", "map":"fuyuki", "ruleset":"standard"}
+const ROUTE_MODE_PLAYER := "player"
+const ROUTE_MODE_AUTO := "auto"
+const ROUTE_MODES := [ROUTE_MODE_PLAYER, ROUTE_MODE_AUTO]
+# 隐式按步移动也会构造完整边序列，限制单次操作的遍历和记录规模。
+const MAX_CONFIGURED_ROUTE_STEPS := 4096
+
+static func valid_route_max_steps(value: Variant) -> bool:
+	return value is int and value >= 0 and value <= MAX_CONFIGURED_ROUTE_STEPS
+
+# 新开局和初次初始化共用。深拷贝容器仍会共享内部的 BaseNumber。
+static func create() -> Dictionary:
+	return {
+		"total_rounds": BaseNumber.new(0),
+		"climax_keep_counts": {},
+		"climax_schedule": {},
+		"victory_tiebreak_area_id": "miyama",
+		"battle_scoring": preload("res://scripts/system/global/battle_scoring.gd").STANDARD.duplicate(),
+		"card_deal_rules": [],
+		"refill_reshuffle_discard": true,
+		"event_placements": [],
+		"phases": [],
+		"phase_flow": {},
+		"phase_flow_counts": {},
+		"phase_flow_pending": {},
+		"route_mode": ROUTE_MODE_PLAYER,
+		"route_max_steps": 0
+	}

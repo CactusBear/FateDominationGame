@@ -28,10 +28,12 @@ static func _abort_unstarted_match(host, previous_environment: Dictionary) -> vo
 	ContentEnvironment.restore(previous_environment)
 
 
-static func start_match(host, selection, runtime_guard:Dictionary, archive_path:String, maintenance:Callable) -> bool:
+static func start_match(host, selection, runtime_guard:Dictionary, archive_path:String, maintenance:Callable, mode_id:String) -> bool:
 	if not host.confirm_audit(): return false
 	if host.restore_failed_closed or host.started or selection.rules == null or not selection.rules.is_complete():
 		return host._reject("选人未完成或对局已启动")
+	if selection.rules.selection_id.is_empty():
+		return host._reject("选人结果缺少模式标识")
 	if archive_path.is_empty():
 		return host._reject("开局必须给出存档文件路径")
 	if not runtime_guard.is_empty() and not preload("res://scripts/match/rule_budget.gd").new().configure(runtime_guard):
@@ -55,11 +57,20 @@ static func start_match(host, selection, runtime_guard:Dictionary, archive_path:
 	var candidate = preload("res://scripts/match/match_replay.gd").new()
 	var kinds:Dictionary = {}
 	for pid in selection.controllers: kinds[pid] = host.driver.seats.AI if selection.controllers[pid] == 0 else host.driver.seats.REMOTE
-	if not candidate.begin(archive_path, selection.rules.player_ids, host._restart_seed, names, selection.rules.get_initial_order(), runtime_guard, kinds, maintenance):
+	if not candidate.begin(archive_path, selection.rules.player_ids, host._restart_seed, names, selection.rules.get_initial_order(), runtime_guard, kinds, maintenance, {}, selection.rules.selection_id, mode_id):
 		ContentEnvironment.restore(previous_environment)
 		if previous_random.get("known", false): random_stream.restore(previous_random)
 		else: random_stream.stop_tracking()
 		return host._reject(candidate.error)
+	if not _activate_recording(host, candidate, selection.controllers, previous_environment): return false
+	_remember_match_env(host, previous_environment)
+	host._restart_selection = {"player_ids":selection.rules.player_ids.duplicate(), "assignments":names,
+		"order":selection.rules.get_initial_order().duplicate(), "controllers":host.controllers.duplicate()}
+	host._restart_guard = runtime_guard.duplicate(true)
+	return true
+
+
+static func _activate_recording(host, candidate, controllers: Dictionary, previous_environment: Dictionary) -> bool:
 	host.recorder = candidate
 	host.driver = host.recorder.driver
 	host._context = host.driver.source_context
@@ -69,18 +80,14 @@ static func start_match(host, selection, runtime_guard:Dictionary, archive_path:
 	if not host.confirm_audit():
 		_abort_unstarted_match(host, previous_environment)
 		return host._reject("事务审计写入失败，启动未确认")
-	host._configure_controllers(selection.controllers)
+	host._configure_controllers(controllers)
 	if not host._apply_broadcast_declaration():
 		_abort_unstarted_match(host, previous_environment)
 		return false
-	_remember_match_env(host, previous_environment)
 	host._begin_notification_lifecycle()
 	host.started = true
 	TerminalArchive.reset(host)
-	host._restart_selection = {"player_ids":selection.rules.player_ids.duplicate(), "assignments":names,
-		"order":selection.rules.get_initial_order().duplicate(), "controllers":host.controllers.duplicate()}
-	host._restart_guard = runtime_guard.duplicate(true)
-	preload("res://scripts/net/authority/match_discard_executor.gd").claim(host, archive_path.get_base_dir())
+	preload("res://scripts/net/authority/match_discard_executor.gd").claim(host, candidate.save.path.get_base_dir())
 	host._revision += 1
 	return true
 
@@ -197,20 +204,7 @@ static func record_broadcast_management(host, fact: Dictionary, stage: String) -
 
 
 static func guard_diagnostic(host) -> Dictionary:
-	var effect = EffectManager.runtime_guard_effect()
-	if effect == null:
-		return {}
-	var source = GetEffSourceCard.new().exec(effect)
-	var origin = EffectManager.runtime_guard_root_effect()
-	if source == null and origin != null and origin != effect:
-		source = GetEffSourceCard.new().exec(origin)
-	var pid:int = EffectManager.effect_fact_actor_id(effect)
-	var data:Dictionary = GameData.player_data_library.get(pid, {})
-	var source_name:String = source.get_shown_name() if source != null else EffectManager.effect_source_name(effect)
-	return {"player":pid, "player_name":str(data.get("player_name", "未归属玩家")),
-		"card":source_name if not source_name.is_empty() else "无来源卡牌",
-		"effect":effect.get_shown_name(), "can_restart":not host._restart_selection.is_empty(),
-		"can_skip":EffectManager.can_rollback_runtime_guard()}
+	return preload("res://scripts/net/authority/match_guard_diagnostic.gd").build(not host._restart_selection.is_empty())
 
 
 static func restart_guarded_match(host) -> bool:
@@ -218,49 +212,35 @@ static func restart_guarded_match(host) -> bool:
 	if not host.confirm_audit(): return false
 	if not host.started or host._restart_selection.is_empty() or not EffectManager.runtime_guard_status().paused:
 		return false
-	if resolve_restart_assignments(host).is_empty():
-		return false
+	var old = host.recorder
+	if old == null or not old.initial.has("match_choice"): return host._reject("重开缺少原局模式")
+	var choice: Dictionary = old.initial.match_choice
+	var path: String = old.save.path.get_base_dir().path_join("restart-" + Crypto.new().generate_random_bytes(12).hex_encode() + ".fatesave")
+	var previous := ContentEnvironment.capture()
+	var frozen := MatchSaveContent.collect(previous.session_data_dir)
+	if not frozen.ok: return host._reject(frozen.error)
+	var expected: Dictionary = old.initial.data.duplicate()
+	for file in expected.keys():
+		if not MatchSaveContent.is_json(file): expected.erase(file)
+	if frozen.manifest != expected: return host._reject("本局缓存与原存档不符，保留暂停状态")
 	if host.driver != null:
 		host.driver.cancel_ai_work()
+	var closed: bool = old.close()
+	host.recorder = null
 	GameStart.end_session()
 	host.driver = preload("res://scripts/match/match_driver.gd").new()
 	host._context = null
 	host._issued.clear()
 	host.started = false
-	var assignments:Dictionary = resolve_restart_assignments(host)
-	if assignments.is_empty():
-		return false
-	preload("res://scripts/match/rule_random.gd").start_seed(host._restart_seed)
-	if not GameStart.game_start(host._restart_selection.player_ids, assignments, host._restart_selection.order, host._restart_guard):
-		return host._reject("引擎拒绝重开对局")
-	host._context = MatchDriver.capture_runtime_context()
-	if not SessionGeneration.validate_context(host._context).get("ok", false):
-		GameStart.end_session()
-		return host._reject("重开未建立可验证的规则来源")
-	host.driver = MatchDriver.new(null, host._context)
-	if not host.confirm_audit():
-		return host._reject("事务审计写入失败，重开未确认")
-	host._configure_controllers(host._restart_selection.controllers)
-	if not host._apply_broadcast_declaration(): return false
-	host._begin_notification_lifecycle()
-	host.started = true
-	host._revision += 1
-	return true
-
-
-static func resolve_restart_assignments(host) -> Dictionary:
-	var masters:Dictionary = {}
-	var servants:Dictionary = {}
-	for master in GameStart.get_masters_can_use(): masters[master._name] = master
-	for servant in GameStart.get_servants_can_use(): servants[servant._name] = servant
-	var assignments:Dictionary = {}
-	for pid in host._restart_selection.assignments:
-		var names:Dictionary = host._restart_selection.assignments[pid]
-		if not masters.has(names.master) or not servants.has(names.servant):
-			host._reject("批准数据无法恢复原阵容")
-			return {}
-		assignments[pid] = {"master":masters[names.master], "servant":servants[names.servant]}
-	return assignments
+	if not closed: return host._reject("原局录制关闭失败：" + old.error)
+	var roster: Dictionary = host._restart_selection
+	var candidate = preload("res://scripts/match/match_replay.gd").new()
+	candidate.image_root = previous.image_fallback_root
+	if not candidate.begin(path, roster.player_ids, host._restart_seed, roster.assignments, roster.order,
+			host._restart_guard, old.initial.get("seat_kinds", {}), Callable(), {}, choice.selection, choice.mode):
+		_abort_unstarted_match(host, previous)
+		return host._reject(candidate.error)
+	return _activate_recording(host, candidate, roster.controllers, previous)
 
 
 static func continue_runtime_guard(host, peer: int, sequence: int, action:String) -> bool:
@@ -275,6 +255,11 @@ static func continue_runtime_guard(host, peer: int, sequence: int, action:String
 	var audit = preload("res://scripts/match/match_journal.gd")
 	if not host.confirm_audit(): return host._reject("事务审计不可用，管理操作未确认")
 	var actor:int = host.observer_for(peer)
+	if action == "guard_continue" and before.reason == "phase_flow_budget" and host.recorder != null and host.recorder._recording:
+		var resumed = host._run_recorded_driver(action, [actor, peer, sequence])
+		if resumed != true: return host._reject("流程续行未能录制")
+		host._revision += 1
+		return true
 	var accepted:bool = false
 	if action == "guard_continue":
 		accepted = EffectManager.resume_runtime_guard()

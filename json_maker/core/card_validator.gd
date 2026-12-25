@@ -48,6 +48,16 @@ func warnings_of(data, kind_id:String, source_path:String = "") -> Array:
 
 
 func validate_detailed(data, kind_id:String, source_path:String = "") -> Dictionary:
+	var result := validate_structure(data, kind_id, source_path)
+	if data is Dictionary and not _maker.kind_spec(kind_id).is_empty():
+		_check_images_existence(data, kind_id, source_path)
+		result.warnings = _warnings.duplicate()
+		result.errors = _errors.duplicate()
+	return result
+
+
+## 不访问草稿指定的图片，资源根验证由调用方单独执行。
+func validate_structure(data, kind_id:String, source_path:String = "") -> Dictionary:
 	_errors = []
 	_warnings = []
 	_current_kind = kind_id
@@ -60,7 +70,6 @@ func validate_detailed(data, kind_id:String, source_path:String = "") -> Diction
 		_errors.append("这一份应该是对象")
 		return {"errors": _errors, "warnings": _warnings}
 	check_object(data, spec, "", kind_id)
-	_check_images_existence(data, kind_id, source_path)
 	return {"errors": _errors.duplicate(), "warnings": _warnings.duplicate()}
 
 
@@ -72,8 +81,23 @@ func lobby_precheck(data, kind_id:String, source_path:String = "") -> Dictionary
 	errs.append_array(local.errors)
 	warns.append_array(local.warnings)
 	errs.append_array(identity_issues(data, source_path))
-	var v := RoomDataValidator.new()
 	var label := source_path.get_file() if source_path != "" else kind_id + ".json"
+	check_rules(data, label, errs, warns)
+	var target_path:String = source_path if source_path != "" else str(_maker.suggest_path(kind_id, data))
+	if target_path != "":
+		var rel:String = target_path.trim_prefix(LoadHelper.get_base_dir()).trim_prefix("/")
+		if rel.begins_with("data/"):
+			rel = rel.trim_prefix("data/")
+		var port_err := _check_portable_path(rel)
+		if port_err != "":
+			errs.append("跨平台路径检查：" + port_err)
+	if data is Dictionary and data.get("requires") is Array:
+		_check_requires_live(data.requires, errs)
+	return {"ok": errs.is_empty(), "errors": errs, "warnings": warns}
+
+
+func check_rules(data, label:String, errs:Array, warns:Array) -> void:
+	var v := RoomDataValidator.new()
 	v.check_value(data, label, 0, false)
 	for e in v.errors:
 		if not errs.has(str(e)):
@@ -87,17 +111,6 @@ func lobby_precheck(data, kind_id:String, source_path:String = "") -> Dictionary
 		var ws := str(w.get("message", w.get("kind", w))) if w is Dictionary else str(w)
 		if not warns.has(ws):
 			warns.append("循环分析：" + ws)
-	var target_path:String = source_path if source_path != "" else str(_maker.suggest_path(kind_id, data))
-	if target_path != "":
-		var rel:String = target_path.trim_prefix(LoadHelper.get_base_dir()).trim_prefix("/")
-		if rel.begins_with("data/"):
-			rel = rel.trim_prefix("data/")
-		var port_err := _check_portable_path(rel)
-		if port_err != "":
-			errs.append("跨平台路径检查：" + port_err)
-	if data is Dictionary and data.get("requires") is Array:
-		_check_requires_live(data.requires, errs)
-	return {"ok": errs.is_empty(), "errors": errs, "warnings": warns}
 
 
 ## 按对象种类隔离查重，且允许同卡多份同名 skill / thing（解除赫拉克勒斯与间桐樱误杀）。

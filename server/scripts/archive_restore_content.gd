@@ -33,7 +33,7 @@ static func restore(session, source:String, directory:String) -> bool:
 		return false
 	var files:Array = installed.files
 	var validator = preload("res://scripts/net/validation/room_data_validator.gd").new()
-	if not validator.validate(installed.dir,files):
+	if not validator.validate(installed.dir, files, prepared.match_choice.mode, parsed.header.players.size(), prepared.match_choice):
 		session.error = "档内规则数据验证失败："+"\n".join(validator.errors)
 		return false
 	var before_files:Array = session.room_files

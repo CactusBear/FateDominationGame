@@ -116,7 +116,7 @@ func _checkpoint(maintenance:Callable) -> bool:
 func _maintenance_callback(maintenance:Callable) -> Callable:
 	return _checkpoint.bind(maintenance) if maintenance.is_valid() else Callable()
 
-func begin(path: String, players: Array, match_seed: int, assignments: Dictionary = {}, order: Array = [], runtime_guard:Dictionary = {}, seat_kinds:Dictionary = {}, maintenance:Callable = Callable(), initial_random:Dictionary = {}) -> bool:
+func begin(path: String, players: Array, match_seed: int, assignments: Dictionary = {}, order: Array = [], runtime_guard:Dictionary = {}, seat_kinds:Dictionary = {}, maintenance:Callable = Callable(), initial_random:Dictionary = {}, selection_id:String = "", mode_id:String = "standard") -> bool:
 	if _maintenance_busy or not _confirm_audit(): return false
 	_maintenance_busy = true
 	var serial:int = _recording_serial
@@ -126,7 +126,9 @@ func begin(path: String, players: Array, match_seed: int, assignments: Dictionar
 	var checkpoint := Callable()
 	if maintenance.is_valid():
 		checkpoint = func() -> bool: return _checkpoint(startup_maintenance[0])
-	var accepted:bool = _begin(path, players, match_seed, assignments, order, runtime_guard, seat_kinds, checkpoint, initial_random)
+	var start := {"format":LOG_FORMAT, "players":players, "seed":match_seed, "assignments":assignments,
+		"order":order, "guard":runtime_guard, "seats":seat_kinds, "selection":selection_id,"mode":mode_id}
+	var accepted:bool = _begin(path, start, checkpoint, initial_random)
 	startup_maintenance[0] = Callable()
 	if not _confirm_audit(): accepted = false
 	if not accepted and _recording_serial != serial: _close_unchecked()
@@ -136,12 +138,12 @@ func begin(path: String, players: Array, match_seed: int, assignments: Dictionar
 
 # 与读档共用跨实例锁、随机流/审计检查；维护回调不得 await 或运行规则。
 # 开局先把当前数据收进内存并装进缓存（规则从缓存加载），拍下初始表的同一同步点写存档头、json 全文与初始表。
-func _begin(path: String, players: Array, match_seed: int, assignments: Dictionary, order: Array, runtime_guard:Dictionary, seat_kinds:Dictionary, maintenance:Callable, initial_random:Dictionary) -> bool:
+func _begin(path:String, start:Dictionary, maintenance:Callable, initial_random:Dictionary) -> bool:
 	error = ""
 	if not initial_random.is_empty() and not RuleRandom._valid_record(initial_random):
 		error = "选人后的随机流无效"
 		return false
-	if not runtime_guard.is_empty() and not preload("res://scripts/match/rule_budget.gd").new().configure(runtime_guard):
+	if not start.guard.is_empty() and not preload("res://scripts/match/rule_budget.gd").new().configure(start.guard):
 		error = "存档保护配置无效"
 		return false
 	if path.is_empty() or FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path):
@@ -151,7 +153,7 @@ func _begin(path: String, players: Array, match_seed: int, assignments: Dictiona
 	_source_data = LoadHelper.get_data_dir()
 	_begin_stage("collect_enter")
 	# D90.19-24：任何一个数据文件读不了就不开局，并点名该文件。
-	var collected:Dictionary = SaveContent.collect(_source_data, maintenance)
+	var collected := preload("res://scripts/match/match_archive_header.gd").collect_start(_source_data, start, maintenance)
 	if not collected.ok:
 		if error.is_empty(): error = "开局数据无法存进存档，未开局: " + str(collected.error)
 		return false
@@ -172,10 +174,11 @@ func _begin(path: String, players: Array, match_seed: int, assignments: Dictiona
 	_begin_stage("engine_hash_exit")
 	var data:Dictionary = collected.manifest
 	if not _tick(maintenance): return false
-	var header := {"format": LOG_FORMAT, "engine": engine, "data": data, "players": players, "assignments": assignments, "order": order, "seed": match_seed, "local_id": GameData.player_id, "default_master": GameData.default_master, "default_servant": GameData.default_servant,
-		"match_id": Journal._digest(var_to_bytes([path, match_seed, engine])).hex_encode()}
-	header["runtime_guard"] = runtime_guard.duplicate(true)
-	if not seat_kinds.is_empty(): header["seat_kinds"] = seat_kinds.duplicate(true)
+	var built := preload("res://scripts/match/match_archive_header.gd").build(path, engine, collected, start)
+	if not built.ok:
+		error = built.error
+		return false
+	var header:Dictionary = built.value
 	_begin_stage("rules_enter")
 	# 录制开局在开局边界拍一张初始表：记录器的类型/字段/操作/值号与对象号全部取自它（D52.1）。
 	_initial_capture = InitialCapture.new(InitialCapture.recording_header(engine, Journal._digest(var_to_bytes(data)).hex_encode(), str(header.match_id)))
@@ -183,7 +186,7 @@ func _begin(path: String, players: Array, match_seed: int, assignments: Dictiona
 	# 捕获成功的同一个同步点写存档、装记录器，然后才允许派发 GAME_START。
 	_initial_capture.on_captured = Callable(self, "_on_initial_captured").bind(path, header, collected.jsons)
 	LoadHelper.image_fallback_root = image_root if not image_root.is_empty() else _source_data
-	if not _start(header, archive, _initial_capture, maintenance, initial_random):
+	if not _start(built, archive, _initial_capture, maintenance, initial_random):
 		_close_unchecked()
 		return false
 	_begin_stage("rules_exit")
@@ -326,14 +329,15 @@ func _prepare_session(header: Dictionary, archive: String):
 	RuleRandom.start_seed(int(header.seed))
 	return assignments
 
-func _start(header: Dictionary, archive: String, initial_state_capture, maintenance:Callable, initial_random:Dictionary) -> bool:
+func _start(built: Dictionary, archive: String, initial_state_capture, maintenance:Callable, initial_random:Dictionary) -> bool:
+	var header: Dictionary = built.value
 	var assignments = _prepare_session(header, archive)
 	if assignments == null: return false
 	if not initial_random.is_empty() and not RuleRandom.restore(initial_random):
 		error = "无法恢复选人后的随机流"
 		return false
 	var start_guard: Dictionary = header.get("runtime_guard", {}) if initial_state_capture != null else {}
-	if not GameStart.game_start(header.players, assignments, header.order, start_guard, initial_state_capture, maintenance):
+	if not GameStart.game_start(header.players, assignments, header.order, start_guard, initial_state_capture, maintenance, {}, header.match_choice.mode, built.definition):
 		error = "存档开局参数无效"
 		return false
 	return _bind_driver(Driver.capture_runtime_context())
@@ -462,13 +466,13 @@ func _save_truncated(target: String, records: Array, maintenance: Callable) -> b
 func _open_resumed(target: String, numbers, dictionaries: Dictionary, maintenance: Callable, prefix_change_entries: int) -> bool:
 	return preload("res://scripts/match/match_replay_resume.gd").open_resumed(self, target, numbers, dictionaries, maintenance, prefix_change_entries)
 
-# 只在表校验与私有重建通过后调用：关旧局、按文件头建新局；新局凭据交给来源恢复与统一安装。
-func _begin_loaded_session(header: Dictionary, archive: String) -> Variant:
+# 私有重建通过后，按档内资源建立恢复会话。
+func _begin_loaded_session(header: Dictionary, archive: String, resources:RefCounted) -> Variant:
 	_close_unchecked()
 	if not Journal.reset_audit_memory(): return null
 	var assignments = _prepare_session(header, archive)
 	if assignments == null: return null
-	var context:SessionContext = GameStart.begin_restore_session(header.players, assignments, header.order)
+	var context:SessionContext = GameStart.begin_restore_session(header.players, assignments, header.order, resources)
 	if context == null:
 		error = "存档未能建立恢复会话"
 		return null
@@ -565,15 +569,6 @@ func _tick(maintenance:Callable) -> bool:
 		if error.is_empty(): error = "维护回调取消了存档操作"
 		return false
 	return error.is_empty()
-
-func _file_hash(path:String, maintenance:Callable = Callable()) -> String:
-	return HashOps.file_hash(self, path, maintenance)
-
-func _engine_script_files(root:String, maintenance:Callable = Callable()) -> Array:
-	return HashOps.engine_script_files(self, root, maintenance)
-
-func _engine_script_payload(path:String, maintenance:Callable = Callable()) -> Dictionary:
-	return HashOps.engine_script_payload(self, path, maintenance)
 
 func _engine_hash(maintenance:Callable = Callable()) -> String:
 	return HashOps.engine_hash(self, maintenance)

@@ -83,8 +83,8 @@ static func _resume_activation(state:Dictionary) -> void:
 func _draw_current(context:SessionContext) -> Dictionary:
 	var status:Dictionary = SessionGeneration.validate_context(context)
 	if not status.ok: return {"ok":false, "object":null, "reason":status.reason}
-	if LoadSituation.climax_situations.has(GameProgress.current_round):
-		return MapData.copy_climax(GameProgress.current_round, context)
+	if GameProgress.is_climax_round():
+		return MapData.copy_climax(GameProgress.climax_schedule[GameProgress.current_round], context)
 	if MapData.situations.is_empty(): return {"ok":true, "object":null}
 	# 非高潮牌堆已经是 runtime；只能继承，不能 configure_template 重签。
 	var copied:Dictionary = CloneContext.new().copy_result(MapData.situations[0], context)

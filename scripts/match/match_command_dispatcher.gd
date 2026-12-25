@@ -1,7 +1,7 @@
 class_name MatchCommandDispatcher
 extends RefCounted
 
-## 与连接无关的参数校验与单次分派；尚未接入生产。
+## 与连接无关的参数校验与单次分派，供本机和联机权威共用。
 ## 规则检查显式注入，由调用方绑定公开规则方法。
 var error: String = ""
 var revision_delta: int = 0
@@ -186,23 +186,13 @@ func _dispatch(seat: int, kind: String, args: Dictionary):
 		return _reject("尚未轮到该座位")
 	match kind:
 		"move":
-			if args.size() != 1 or not args.get("area") is int or EffectManager.is_waiting_for_choice() or not GameProgress.is_phase_for(seat, "action"):
-				return _reject("当前不能常规移动")
-			var target = _ids.object_for(args.area)
-			if not target is BaseMapArea or not MapData.areas.has(target):
-				return _reject("移动目标不存在")
-			var target_index: int = MapData.areas.find(target)
+			var request := preload("res://scripts/match/move_request.gd").resolve(_ids, seat, args, _context)
+			if not request.ok: return _reject(request.error)
 			var data: Dictionary = GameDataManager.find_player_data(seat)
-			if data.is_empty():
-				return _reject("座位无玩家数据")
-			var reason: String = AreaActionRules.block_reason(seat, target_index, _context)
-			if not reason.is_empty():
-				return _reject(reason)
-			var origin: BaseLocation = data.get("location")
-			var steps: int = target_index - MapData.areas.find(origin.get_from())
-			var outcome = _invoke("move", [steps, seat])
+			var origin: BaseLocation = request.intent.origin
+			var outcome = _invoke("move", [request.intent, seat])
 			var landed: BaseLocation = data.get("location") as BaseLocation
-			var moved_ok: bool = _accepted(outcome) or (outcome == null and landed != null and landed != origin and landed.get_from() == target)
+			var moved_ok: bool = _accepted(outcome) or (outcome == null and landed != origin and landed == request.intent.landing)
 			if not moved_ok:
 				if landed != origin:
 					revision_delta += 1

@@ -91,18 +91,10 @@ func _open_archive(source:String) -> bool:
 		error = installed.error
 		return false
 	_source_data = installed.dir
-	var modes = JSON.parse_string(FileAccess.get_file_as_string(_source_data.path_join("selection_modes.json")))
-	if not modes is Dictionary or not modes.get("modes") is Array or not modes.get("default_mode") is String:
-		error = "存档规则缺少大厅启动所需的选人模式声明"
-		return false
-	var declared_mode:String = ""
-	for mode in modes.modes:
-		if mode is Dictionary and mode.get("id") is String and mode.id == modes.default_mode: declared_mode = mode.id
-	if declared_mode.is_empty():
-		error = "存档声明的默认选人模式不存在"
-		return false
-	# 只用于启动空大厅；恢复直接采用档内阵容，绝不重新运行这个模式。
-	var settings:Dictionary = {"selection_mode":declared_mode,"capacity":seats.capacity,"minimum":1,"ai_count":seats.ai_count,"spectator_limit":0}
+	var choice:Dictionary = prepared.match_choice
+	# 空大厅按档内模式校验内容，恢复直接采用档内阵容，不重新选人。
+	var settings:Dictionary = {"game_mode":choice.mode,"selection_mode":choice.selection,
+		"capacity":seats.capacity,"minimum":1,"ai_count":seats.ai_count,"spectator_limit":0}
 	session = Session.new()
 	if not session.configure_identity(identity_path,"local_player","本机玩家"):
 		error = session.error
@@ -159,10 +151,18 @@ func _open_archive(source:String) -> bool:
 
 func _synchronize() -> bool:
 	status = "正在确认存档规则数据…"
+	# 清单与房间快照走不同通道，先到一方不能单独证明允许同步。
+	var deadline := Time.get_ticks_msec() + int(_sync.timeout_seconds * 1000)
+	while not session.content_approved():
+		if not _active(): return false
+		if Time.get_ticks_msec() >= deadline:
+			error = "等待存档规则清单与房间批准版本一致超时"
+			return false
+		await get_tree().process_frame
 	var revision:int = session.data_revision
 	var target:String = "user://rooms/local-resume-" + Crypto.new().generate_random_bytes(16).hex_encode()
 	_sync.local_roots = [_source_data,LoadHelper.get_data_dir()]
-	if not _sync.begin(session,session.room_files,target):
+	if not _sync.begin(session,target):
 		error = _sync.error
 		return false
 	var total_files:int = session.room_files.size()
@@ -172,11 +172,10 @@ func _synchronize() -> bool:
 		if total_files > 0:
 			status = "正在确认存档规则数据（%d/%d）…" % [_sync.completed_files, total_files]
 		await get_tree().process_frame
-	if not _sync.complete or revision != session.data_revision or not session.install_room_assets(target):
+	if not _sync.complete or not _sync.install_and_confirm():
 		error = _sync.error if not _sync.error.is_empty() else "恢复数据安装未完成或版本发生变化"
 		return false
 	_synced_revision = revision
-	session.request("data_ack",{"revision":revision})
 	var ready_sent:bool = false
 	while session.view.get("data_ready") != true or session.view.get("data_revision") != revision:
 		if not _active() or session.data_revision != revision: return false

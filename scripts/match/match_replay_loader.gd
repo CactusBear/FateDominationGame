@@ -50,7 +50,10 @@ static func preflight(r, header: Dictionary, files: Dictionary, maintenance: Cal
 		return {"ok": false, "error": "存档规则指纹计算失败: " + r.error}
 	if str(header.get("engine", "")) != engine:
 		return {"ok": false, "error": "存档规则指纹与本机不一致（存档由另一版程序录制）"}
-	return {"ok": true, "error": "", "table": table, "engine": engine, "data_version": r.Journal._digest(var_to_bytes(manifest)).hex_encode(), "jsons": jsons}
+	var selected := preload("res://scripts/match/match_archive_header.gd").resolve(header, jsons)
+	if not selected.ok: return selected
+	return {"ok": true, "error": "", "table": table, "engine": engine, "data_version": r.Journal._digest(var_to_bytes(manifest)).hex_encode(), "jsons": jsons, "match_choice":selected.value,
+		"resources":selected.get("definition", {}).get("resources")}
 
 
 static func format_refusal(r, header: Dictionary) -> String:
@@ -72,8 +75,8 @@ class LoadAttempt:
 	var context:SessionContext
 	var image_fallback_root:String
 
-	func begin(r, header:Dictionary, archive:String) -> Variant:
-		var opened:SessionContext = r._begin_loaded_session(header, archive)
+	func begin(r, header:Dictionary, archive:String, resources:RefCounted) -> Variant:
+		var opened:SessionContext = r._begin_loaded_session(header, archive, resources)
 		if opened != null:
 			context = opened
 			LoadHelper.image_fallback_root = image_fallback_root
@@ -159,6 +162,8 @@ static func read_archive(r, path:String, maintenance:Callable, for_playback:bool
 	if not installed.ok:
 		if r.error.is_empty(): r.error = "存档规则数据无法装进缓存: " + str(installed.error)
 		return {}
+	# 旧档仅在预检能唯一确定身份时补入内存，源档始终只读。
+	if not header.has("match_choice"): header["match_choice"] = pf.match_choice
 	return {"parsed":parsed, "preflight":pf, "directory":str(installed.dir)}
 
 static func _load_initial_owned(r, path: String, maintenance: Callable, crash_recovery: bool, attempt:LoadAttempt, resume:bool) -> bool:
@@ -283,7 +288,7 @@ static func sync_static_roots(r, bindings:Dictionary) -> Dictionary:
 
 
 static func install_and_apply(r, records:Array, header:Dictionary, pf:Dictionary, archive:String, attempt:LoadAttempt = null) -> Dictionary:
-	var begin:Callable = Callable(r, "_begin_loaded_session").bind(header, archive) if attempt == null else attempt.begin.bind(r, header, archive)
+	var begin:Callable = Callable(r, "_begin_loaded_session").bind(header, archive, pf.resources) if attempt == null else attempt.begin.bind(r, header, archive, pf.resources)
 	var loaded:Dictionary = r.InitialLoad.load(pf.table, str(pf.engine), str(pf.data_version), begin)
 	if not bool(loaded.get("ok", false)):
 		return {"ok":false, "error":str(loaded.get("error", "")), "applied":{}}

@@ -27,7 +27,7 @@ var _startup_context:SessionContext
 
 
 #负责从主菜单进入对局，不负责御主/从者的具体效果绑定。
-func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_order:Array = [], runtime_guard:Dictionary = {}, initial_state_capture:RefCounted = null, maintenance:Callable = Callable()) -> bool:
+func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_order:Array = [], runtime_guard:Dictionary = {}, initial_state_capture:RefCounted = null, maintenance:Callable = Callable(), resource_variant:Dictionary = {}, mode_id:String = "standard", definition:Dictionary = {}) -> bool:
 	if initial_state_capture != null and (initial_state_capture.get_script() != InitialStateCapture or initial_state_capture.finished): return false
 	if _started:
 		return false
@@ -38,15 +38,29 @@ func game_start(player_ids:Array = [0, 1], assignments:Dictionary = {}, initial_
 	var ids:Array = player_ids.duplicate()
 	var order_ids:Array = ids.duplicate() if initial_order.is_empty() else initial_order.duplicate()
 	if not _valid_roster(ids, assignments, order_ids): return false
+	var resources := definition if not definition.is_empty() else _prepare_mode(mode_id, ids, resource_variant)
+	if not resources.ok:
+		push_error(resources.error)
+		return false
+	var calendar: Dictionary = resources.resources.progress_rules
+	for template_id in calendar.climax_schedule.values():
+		if not LoadSituation.climax_situations.has(template_id) or LoadSituation.duplicate_climax_ids.has(template_id):
+			push_error("climax_schedule 引用了未知或重复的高潮局势模板 %s" % template_id)
+			return false
+	if not MapData.reset_board(calendar.event_placements, calendar.victory_tiebreak_area_id, resources.get("map", {})): return false
 
 	# 本地启动是随机流生产边界；已由权威/重放声明的流保持原 seed/state。
 	# 不把 unknown 的取样消费口改成自动生成，也不覆盖显式 none 声明。
 	if not declare_local_random_stream():
 		return false
-	var context:SessionContext = _begin_session_context(ids)
+	var context:SessionContext = _begin_session_context(ids, resources.resources)
 	if context == null: return false
-	masters_can_use = get_masters_can_use()
-	servants_can_use = get_servants_can_use()
+	# 仅新开局重建规则。续局由 begin_restore_session 安装存档图。
+	if not GameProgress.install_new_match_rules(context, resources.resources.progress_rules):
+		return _reject_startup(context)
+	const Modes = preload("res://scripts/system/match_mode_definition.gd")
+	masters_can_use = Modes.roster(resources, "master", get_masters_can_use())
+	servants_can_use = Modes.roster(resources, "servant", get_servants_can_use())
 	# 重置会清除旧预算；新配置须在任何开局规则开始前显式应用。
 	if not runtime_guard.is_empty() and not EffectManager.configure_runtime_guard(runtime_guard):
 		return _reject_startup(context)
@@ -139,7 +153,19 @@ func _valid_roster(ids:Array, assignments:Dictionary, order:Array) -> bool:
 	return true
 
 
-func _begin_session_context(ids:Array) -> SessionContext:
+func _prepare_mode(mode_id: String, ids: Array, variant: Dictionary) -> Dictionary:
+	const Resources = preload("res://scripts/system/global/initial_match_resources.gd")
+	var collected := MatchSaveContent.collect(LoadHelper.get_data_dir())
+	if not collected.ok: return collected
+	var selected := preload("res://scripts/system/match_mode_definition.gd").resolve_snapshot(collected.jsons, mode_id, ids.size())
+	if not selected.ok or variant.is_empty(): return selected
+	var prepared := Resources.prepare_definition(selected.rules, "rulesets/" + selected.mode.ruleset + ".json", ids, variant, selected.mode.ruleset)
+	if not prepared.ok: return prepared
+	selected.resources = prepared.resources
+	return selected
+
+
+func _begin_session_context(ids:Array, resources: RefCounted = null) -> SessionContext:
 	var generation:Dictionary = SessionGeneration.begin_generation(&"GameStart.game_start")
 	if not generation.ok: return null
 	var derived:Dictionary = SessionGeneration.derive_context(generation.token, &"GameStart.startup")
@@ -148,7 +174,7 @@ func _begin_session_context(ids:Array) -> SessionContext:
 		return null
 	var context:SessionContext = derived.context
 	_started = true
-	var prepared:Dictionary = GameData.reset_game_session(ids, context)
+	var prepared:Dictionary = GameData.reset_game_session(ids, context, resources)
 	if not prepared.ok or not _startup_is_current(context):
 		_reject_startup(context)
 		return null
@@ -156,9 +182,9 @@ func _begin_session_context(ids:Array) -> SessionContext:
 
 
 ## 只创建安装存档所需的新会话；阵容、牌堆和进度由已重建的图提供。
-func begin_restore_session(ids:Array, assignments:Dictionary, order:Array) -> SessionContext:
+func begin_restore_session(ids:Array, assignments:Dictionary, order:Array, resources: RefCounted = null) -> SessionContext:
 	if _started or not _valid_roster(ids, assignments, ids if order.is_empty() else order): return null
-	_startup_context = _begin_session_context(ids)
+	_startup_context = _begin_session_context(ids, resources)
 	return _startup_context
 
 
@@ -246,7 +272,8 @@ func end_session() -> void:
 	var cleared:Dictionary = GameProgress.reset_progress(false, null, &"invalidate")
 	if not cleared.ok or preload("res://scripts/system/session_generation.gd").current_token().ok:
 		return
-	MapData.reset_board()
+	# 局外恢复内置棋盘，独立内容包无需附带冬木。
+	MapData.reset_board([], "", {}, LoadHelper.resolve_path(LoadHelper.DATA_DIR_NAME))
 	if preload("res://scripts/system/session_generation.gd").current_token().ok:
 		return
 	LoadGame.reload_game()

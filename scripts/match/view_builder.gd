@@ -4,6 +4,7 @@ extends RefCounted
 const CardDescFormatter := preload("res://scripts/ui/text/card_desc_text.gd")
 const LogFormatter := preload("res://scripts/ui/text/game_log_text.gd")
 const CardsHelper := preload("res://scripts/match/view_builder_cards.gd")
+const MapView = preload("res://scripts/match/map_view.gd")
 
 ## 传输视图只按白名单生成，绝不反射规则对象。-1 为公共观战。
 const Ids = preload("res://scripts/match/net_ids.gd")
@@ -92,11 +93,12 @@ func build(observer: int = -1, after_serial: int = -1) -> Dictionary:
 		player["location"] = ids.id_for(loc) if loc != null else 0
 		players.append(player)
 	var areas: Array = []
+	var labels := MapView.labels(MapData.areas)
 	for area in MapData.areas:
 		var locations: Array = []
 		for loc in area._locations:
 			locations.append({"id": ids.id_for(loc), "magic": number(loc._magic), "benefit": GetEffectiveLocationBenefit.current_benefit(loc), "capacity": loc._pl_num_limit, "players": loc._players.duplicate()})
-		var region := {"id": ids.id_for(area), "name": str(area._area_name), "locations": locations, "events": cards(area._events, false)}
+		var region := {"id": ids.id_for(area), "area_key":area._area_id, "name": labels[area._area_name], "locations": locations, "events": cards(area._events, false)}
 		if area._score_need_win:
 			region["score"] = number(area._score)
 		areas.append(region)
@@ -124,9 +126,12 @@ func residue_cards(source: Array, own: bool, observer: int = -1) -> Array:
 
 func timeline_state() -> Dictionary:
 	var names: Array = []
+	var labels := {}
 	for phase in GameProgress.phases:
-		names.append(str(phase.get("name", "")))
-	return {"phases": names, "total_rounds": int(number(GameProgress.total_rounds)), "climax_rounds": LoadSituation.climax_situations.keys()}
+		var id := str(phase.get("name", ""))
+		names.append(id)
+		labels[id] = str(phase.get("label", id))
+	return {"phases": names, "phase_labels":labels, "total_rounds": int(number(GameProgress.total_rounds)), "climax_rounds": GameProgress.climax_schedule.keys()}
 
 ## 对手抽屉复用单人 _zone_hand_entries 的权威来源映射；客户端只消费结果。
 func zone_hand_entries(data: Dictionary, pid: int, own: bool, observer: int = -1) -> Array:
@@ -166,12 +171,12 @@ func zone_hand_entries(data: Dictionary, pid: int, own: bool, observer: int = -1
 
 ## 公共弃牌按规则对象来源归类，保持原三按钮：新都、深山町、其他。
 func event_discard_by_source() -> Dictionary:
-	var result := {"shinto": [], "miyama": [], "other": []}
+	var result := {}
+	for key in MapView.GROUPS: result[key] = []
 	for card in MapData.event_discard:
 		if not card is BaseEvent:
 			continue
-		var source = card.get_from()
-		var key := "shinto" if source == MapData.shinto else "miyama" if source == MapData.miyama else "other"
+		var key := MapView.discard_group(card.get_from(), MapData.areas)
 		result[key].append(card_view(card, false))
 	return result
 
@@ -179,6 +184,7 @@ func public_battle_result() -> Dictionary:
 	var result: Dictionary = {}
 	var raw: Dictionary = GameProgress.last_battle_result if GameProgress else {}
 	if raw.is_empty(): return result
+	var labels := MapView.labels(MapData.areas)
 	for area in MapData.areas:
 		var detail: Dictionary = raw.get("details_by_area", {}).get(area._area_name, {})
 		var entry := {"needs_win": bool(detail.get("needs_win", area._score_need_win)), "powers": {}, "score_gained": {}}
@@ -192,7 +198,7 @@ func public_battle_result() -> Dictionary:
 				entry.powers[str(pid)] = {}
 				for key in ["power", "bonus", "board", "location_benefit", "total"]:
 					entry.powers[str(pid)][key] = detail.powers[pid].get(key, 0)
-		result[str(area._area_name)] = entry
+		result[labels[area._area_name]] = entry
 	return result
 
 ## 持有展示来源由权威显式声明；不将升华技混入普通出牌卡位。
@@ -240,11 +246,12 @@ func held_cards(data: Dictionary, pid: int, observer: int = -1) -> Array:
 ## 只输出公开事实的格式化文本；效果/选项/来源参数不进入公共快照。
 func public_log() -> Array:
 	var result: Array = []
+	var labels := MapView.labels(MapData.areas)
 	var allowed := ["deploy", "move", "command_spell_used", "draw", "refill_hand", "reshuffle_discard", "magic_add", "magic_decrease", "score_add", "score_decrease", "eliminated", "true_name_release", "true_name_hidden", "game_end", "play", "regular_play", "battle"]
 	for entry in GameLog.query({}, null, -1):
 		if not entry is Dictionary or entry.get("type", "") not in allowed or entry.get("tags", []).has("secret_choice"):
 			continue
-		var public_entry := {"type": entry.type, "round": int(entry.get("round", 0)), "phase": public_phase(str(entry.get("phase", ""))), "actor": int(entry.get("actor", -1)), "place": public_place(str(entry.get("place", ""))), "tags": [], "object": null, "data": {}}
+		var public_entry := {"type": entry.type, "round": int(entry.get("round", 0)), "phase": public_phase(str(entry.get("phase", ""))), "actor": int(entry.get("actor", -1)), "place": labels.get(str(entry.get("place", "")), ""), "tags": [], "object": null, "data": {}}
 		var facts = entry.get("data", {})
 		if facts is Dictionary:
 			if entry.get("tags", []).has("magic_spend"):
@@ -270,12 +277,6 @@ func public_log() -> Array:
 static func public_phase(value: String) -> String:
 	for phase in GameProgress.phases:
 		if str(phase.get("name", "")) == value:
-			return value
-	return ""
-
-static func public_place(value: String) -> String:
-	for area in MapData.areas:
-		if str(area._area_name) == value:
 			return value
 	return ""
 

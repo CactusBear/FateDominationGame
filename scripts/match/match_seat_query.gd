@@ -118,7 +118,7 @@ func actions(seat: int) -> Dictionary:
 	var data: Dictionary = GameDataManager.find_player_data(seat)
 	if data.is_empty():
 		return {}
-	var result := {"deploy_areas": [], "move_areas": [], "move_costs": {}, "cards": [], "effects": [], "flip_cards": [], "can_end": false, "end_block_reason": ""}
+	var result := {"deploy_areas": [], "move_areas": [], "move_costs": {}, "move_routes":{}, "cards": [], "effects": [], "flip_cards": [], "can_end": false, "end_block_reason": ""}
 	if EffectManager.is_waiting_for_choice():
 		return result
 	# required：该效果被「尚未满足的行动完成要求」指名（如必须使用令咒）。只有当前轮到本座位时才有意义
@@ -141,12 +141,7 @@ func actions(seat: int) -> Dictionary:
 		for area in DeployRules.deployable_areas():
 			result.deploy_areas.append(builder.ids.id_for(area))
 	if GameProgress.is_phase_for(seat, "action"):
-		for area in MapData.areas:
-			if AreaActionRules.block_reason(seat, MapData.areas.find(area), _context).is_empty():
-				result.move_areas.append(builder.ids.id_for(area))
-				var origin: BaseLocation = data.get("location")
-				var steps: int = MapData.areas.find(area) - MapData.areas.find(origin.get_from())
-				result.move_costs[str(builder.ids.id_for(area))] = AreaActionRules.estimate_move_cost(data, steps)
+		preload("res://scripts/match/route_preview.gd").populate(result, builder.ids, seat, data, _context)
 		for card in RegularPlay.candidates(seat):
 			var modes: Array = RegularPlay.modes(seat, card, quote)
 			if not modes.is_empty():

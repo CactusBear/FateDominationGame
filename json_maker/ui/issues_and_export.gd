@@ -117,8 +117,7 @@ func _empty_issues(nodes:Array, lbl:String, out:Array, loop_fill:int = -1) -> vo
 					if int(slot.get("i", 0)) < 0:
 						out.append(lbl + "有一处选项数量引用了已删除的选项")
 				"lit":
-					var is_loop_slot:bool = pi == loop_fill
-					if slot.get("v") == null and not is_loop_slot and pi < op.get("params", []).size() and bool(op.params[pi].required) and not op.params[pi].has("null_label"):
+					if JsonMakerEffectValidator.missing_slot(op, pi, slot.get("v"), loop_fill):
 						out.append(lbl + "：「" + ui.maker.say_of(fn).replace("{", "").replace("}", "") + "」的「" + ui.maker.param_shown(str(op.params[pi].name)) + "」还空着")
 
 

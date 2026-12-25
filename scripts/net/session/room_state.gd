@@ -8,6 +8,33 @@ var settings: Dictionary = {}
 var members: Dictionary = {}
 var revision: int = 0
 var error: String = ""
+var game_modes := {}
+var mode_revision := 0
+var previous_settings := {}
+
+func revert_mode(version: int) -> bool:
+	if phase != "lobby" or version != mode_revision or previous_settings.is_empty(): return false
+	if not _valid_settings(previous_settings, _humans()) or previous_settings.get("spectator_limit", 0) < _spectators(): return false
+	settings = previous_settings
+	previous_settings = {}
+	mode_revision += 1
+	_invalidate_ready()
+	return true
+
+func register_modes(choices: Array) -> bool:
+	if not game_modes.is_empty() or phase != "lobby": return _reject("对局模式目录已冻结")
+	var catalog := {}
+	for choice in choices:
+		if not choice.ok: continue
+		var mode: Dictionary = choice.mode
+		if catalog.has(mode.id): return _reject("对局模式标识重复")
+		catalog[mode.id] = {"id":mode.id,"name":mode.name,"selection":mode.selection,"players":mode.players.duplicate()}
+	var id: String = settings.get("game_mode", "standard")
+	if not catalog.has(id) or catalog[id].selection != settings.selection_mode: return _reject("当前对局模式与选人声明不匹配")
+	if not configure_rules({"minimum":int(catalog[id].players.min),"capacity":int(catalog[id].players.max)}): return false
+	settings.game_mode = id
+	game_modes = catalog
+	return true
 
 func configure(owner_id: int, declared: Dictionary) -> bool:
 	if owner != 0 or owner_id <= 0:
@@ -26,8 +53,11 @@ func join(id: int, name: String, spectator: bool = false) -> bool:
 		return _reject("选人后不能增加玩家")
 	if spectator:
 		var limit: int = int(settings.get("spectator_limit", 0))
+		if not previous_settings.is_empty(): limit = mini(limit, previous_settings.get("spectator_limit", 0))
 		if _spectators() >= limit:
 			return _reject("观战席已满")
+	elif not previous_settings.is_empty() and _humans() + previous_settings.ai_count >= previous_settings.capacity:
+		return _reject("请先批准新模式，再使用新增座位")
 	elif _humans() + int(settings.ai_count) >= int(settings.capacity):
 		return _reject("房间没有空座位")
 	members[id] = {"name": name, "spectator": spectator, "ready": false, "connected": true}
@@ -38,12 +68,28 @@ func set_settings(actor: int, changes: Dictionary) -> bool:
 	if not _is_owner(actor) or phase != "lobby":
 		return _reject("无权修改或设置已冻结")
 	var candidate := settings.duplicate(true)
+	var changed_mode := false
+	if changes.has("game_mode") or (not game_modes.is_empty() and changes.has("selection_mode")):
+		var id = changes.get("game_mode", settings.get("game_mode"))
+		if not id is String or not game_modes.has(id): return _reject("对局模式未登记")
+		var mode: Dictionary = game_modes[id]
+		if changes.get("selection_mode", mode.selection) != mode.selection: return _reject("选人方式由对局模式指定")
+		changed_mode = id != settings.game_mode
+		if changed_mode:
+			candidate.game_mode = id
+			candidate.selection_mode = mode.selection
+			candidate.capacity = int(mode.players.max)
+			candidate.minimum = int(mode.players.min)
 	for key in changes:
+		if key == "game_mode": continue
 		if key not in ["ai_count", "selection_mode", "spectator_limit", "runtime_guard", "random_sim_enabled", "random_sim_budget_sec"]:
 			return _reject("此字段须通过主机规则配置更新")
 		candidate[key] = changes[key]
 	if not _valid_settings(candidate, _humans()) or int(candidate.get("spectator_limit", 0)) < _spectators():
 		return _reject("设置与当前成员不兼容")
+	if changed_mode:
+		if previous_settings.is_empty(): previous_settings = settings.duplicate(true)
+		mode_revision += 1
 	settings = candidate
 	_invalidate_ready()
 	return true
@@ -161,6 +207,9 @@ func _valid_settings(value: Dictionary, humans: int) -> bool:
 			return _reject("人数配置必须显式提供整数")
 	if not value.get("selection_mode") is String or value.selection_mode.is_empty():
 		return _reject("缺少选人模式")
+	var game_mode = value.get("game_mode", "standard")
+	if not game_mode is String or not game_mode.is_valid_identifier():
+		return _reject("对局模式标识无效")
 	if value.capacity < 1 or value.minimum < 1 or value.minimum > value.capacity or value.ai_count < 0 or humans + value.ai_count > value.capacity:
 		return _reject("人数配置无效")
 	if value.has("spectator_limit") and (not value.spectator_limit is int or value.spectator_limit < 0):

@@ -34,9 +34,6 @@ func _ready() -> void:
 	name = "Tutorial"
 	_board = get_parent()
 	_source = _board._source
-	_interactive = preload("res://scripts/game_scene/tutorial/interactive_battle_guide.gd").new()
-	_board.add_child(_interactive)
-	_interactive.setup(_board, self)
 	_board.move_child(self, _board.get_child_count() - 1)
 	_digest_home = _board.get_node("OpeningDigest").position
 	_board.get_node("OpeningDigest").item_rect_changed.connect(_fit_digest)
@@ -165,6 +162,21 @@ func _schedule() -> void:
 func _refresh() -> void:
 	_queued = false
 	if not is_inside_tree(): return
+	var view: Dictionary = _source.read_view()
+	if not preload("res://scripts/game_scene/battle_io/map_presentation.gd").supports_lesson(view.get("areas", [])):
+		if is_instance_valid(_interactive):
+			_board.remove_child(_interactive)
+			_interactive.queue_free()
+			_interactive = null
+		_reference_open = false
+		_board.set_meta("tutorial_manual_phase", false)
+		hide()
+		return
+	if not is_instance_valid(_interactive):
+		_board.set_meta("tutorial_manual_phase", true)
+		_interactive = preload("res://scripts/game_scene/tutorial/interactive_battle_guide.gd").new()
+		_board.add_child(_interactive)
+		_interactive.setup(_board, self)
 	_fit_digest()
 	if not _reference_open:
 		hide()
@@ -176,7 +188,6 @@ func _refresh() -> void:
 	show()
 	if get_index() != _board.get_child_count() - 1:
 		_board.move_child(self, _board.get_child_count() - 1)
-	var view: Dictionary = _source.read_view()
 	var actions: Dictionary = _source.read_actions()
 	var pending: Dictionary = _source.read_pending()
 	var group: Dictionary = _source.read_group_preview([], [])

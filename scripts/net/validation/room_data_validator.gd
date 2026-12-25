@@ -2,6 +2,7 @@ class_name RoomDataValidator
 extends RefCounted
 
 var errors: Array = []
+var selected_mode:Dictionary = {}
 var max_json_depth: int = 128
 var max_file_bytes: int = 64 * 1024 * 1024
 ## 本机执行预算；只并行独立文件I/O、哈希及纯JSON解析。
@@ -24,8 +25,9 @@ func parse_manifest(text: String):
 		item.size = int(size)
 	return parsed.data
 
-func validate(directory: String, files: Array) -> bool:
+func validate(directory: String, files: Array, mode_id: String = "standard", player_count: int = 0, restore_choice: Dictionary = {}) -> bool:
 	errors.clear()
+	selected_mode = {}
 	performance.clear()
 	var started_usec:int = Time.get_ticks_usec() if profile_enabled else 0
 	if file_worker_count <= 0:
@@ -49,6 +51,8 @@ func validate(directory: String, files: Array) -> bool:
 		WorkerThreadPool.wait_for_group_task_completion(task)
 	# 线程任务不访问全局规则对象；引用检查与错误汇总保持原顺序。
 	var references_usec:int = Time.get_ticks_usec() if profile_enabled else 0
+	var documents := {}
+	var jsons := {}
 	if profile_enabled:
 		performance = {"file_phase_wall_usec":references_usec-started_usec,"read_sum_usec":0,"hash_sum_usec":0,"json_sum_usec":0}
 	for index in range(selected.size()):
@@ -56,9 +60,34 @@ func validate(directory: String, files: Array) -> bool:
 		if profile_enabled:
 			for key in ["read_sum_usec","hash_sum_usec","json_sum_usec"]: performance[key] += result.get(key,0)
 		if not result.error.is_empty(): errors.append(result.error)
-		elif result.document != null: check_value(result.document, selected[index].path)
+		elif result.document != null:
+			documents[selected[index].path] = result.document
+			if not restore_choice.is_empty(): jsons[selected[index].path] = result.bytes
+			check_value(result.document, selected[index].path)
+	if errors.is_empty():
+		var resolved: Dictionary
+		if not restore_choice.is_empty() and mode_id == "standard" and not documents.has("game_modes/standard.json"):
+			resolved = _legacy_mode(jsons, restore_choice, player_count)
+		else:
+			resolved = preload("res://scripts/system/match_mode_definition.gd").resolve(documents, mode_id, player_count)
+		if resolved.ok: selected_mode = resolved
+		else: errors.append(resolved.error)
 	if profile_enabled: performance.references_wall_usec = Time.get_ticks_usec() - references_usec
 	return errors.is_empty()
+
+# 仅恢复固定副本时使用旧档判定。以原局席位数锁定人数，不从当前目录补模式文件。
+static func _legacy_mode(jsons: Dictionary, choice: Dictionary, count: int) -> Dictionary:
+	const Header = preload("res://scripts/match/match_archive_header.gd")
+	if choice.get("mode") != "standard": return {"ok":false,"error":"旧档必须能唯一确定原版模式"}
+	var identity := Header.resolve_mode(jsons, choice.mode, choice.selection, count, {}, true) \
+		if choice.get("selection") is String else Header.resolve({}, jsons)
+	if not identity.ok: return identity
+	var expected: Dictionary = identity.value.duplicate()
+	if not choice.has("selection"): expected.erase("selection")
+	if count < 1 or choice != expected:
+		return {"ok":false,"error":"旧档人数或模式无效"}
+	return {"ok":true,"mode":{"id":identity.value.mode,"selection":identity.value.selection,
+		"card_pool":"all","players":{"min":count,"max":count}}}
 
 func _read_group_file(index:int, directory:String, files:Array, results:Array, lock:Mutex) -> void:
 	var result:Dictionary = _read_file_result(directory, files[index])
@@ -92,6 +121,7 @@ func _read_file_result(directory:String, item:Dictionary) -> Dictionary:
 	if not (parsed.data is Dictionary or parsed.data is Array):
 		return {"error":"JSON 根节点不是对象或数组：" + item.path, "document":null}
 	result.document = parsed.data
+	result.bytes = content
 	if profile_enabled: result.json_sum_usec = Time.get_ticks_usec() - json_usec
 	return result
 

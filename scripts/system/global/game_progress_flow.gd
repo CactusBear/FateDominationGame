@@ -6,6 +6,55 @@ const DISPATCHING_GAME_START := "dispatching_game_start"
 const AFTER_GAME_START := "after_game_start"
 
 
+## 把每名玩家从者的 _specials 按 card_deal_rules 发放到对应区域。
+## 发出去的是克隆体、模板留在从者身上，避免改到同一组数字/效果或串入下一局。
+## player_id 传具体玩家时只发给他一个人（换从者时只重发当事玩家）；
+## 缺省 -1 不是全体：由 DealPlayerCards 先解析触发玩家，解析不到就拒绝。
+static func deal_player_cards(gp, player_id: int = -1, source_context:Variant = null) -> Dictionary:
+	if SessionGeneration.in_private_frame(): return {"ok":false, "context":null, "reason":&"unsupported_domain_runtime_factory"}
+	var context:SessionContext = source_context as SessionContext
+	if not gp._progress_context_valid(context):
+		return {"ok":false, "context":context, "reason":&"unbound_origin"}
+	if player_id < 0:
+		return {"ok":false, "context":context, "reason":&"missing_player"}
+	var ids: Array = [player_id]
+	var retired_total:int = 0
+	for id in ids:
+		if not gp._progress_context_valid(context): return {"ok":false, "context":context, "reason":&"stale_session"}
+		var player_data:Dictionary = GameDataManager.find_player_data(id)
+		if player_data.is_empty(): return {"ok":false, "context":context, "reason":&"unknown_player"}
+		#重发前先把该玩家各牌区里属于“他曾经持有、现已被替换的从者”的牌移出游戏（用户 2026-10-18 口径）。
+		var retired:Dictionary = ServantCardRetirement.retire(id, player_data, context)
+		if not retired.ok: return retired
+		retired_total += int(retired.get("retired", 0))
+		var servant = player_data.get("servant")
+		if servant == null or not "_specials" in servant: continue
+		var prepared:Dictionary = {}
+		for rule in gp.card_deal_rules:
+			if rule.get("shuffle", false) and not ShuffleArray.can_shuffle():
+				return {"ok":false, "context":context, "reason":&"unknown_random_stream"}
+			prepared[rule.area] = servant._specials.get(rule.special_key, [])
+		# 角色已由 S0 工厂生产；这里只继承 runtime，绝不重配模板/补票。
+		var copied:Dictionary = CloneContext.new().copy_result(prepared, context)
+		if not copied.ok: return copied
+		# 全部洗牌先验成功后再发布区域，未知流拒绝不留下先发布的非洗牌区。
+		for rule in gp.card_deal_rules:
+			var cards:Array = copied.object[rule.area]
+			if rule.get("shuffle", false) and ShuffleArray.new().exec(cards) == null:
+				return {"ok":false, "context":context, "reason":&"unknown_random_stream"}
+		for rule in gp.card_deal_rules:
+			var cards:Array = copied.object[rule.area]
+			for card in cards:
+				if not gp._progress_context_valid(context): return {"ok":false, "context":context, "reason":&"stale_session"}
+				if rule.get("concealed", false): card.set_concealed(true)
+			player_data[rule.area] = cards
+			for card in cards:
+				if not RegisterObjectEffects.can_register_object(card, id, context): return {"ok":false, "context":context, "reason":&"operation_rejected"}
+				preload("res://scripts/system/operation_router.gd").exec_registered("register_object_effects", [card, id, context], context)
+				if not gp._progress_context_valid(context): return {"ok":false, "context":context, "reason":&"stale_session"}
+	return {"ok":true, "context":context, "reason":&"current", "retired":retired_total}
+
+
 static func start_game(gp, startup_context:Variant = null, initial_state_capture:RefCounted = null, maintenance:Callable = Callable()) -> Dictionary:
 	if initial_state_capture != null and (initial_state_capture.get_script() != InitialStateCapture or initial_state_capture.finished): return gp._progress_failure(&"invalid_initial_state_capture")
 	if SessionGeneration.in_private_frame(): return gp._progress_failure(&"unsupported_domain_startup_services")
@@ -166,6 +215,9 @@ static func resume_round_start(gp, state:Dictionary, context:SessionContext) -> 
 static func end_round_body(gp, context:SessionContext, serial:int) -> void:
 	if gp.is_game_over:
 		return
+	# 分支可以直接结束回合，绕过显式跳阶段的清理。上一回合的战报不能参与本轮决胜。
+	if not gp.has_battle_resolved and not gp.last_battle_result.is_empty():
+		gp.last_battle_result = {}
 	gp.current_phase_index = -1
 	gp.current_phase_player_index = 0
 	gp.current_player_id = -1
@@ -219,6 +271,44 @@ static func end_round_body(gp, context:SessionContext, serial:int) -> void:
 	gp.start_round(context)
 
 
+# 阶段固定窗口完成后翻计划事件，翻牌完成后派发阶段开始。
+static func begin_phase_events(gp, phase:Dictionary, context:SessionContext) -> void:
+	var idle:Dictionary = await gp.wait_progress_state({"ok":true, "completed":true, "context":context}, context)
+	if not idle.ok or not gp._progress_context_valid(context): return
+	if phase.get("reveal_events", false):
+		var reveal:Dictionary = EventResolver.new().start_reveal(gp.event_placements, context)
+		var revealed:Dictionary = await gp.wait_progress_state(reveal, context)
+		if not revealed.ok: return
+	if not gp._progress_context_valid(context): return
+	if not EffectManager.defer_until_runtime_guard_complete(dispatch_phase_start.bind(gp, phase, context), context):
+		dispatch_phase_start(gp, phase, context)
+
+
+static func dispatch_phase_start(gp, phase:Dictionary, context:SessionContext) -> void:
+	var idle:Dictionary = await gp.wait_progress_state({"ok":true, "completed":true, "context":context}, context)
+	if not idle.ok or not gp._progress_context_valid(context): return
+	TimePointChecker.global_time_point([TimePoints.PHASE_START, phase["start"]], null, context)
+	var dispatched:Dictionary = await gp.wait_progress_state({"ok":true, "completed":true, "context":context}, context)
+	if not dispatched.ok or not gp._progress_context_valid(context): return
+	var advance := Callable(gp, "next_player_in_phase" if phase.get("player_window", true) else "end_phase").bind(context)
+	if not EffectManager.defer_until_runtime_guard_complete(advance, context):
+		advance.call()
+
+
+static func phase_is_skipped(gp, round_num:int, phase_index:int) -> bool:
+	var names = gp.skipped_phases.get(round_num, [])
+	return names is Array and phase_index >= 0 and phase_index < gp.phases.size() \
+		and names.has(str(gp.phases[phase_index].get("name", "")))
+
+
+# 跳过的阶段没有开始，留一条只展示的事实。跳过战斗时清空上一回合的战果。
+static func record_skipped_phase(gp, round_num:int, phase_index:int) -> void:
+	var phase_name: String = str(gp.phases[phase_index].get("name", ""))
+	if gp.phases[phase_index].get("resolve_battle", false):
+		gp.last_battle_result = {}
+	preload("res://scripts/match/phase_skip_fact.gd").record(round_num, phase_name)
+
+
 static func end_phase(gp, source_context:Variant = null) -> void:
 	var context:SessionContext = gp._capture_progress_context(source_context)
 	if context == null:
@@ -230,7 +320,7 @@ static func end_phase(gp, source_context:Variant = null) -> void:
 		return
 	gp._phase_end_pending = true
 	gp._phase_end_running = true
-	if phase["name"] == "battle" and gp._battle_result_state == -1:
+	if phase.get("resolve_battle", false) and gp._battle_result_state == -1:
 		var outcome:Array = BattleResolver.new().exec_result(GameDataManager.get_board_player_ids(), BaseNumber.new(1))
 		if not gp._progress_context_valid(context):
 			return
@@ -241,7 +331,7 @@ static func end_phase(gp, source_context:Variant = null) -> void:
 	if gp.is_game_over or gp._effects_block_progress():
 		gp._phase_end_running = false
 		return
-	if phase["name"] == "battle":
+	if phase.get("resolve_battle", false):
 		var sealed_state:int = BattleResolver.finalize_result_state(gp.last_battle_result, gp._battle_result_state, context)
 		if not gp._progress_context_valid(context):
 			return
@@ -266,7 +356,7 @@ static func end_phase(gp, source_context:Variant = null) -> void:
 	if gp.is_game_over or gp._effects_block_progress():
 		return
 	gp._phase_end_pending = false
-	if phase["name"] == "battle" and gp._battle_result_state == BattleResolver.ResultState.SEALED and not gp.is_game_over and gp.battle_broadcast_requires_confirm:
+	if phase.get("resolve_battle", false) and gp._battle_result_state == BattleResolver.ResultState.SEALED and not gp.is_game_over and gp.battle_broadcast_requires_confirm:
 		gp._battle_broadcast_pending = true
 		gp._battle_broadcast_confirmed = []
 		gp.renew_battle_broadcast_batch()

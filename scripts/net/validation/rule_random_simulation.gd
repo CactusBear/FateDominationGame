@@ -4,11 +4,13 @@ extends RefCounted
 signal progress(budget_seconds:float, remaining_seconds:float)
 
 static func room_options(settings:Dictionary, humans:int) -> Dictionary:
-	if not settings.has("random_sim_enabled") or not settings.has("random_sim_budget_sec"): return {}
 	var count:int = maxi(int(settings.minimum), humans + int(settings.ai_count))
+	var seconds:float = settings.get("random_sim_budget_sec", 0.0)
 	var guard:Dictionary = settings.get("runtime_guard", {}).duplicate(true)
-	if not guard.get("enabled", false): guard = {"enabled":true,"steps":0,"seconds":settings.random_sim_budget_sec}
-	return {"enabled":settings.random_sim_enabled,"seconds":settings.random_sim_budget_sec,"selection_mode":settings.selection_mode,"player_ids":Array(range(count)),"guard":guard}
+	if not guard.get("enabled", false): guard = {"enabled":true,"steps":0,"seconds":seconds}
+	return {"enabled":settings.get("random_sim_enabled", false), "seconds":seconds, "guard":guard,
+		"game_mode":settings.get("game_mode", "standard"), "selection_mode":settings.selection_mode,
+		"minimum":settings.minimum, "capacity":settings.capacity, "ai_count":settings.ai_count, "player_ids":Array(range(count))}
 
 ## 模拟局临时存档的目录；只放本模块写的模拟存档。
 const SIMULATION_SAVE_ROOT := "user://validation_saves"
@@ -19,7 +21,7 @@ static func _remove_simulation_save(archive:String) -> bool:
 	return DirAccess.remove_absolute(ProjectSettings.globalize_path(archive)) == OK
 
 ## 只能在独立预检进程使用；复用正式选人和权威规则，不接管真人会话。
-func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool, seconds:float, guard:Dictionary, seeds:Array = []) -> Dictionary:
+func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool, seconds:float, guard:Dictionary, seeds:Array = [], selected:Dictionary = {}) -> Dictionary:
 	var report:Dictionary = {"ok":false, "enabled":enabled, "budget_seconds":seconds, "cases":[], "effects":[], "warnings":[], "errors":[]}
 	if not is_finite(seconds) or seconds < 0:
 		report.errors.append("随机模拟时间预算无效")
@@ -30,10 +32,11 @@ func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool,
 	if tree == null or GameStart._started or player_ids.is_empty() or not guard.get("enabled", false) or not preload("res://scripts/match/rule_budget.gd").new().configure(guard):
 		report.errors.append("随机模拟需要独立规则会话、显式席位及已启用的保护配置")
 		return report
-	if not mode_config.get("script") is String or not ResourceLoader.exists(mode_config.script):
-		report.errors.append("随机模拟选人模式未声明")
-		return report
-	var script = load(mode_config.script)
+	var mode_id:String = "standard"
+	if not selected.is_empty():
+		mode_id = selected.mode.id
+		mode_config = selected.selection
+	var script = preload("res://scripts/selection/selection_catalog.gd").registered_script(mode_config.get("script"))
 	if not script is Script or not script.can_instantiate() or not is_instance_of(script.new(), preload("res://scripts/selection/selection_mode.gd")):
 		report.errors.append("随机模拟选人模式类型无效")
 		return report
@@ -57,7 +60,13 @@ func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool,
 		var match_seed:int = Crypto.new().generate_random_bytes(8).decode_s64(0) if seeds.is_empty() else seeds[report.cases.size()]
 		stream.start_seed(match_seed)
 		var selection = preload("res://scripts/net/authority/selection_authority.gd").new()
-		if not selection.setup(script.new(), seats, GameStart.get_masters_can_use(), GameStart.get_servants_can_use(), mode_config):
+		var masters := GameStart.get_masters_can_use()
+		var servants := GameStart.get_servants_can_use()
+		if not selected.is_empty():
+			const Modes = preload("res://scripts/system/match_mode_definition.gd")
+			masters = Modes.roster(selected, "master", masters)
+			servants = Modes.roster(selected, "servant", servants)
+		if not selection.setup(script.new(), seats, masters, servants, mode_config):
 			report.errors.append(selection.error)
 			break
 		var authority = preload("res://scripts/net/authority/match_authority.gd").new()
@@ -67,7 +76,7 @@ func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool,
 			entry.assignments[str(id)] = {"master":assignment.master._name, "servant":assignment.servant._name}
 		# 四模式强制录制（D90.19-45/53）：模拟局也录制，存档写进本次校验自己的临时目录，本局结束即删。
 		var archive:String = SIMULATION_SAVE_ROOT.path_join("sim_%d_%s.fatesave" % [report.cases.size(), Crypto.new().generate_random_bytes(8).hex_encode()])
-		if not authority.start(selection, guard, archive):
+		if not authority.start(selection, guard, archive, Callable(), mode_id):
 			report.errors.append(authority.error)
 			_remove_simulation_save(archive)
 			break
@@ -108,7 +117,7 @@ func run(tree:SceneTree, mode_config:Dictionary, player_ids:Array, enabled:bool,
 			entry.status = "budget_reached_after_complete"
 		elif entry.steps > 0:
 			entry.status = "time_budget"
-			report.warnings.append("已在 %.1f 秒预算内安全模拟 %d 回合 / %d 步（触发 %d 个效果，0 异常）；如需打完 11 回合终局，可在高级设置将试运行时间调至 30 秒以上" % [seconds, entry.rounds, entry.steps, entry.effects.size()])
+			report.warnings.append("已在 %.1f 秒预算内安全模拟 %d 回合 / %d 步（触发 %d 个效果，0 异常）；如需模拟到终局，可在高级设置延长试运行时间" % [seconds, entry.rounds, entry.steps, entry.effects.size()])
 		else:
 			entry.status = "time_budget"
 			report.warnings.append("随机模拟时间已用尽，未能推进对局步骤")

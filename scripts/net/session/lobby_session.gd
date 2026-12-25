@@ -114,6 +114,7 @@ var _host_match_request_inbox = preload("res://scripts/net/session/host_match_re
 var _host_room_password_request = preload("res://scripts/net/session/host_room_password_request.gd").new()
 var _host_identity_request_codec = HostIdentityRequestCodec.new()
 var _selection_config: Dictionary = {}
+var _approved_roster := {}
 var _masters: Array = []
 var _servants: Array = []
 var view: Dictionary = {}
@@ -688,8 +689,8 @@ func request(kind: String, args: Dictionary, registered: Callable = Callable()) 
 	if not lan_restore_result.is_empty() and kind != "lan_restore_seen": return ERR_UNAVAILABLE
 	if not _server_request.is_empty() and not match_connection_live() and (kind in MATCH_RECEIPT_REQUEST_KINDS or _host_guard_inbox.handles(kind) or kind == "preview_group"): return ERR_UNAVAILABLE
 	# 当前清单 ACK 只能由已安装真实资产的客户端发送；旧清单 ACK 的主机忽略语义不变。
-	if not _host and kind == "data_ack" and args.get("revision") == data_revision and not _assets.is_installed():
-		error = "房间资产尚未安装，不能确认数据"
+	if not _host and kind == "data_ack" and (args.get("revision") != data_revision or not content_approved() or not _assets.is_installed()):
+		error = "当前批准的房间内容尚未安装，不能确认数据"
 		return ERR_UNAVAILABLE
 	if _seq == 9223372036854775807:
 		return ERR_OUT_OF_MEMORY
@@ -761,6 +762,7 @@ func close() -> void:
 	match_authority = preload("res://scripts/net/authority/match_authority.gd").new()
 	_match_inbox.reset()
 	_selection_config.clear()
+	_approved_roster.clear()
 	_masters.clear()
 	_servants.clear()
 	view.clear()
@@ -934,27 +936,13 @@ func _receive(sender: int, message: Dictionary) -> void:
 			if not message.get("key") is String or not message.get("offset") is int or not _queue_blob(sender, message.key, message.offset):
 				transport.send(1, {"kind": "provider_blob_error", "key": str(message.get("key", ""))}, 2)
 			return
-		if message.get("kind") == "room_files_part":
-			var complete:Dictionary = _manifest_transfer.accept(message, data_revision, blobs.cache.max_file_bytes, transport.max_packet_bytes)
+		if message.get("kind") in ["room_files_part", "room_files"]:
+			var complete:Dictionary = _manifest_transfer.receive(message, data_revision, blobs.cache.max_file_bytes, transport.max_packet_bytes)
 			if not complete.is_empty():
 				_accept_room_files(complete.revision, complete.files)
 			elif not _manifest_transfer.error.is_empty():
 				error = _manifest_transfer.error
 				rejected.emit(error)
-			return
-		if message.get("kind") == "room_files":
-			if message.get("revision") is int and message.revision > data_revision and message.get("files") is Array:
-				if message.revision < _manifest_transfer.pending_revision: return
-				if var_to_bytes(message.files).size() > _manifest_transfer.max_manifest_bytes:
-					error = "文件清单超过累计传输预算"
-					rejected.emit(error)
-					return
-				var validator = _manifest_transfer.validator
-				if validator.validate(message.files, blobs.cache.max_file_bytes):
-					_accept_room_files(message.revision, message.files)
-				else:
-					error = validator.error
-					rejected.emit(error)
 			return
 		if _match_inbox.receive(message):
 			return
@@ -1058,10 +1046,14 @@ func _receive(sender: int, message: Dictionary) -> void:
 		return
 	# 全局授权顺序仍在上方；模块只收到已认证且在线的稳定成员编号。
 	if _host_room_inbox.handles(message.kind):
-		ok = _host_room_inbox.receive(room,sender,message.kind,args,member_data_ready(sender),require_room_data and (data_revision <= 0 or _rules_revision != data_revision),_selection_config,selection_modes,_masters,_servants,_host_room_selection_rules,configure_selection)
+		var mode_revision: int = room.mode_revision
+		ok = _host_room_inbox.receive(room,sender,message.kind,args,member_data_ready(sender),not content_approved(),_selection_config,selection_modes,_masters,_servants,_host_room_selection_rules,configure_selection)
 		if not ok:
 			_fail(sender,room.error if not room.error.is_empty() else "请求无效",_request_sequence(message))
 			return
+		if mode_revision != room.mode_revision:
+			require_room_data = true
+			_rules_revision = 0
 		if message.kind == "transfer" and room.phase == "playing": _publish_match()
 		if message.kind == "kick":
 			_resume_hashes.erase(args.target)
@@ -1072,6 +1064,7 @@ func _receive(sender: int, message: Dictionary) -> void:
 		_publish()
 		return
 	if _host_content_inbox.handles(message.kind):
+		if message.kind == "data_ack" and not content_approved(): return
 		var content:Dictionary = _host_content_inbox.receive(room,sender,message.kind,args,var_to_bytes(message).size(),_catalog_transfer.max_message_bytes,catalogs,_data_confirmed,data_revision,_queue_blob)
 		if not content.ok:
 			_fail(sender,content.reason,_request_sequence(message))
@@ -1091,12 +1084,12 @@ func _receive(sender: int, message: Dictionary) -> void:
 		var guard:Dictionary = _host_guard_inbox.receive(room.phase,sender,message.kind,args,match_authority.continue_runtime_guard,match_authority.get.bind("error"))
 		if not guard.ok:
 			_fail(sender,guard.reason,_request_sequence(message))
-			return
-		if guard.lobby:
+			if message.kind != "guard_restart" or match_authority.started: return
+			match_authority.end_closed_match()
+		if not guard.ok or guard.lobby:
 			room.return_to_lobby(sender)
 			selection = preload("res://scripts/net/authority/selection_authority.gd").new()
-			_masters = GameStart.get_masters_can_use()
-			_servants = GameStart.get_servants_can_use()
+			_refresh_approved_roster()
 			_clear_match_views()
 			for id in _peers:
 				if room.members.has(id): _send(id,{"kind":"match_reset"},1)
@@ -1215,11 +1208,11 @@ func _receive(sender: int, message: Dictionary) -> void:
 				var entry = _feedback.record(command,request_authority,sender,sequence)
 				entry.ok = request_authority.submit(sender,sequence,command,params)
 				return entry.ok
-			var command_result:Dictionary = _host_match_request_inbox.receive(message.kind,args,submit,request_authority.get.bind("error"))
-			ok = command_result.ok
-			if command_result.dispatched and (ok or request_authority.current_revision() != rev_before): _publish_match()
+			var reply:Dictionary = _host_match_request_inbox.receive(message.kind,args,submit,request_authority.get.bind("error"))
+			ok = reply.ok
+			if reply.dispatched and (ok or args.command == "move" or request_authority.current_revision() != rev_before): _publish_match()
 			if not ok:
-				_reject_request(connection, sender, message, command_result.reason)
+				_reject_request(connection, sender, message, reply.reason)
 				return
 			_deliver_match_result(connection, message.seq, true, "")
 		"broadcast_confirm_absent":
@@ -1257,8 +1250,7 @@ func _receive(sender: int, message: Dictionary) -> void:
 				_reject_request(connection, sender, message, "终局规则已清理，但大厅迁移失败；权威已停止，请联系管理员：" + room.error)
 				return
 			selection = preload("res://scripts/net/authority/selection_authority.gd").new()
-			_masters = GameStart.get_masters_can_use()
-			_servants = GameStart.get_servants_can_use()
+			_refresh_approved_roster()
 			_clear_match_views()
 			# 清镜像通知可能同步 close/reconnect；不得结算已退休请求。
 			if finish_generation != _request_generation or _request_reset_in_progress: return
@@ -1315,6 +1307,7 @@ func _publish(persist_recovery:bool = true) -> void:
 	state.password_required = not room_password.verifier.is_empty()
 	state.can_start = room.can_start() and data_ready()
 	state.data_ready = data_ready()
+	state.content_approved = content_approved()
 	state.data_revision = data_revision
 	state.dedicated = dedicated
 	state.authority_host_mode = authority_host_mode
@@ -1397,7 +1390,18 @@ func create_data_preparation() -> RefCounted:
 	return preparation
 
 func _data_preparation_settings() -> Dictionary:
-	return room.settings
+	return room.settings.merged({"mode_revision":room.mode_revision}, true)
+
+func configure_game_modes(choices: Array) -> bool:
+	if not _host or not room.register_modes(choices):
+		error = room.error
+		return false
+	return true
+
+func reject_mode(version: int) -> void:
+	if not _host or not room.revert_mode(version): return
+	_rules_revision = data_revision
+	_publish()
 
 func _data_preparation_humans() -> int:
 	return room._humans()
@@ -1456,13 +1460,17 @@ func _recovery_barrier_ready() -> bool:
 		return false
 	return preload("res://scripts/net/session/recovery_seat_bindings.gd").ready(validation, room.members, _data_confirmed, data_revision)
 
+func content_approved() -> bool:
+	if not _host:
+		return data_revision > 0 and view.get("content_approved") is bool and view.content_approved and view.get("data_revision") == data_revision
+	return not require_room_data or (data_revision > 0 and _rules_revision == data_revision)
+
 func member_data_ready(member:int) -> bool:
-	if require_room_data and (data_revision <= 0 or _rules_revision != data_revision): return false
+	if not content_approved(): return false
 	return data_revision == 0 or _data_confirmed.get(member, 0) == data_revision
 
 func data_ready() -> bool:
-	if require_room_data and (data_revision == 0 or _rules_revision != data_revision):
-		return false
+	if not content_approved(): return false
 	if room.phase == "restoring":
 		return _recovery_barrier_ready()
 	if data_revision == 0:
@@ -1561,7 +1569,7 @@ func publish_verified_blob(key: String, size: int) -> String:
 	return blobs.publish_verified(key, size) if _host else ""
 
 func download_blob(key: String, size: int) -> bool:
-	if _host or view.is_empty() or not transport.is_connected_to_host():
+	if _host or not content_approved() or not transport.is_connected_to_host():
 		return false
 	var existing: PackedByteArray = blobs.cache.fetch(key)
 	if existing.size() == size and not existing.is_empty():
@@ -1591,7 +1599,7 @@ func _queue_blob(sender: int, key: String, offset: int) -> bool:
 	return true
 
 func _approved_blob_key(key: String) -> bool:
-	if key.is_empty(): return false
+	if key.is_empty() or not content_approved(): return false
 	for item in room_files:
 		if item is Dictionary and item.get("hash") is String and item.hash == key:
 			return true
@@ -1605,7 +1613,7 @@ func _pump_blobs() -> void:
 		if _host:
 			if not room.members.has(job.peer) or not room.members[job.peer].connected:
 				continue
-			if job.get("data_revision", -1) != data_revision:
+			if job.get("data_revision", -1) != data_revision or not content_approved():
 				if not _approved_blob_key(job.key):
 					_send(job.peer, {"kind":"blob_error", "key":job.key}, 2)
 					continue
@@ -1638,55 +1646,27 @@ func apply_room_data(task, config:Dictionary) -> bool:
 	if not _host or room.phase != "lobby" or not task.complete:
 		error = "当前房间无法采用此次校验结果"
 		return false
-	if not _can_publish_room_files(task.approved_files): return false
-	var candidate:Dictionary = _prepare_rule_data(task, config)
-	if candidate.is_empty(): return false
+	var candidate:Dictionary = _prepare_rule_data(task, config) if _can_publish_room_files(task.approved_files) else {}
+	if candidate.is_empty():
+		if task is RoomValidationTask: reject_mode(task.mode_revision)
+		return false
 	_commit_rule_data(candidate)
 	_rules_revision = data_revision + 1
 	_commit_room_files(task.approved_files, candidate.assets)
 	return true
 
 func _prepare_rule_data(task, config:Dictionary) -> Dictionary:
-	error = ""
-	if not _host or room.phase != "lobby" or not task.complete:
-		error = "校验结果或本机选人配置无效"
-		return {}
-	var rules = _selection_rules(config)
-	if rules == null: return {}
-	var directory: String = task.directory.path_join("validation-data")
-	var validator = preload("res://scripts/net/validation/room_data_validator.gd").new()
-	var reused:bool = task is RoomValidationTask and not task.reused_manifest_digest.is_empty() and task.reused_manifest_digest == preload("res://scripts/net/content/content_cache.gd").digest(var_to_bytes(task.approved_files))
-	if not reused and not validator.validate(directory, task.approved_files):
-		error = "\n".join(validator.errors)
-		return {}
-	var assets = preload("res://scripts/net/content/room_assets.gd").new()
-	if not assets.install(task.approved_files, directory, blobs.cache.max_file_bytes):
-		error = assets.error
-		return {}
-	var previous_environment:Dictionary = ContentEnvironmentScope.install(directory, task.directory.path_join("stored_jsons.dat"))
-	GameStart.end_session()
-	var masters: Array = GameStart.get_masters_can_use()
-	var servants: Array = GameStart.get_servants_can_use()
-	var candidate_room = _copy_room()
-	if not candidate_room.configure_rules({"capacity": rules.capacity(masters, servants, config)}):
-		error = candidate_room.error
-		ContentEnvironmentScope.restore(previous_environment)
-		GameStart.end_session()
-		_masters = GameStart.get_masters_can_use()
-		_servants = GameStart.get_servants_can_use()
-		return {}
-	return {"room":candidate_room, "assets":assets, "masters":masters, "servants":servants, "config":config.duplicate(true), "previous_environment":previous_environment}
+	return preload("res://scripts/net/session/room_mode_adoption.gd").prepare(self, task, config)
 
 func _commit_rule_data(candidate:Dictionary) -> void:
+	room.previous_settings.clear()
 	if not _room_rules_active:
 		_previous_content_environment = candidate.previous_environment
 		_room_rules_active = true
 	room.settings = candidate.room.settings
 	room.members = candidate.room.members
 	room.revision = candidate.room.revision
-	_selection_config = candidate.config
-	_masters = candidate.masters
-	_servants = candidate.servants
+	configure_selection(candidate.config, candidate.masters, candidate.servants)
 	_assets = candidate.assets
 	require_room_data = true
 
@@ -1729,7 +1709,12 @@ func configure_selection(config: Dictionary, masters: Array, servants: Array) ->
 	_selection_config = config.duplicate(true)
 	_masters = masters.duplicate()
 	_servants = servants.duplicate()
+	_approved_roster = {"masters":masters.map(func(card): return card._name), "servants":servants.map(func(card): return card._name)}
 	return true
+
+func _refresh_approved_roster() -> void:
+	_masters = GameStart.get_masters_can_use().filter(func(card): return _approved_roster.is_empty() or _approved_roster.masters.has(card._name))
+	_servants = GameStart.get_servants_can_use().filter(func(card): return _approved_roster.is_empty() or _approved_roster.servants.has(card._name))
 
 func _copy_room():
 	var candidate = Room.new()
@@ -1741,18 +1726,11 @@ func _copy_room():
 	return candidate
 
 func _selection_rules(config:Dictionary):
-	if not config.get("script") is String or not ResourceLoader.exists(config.script):
-		error = "本机选人规则未声明"
-		return null
-	var script = load(config.script)
+	var script = preload("res://scripts/selection/selection_catalog.gd").registered_script(config.get("script"))
 	if not script is Script or not script.can_instantiate():
 		error = "本机选人规则无法实例化"
 		return null
-	var rules = script.new()
-	if not rules.has_method("capacity"):
-		error = "本机选人规则未声明容量入口"
-		return null
-	return rules
+	return script.new()
 
 ## 具体选人规则能力适配；错误投影保留旧 settings 路径，不存储 Callable。
 func _host_room_selection_rules(config:Dictionary):
@@ -1764,15 +1742,14 @@ func _prepare_selection() -> bool:
 	if _selection_config.is_empty():
 		room.error = "主机尚未注册选人规则"
 		return false
-	var script = load(_selection_config.script)
-	if not script is Script or not script.can_instantiate():
-		return false
+	var rules = _host_room_selection_rules(_selection_config)
+	if rules == null: return false
 	var seats:Dictionary = _room_seats()
 	# 与本地选人同一可信边界：任何选主（含 setup 内 AI 选主）前声明随机流；已声明则保持原流。
 	if not GameStart.declare_local_random_stream():
 		room.error = "无法声明本局随机流"
 		return false
-	if not selection.setup(script.new(), seats, _masters, _servants, _selection_config):
+	if not selection.setup(rules, seats, _masters, _servants, _selection_config):
 		room.error = selection.error
 		return false
 	return true
@@ -1935,6 +1912,9 @@ func match_commands_available() -> bool:
 	return not actions.get("guard",{}).get("paused",false) and not actions.get("connection_wait",{}).get("paused",false) and not actions.get("management_paused",false) and not actions.get("exit_vote",{}).get("paused",false)
 
 func install_room_assets(directory: String) -> bool:
+	if not _host and not content_approved():
+		error = "房间内容批准已变化，请重新同步"
+		return false
 	if data_revision <= 0 or not _assets.install(room_files, directory, blobs.cache.max_file_bytes):
 		error = _assets.error
 		return false

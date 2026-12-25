@@ -4,6 +4,7 @@ const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 const Assets = preload("res://scripts/system/global/load_helper_assets.gd")
 const Scripts = preload("res://scripts/system/global/load_helper_scripts.gd")
 const EffectLoadDefaults = preload("res://scripts/system/global/effect_load_defaults.gd")
+const MapReferences = preload("res://scripts/system/map_card_references.gd")
 
 
 #卡牌 JSON 加载的共享工具类：数字解析、效果解析、func_name 转类名、卡背解析。
@@ -337,25 +338,13 @@ static func load_effect_options(options_data:Array, effect:BaseEffect, source_co
 			"funcs": load_funcs(opt.get("funcs", []), effect, source.context),
 			"max_uses": opt.get("max_uses", -1) as int
 		}
-		if opt.has("quantity_range"):
-			opt_dict["quantity_range"] = opt["quantity_range"]
+		# 普通选项字段透传，区域引用和可执行条件单独绑定。
+		for key in ["quantity_range", "select_cards", "select_players", "tags"]:
+			if opt.has(key): opt_dict[key] = opt[key]
 		if opt.has("allow_cancel"):
 			opt_dict["allow_cancel"] = bool(opt["allow_cancel"])
-		#选项声明"还要玩家挑几张具体的牌"：source 是取牌的玩家区域键名(如 hand_cards)，
-		#min/max 是可挑张数范围。挑哪几张属于玩家输入，不写死在数据里
-		if opt.has("select_cards"):
-			opt_dict["select_cards"] = opt["select_cards"]
-		# 位置选择同样是选项级声明：起点筛选和落点容量由数据/UI提供，不污染常规移动规则。
-		if opt.has("select_location"):
-			opt_dict["select_location"] = opt["select_location"]
-		# 选择玩家目标：candidates 是一段 func 描述（求值得到候选玩家id数组），
-		# min/max 是可选人数。候选集由数据算出来，引擎不写死"同战区/在场"这类范围
-		if opt.has("select_players"):
-			opt_dict["select_players"] = opt["select_players"]
-		# 选项标签：供"某选项被用过"这类事实查询匹配（如令咒的获得魔力选项）。
-		# 用标签而不是选项下标，避免选项顺序/文案变动后规则静默失效
-		if opt.has("tags"):
-			opt_dict["tags"] = opt["tags"]
+		if opt.get("select_location") is Dictionary:
+			opt_dict["select_location"] = MapReferences.bind_filters(opt.select_location)
 		#发动前置条件：每项的 funcs 仍用与效果体完全相同的解析器，message 仅在失败时提示发动者。
 		if opt.has("activation_requirements"):
 			var requirements:Array = []
@@ -378,10 +367,15 @@ static func load_funcs(funcs:Array, effect:BaseEffect, source_context:Variant = 
 	if not source.ok or not EffectDescriptorCheck.runtime_supported(funcs, []) or (source.context != null and not BaseFunc._value_source_valid(funcs, source.context, [])):
 		return []
 	var result:Array = []
+	var area_slots := {}
 	for _func:Dictionary in funcs:
 		var condition = _func.get("condition", null)
 		var var_index = _func.get("var_index", -1)
 		var paras = _func.get("parameters", []) as Array
+		var index := MapReferences.comparison(_func, area_slots)
+		if index >= 0:
+			paras = paras.duplicate()
+			paras[index] = MapReferences.area_key(paras[index])
 
 		if _func.has("func_name"):
 			var key = _func["func_name"] as String

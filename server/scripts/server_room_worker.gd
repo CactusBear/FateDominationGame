@@ -135,14 +135,14 @@ func _ready() -> void:
 		if not session.load_recovery_state(recovery_state_path):
 			_fail("恢复文件无效，原档保留：" + session.error, stage)
 			return
-		root = isolated
 		config.settings = session.room.settings.duplicate(true)
+		var approved := WorkerContent.approved_root(config.directory, session.room_files)
 		var archive_data:String = preload("res://server/scripts/archive_restore_content.gd").root_for_files(config.directory,session.room_files)
-		if not archive_data.is_empty() and DirAccess.dir_exists_absolute(archive_data):
-			isolated = archive_data
-			root = isolated
+		if not approved.is_empty() and DirAccess.dir_exists_absolute(approved): isolated = approved
+		elif not archive_data.is_empty() and DirAccess.dir_exists_absolute(archive_data): isolated = archive_data
+		root = isolated
 		# 读取模式或加载规则之前，固定副本必须通过完整树和逐文件校验。
-		if not RecoveryPaths.tree(_directory, isolated, [20000]) or not preload("res://scripts/net/validation/room_data_validator.gd").new().validate(isolated, session.room_files):
+		if not WorkerContent.matches_listing(_directory, isolated, session.room_files) or not WorkerContent.validate_fixed(RoomDataValidator.new(), session, isolated, session.room_files, config.settings, true):
 			_fail("恢复固定数据副本缺失或校验失败", stage)
 			return
 	_room_id = config.id
@@ -158,11 +158,9 @@ func _ready() -> void:
 	var shared_cache:bool = prepared.shared_cache
 	var masters:Array = prepared.masters
 	var servants:Array = prepared.servants
-	var settings: Dictionary = config.settings.duplicate(true)
-	settings.capacity = load(mode.script).new().capacity(masters, servants, mode)
 	session.recovery_state_path = ""
 	stage = _startup_next(stage, "host")
-	if session.host(int(config.port), "服务端", settings, "127.0.0.1") != OK:
+	if session.host(int(config.port), "服务端", config.settings, "127.0.0.1") != OK:
 		_fail(session.error, stage)
 		return
 	stage = _startup_next(stage, "recovery_binding")
@@ -182,6 +180,9 @@ func _ready() -> void:
 		session.room.members.erase(1)
 		session.room.owner = 0
 	stage = _startup_next(stage, "selection_configuration")
+	if not WorkerContent.register_modes(session, isolated):
+		_fail(session.error, stage)
+		return
 	session.configure_selection(mode, masters, servants)
 	stage = WorkerContent.publish_and_install(self, plan, isolated, shared_cache, has_recovery_state, stage)
 	if stage.is_empty(): return

@@ -26,7 +26,17 @@ func get_from():
 	return _from_value
 
 var _locations:Array
+# _area_name 保留旧卡和战报使用的兼容键，展示文本与稳定身份独立。
 var _area_name:String
+var _area_id:String = ""
+var _display_name:String = ""
+var _area_aliases:Array = []
+# 定义中的出边只保存标识和费用，不用强引用把环形地图连成引用环。
+var _edges:Array = []
+
+func matches_reference(value:String) -> bool:
+	return value != "" and (value == _area_id or value == _area_name or _area_aliases.has(value))
+
 var _events:Array = []
 # 以下数值字段对局中会被效果整个换掉：写入口自带上报（D90.19-97），写法与 MapData/GameProgress 的属性一致。
 var _score:BaseNumber:
@@ -37,10 +47,13 @@ var _score:BaseNumber:
 var _score_need_win:bool = true
 var _printed_score:BaseNumber
 var _buffs:Array = []
+# 旧卡读取的单步目标。通过弱引用保留原接口，双向边不会互相保活。
+var _linked_ref:WeakRef
 var _linked_map_area:BaseMapArea:
+	get: return _linked_ref.get_ref() if _linked_ref != null else null
 	set(value):
-		var before = _linked_map_area
-		_linked_map_area = value
+		var before = _linked_ref.get_ref() if _linked_ref != null else null
+		_linked_ref = weakref(value) if value != null else null
 		ReplayChanges.track(self, "BaseMapArea._linked_map_area", before, value)
 var _move_cost:BaseNumber:
 	set(value):
@@ -74,18 +87,15 @@ var _battle_override:Dictionary = {}:
 		_battle_override = value
 		ReplayChanges.track(self, "BaseMapArea._battle_override", before, value)
 
-func _init(area_name:String, score:BaseNumber = null, move_cost:BaseNumber = null, linked_map_area:BaseMapArea = null, register_object:bool = true):
+# 模板、回放占位和运行期实例共用，只有建区操作把完整实例发布到本局。
+func _init(area_name:String, score:BaseNumber = null, move_cost:BaseNumber = null, linked_map_area:BaseMapArea = null):
 	_area_name = area_name
+	_display_name = area_name
 	_score = score.clone_value(null) if score != null else BaseNumber.new(0)
 	_printed_score = _score.clone_value(null)
 	_linked_map_area = linked_map_area
 	_move_cost = move_cost.clone_value(null) if move_cost != null else BaseNumber.new(0)
 	_printed_move_cost = _move_cost.clone_value(null)
-	#MapData自己的成员初始化阶段就会构造地区，此时单例还未就绪，那些地区由MapData._init()自行登记
-	if register_object and MapData != null:
-		MapData.areas.append(self)
-		# 战区总表原地追加：对局中途新增战区要记一条总表内容变化（D90.19-97）。
-		ReplayChanges.track_container(MapData.areas)
 
 
 func set_map_area_score_need_win(T_or_F:bool):

@@ -177,7 +177,7 @@ static func refresh_checks(screen, list: VBoxContainer, view: Dictionary) -> Dic
 		elif not bool(m.get("ready", false)):
 			unready.append(str(m.get("name", "玩家")))
 
-	var rev: int = int(screen.session.data_revision)
+	var rev: int = screen.approved_revision()
 	var content_ok: bool = rev > 0 and (not screen._data_sync.running) and screen._data_sync.error.is_empty()
 	var content_state := ("已应用 (v%d)" % rev) if content_ok else ("同步中…" if screen._data_sync.running else ("准备失败" if not screen._data_sync.error.is_empty() else "待房主确认"))
 	var content_tone := "ok" if content_ok else ("warn" if screen._data_sync.running else "err")

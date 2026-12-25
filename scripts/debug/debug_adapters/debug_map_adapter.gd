@@ -53,7 +53,8 @@ func move(player_id:int, steps:int, ignore_limit:bool = false, ignore_battle:boo
 	if steps <= 0:
 		return _fail("常规移动只接受正向步数")
 	var data:Dictionary = GameData.player_data_library[player_id]
-	var cost:int = AreaActionRules.estimate_move_cost(data, steps)
+	var cost = AreaActionRules.estimate_move_cost(data, steps)
+	if cost == null: return _fail("没有可用的移动路线")
 	if !AreaActionRules.magic_enough_for_move(data, cost):
 		return _fail("魔力不足，不能执行常规移动")
 	var before = GameData.player_data_library[player_id].get("location")

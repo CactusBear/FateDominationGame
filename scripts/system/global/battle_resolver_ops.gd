@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Scoring = preload("res://scripts/system/global/battle_scoring.gd")
+
 
 #处理需要战斗胜利才能拿战果的战场
 static func resolve_battle_area(resolver, area:BaseMapArea, player_ids:Array, result:Dictionary) -> bool:
@@ -59,14 +61,13 @@ static func resolve_battle_area(resolver, area:BaseMapArea, player_ids:Array, re
 	if not winners.is_empty():
 		result["winners_by_area"][area._area_name] = winners.duplicate()
 
-	var total_score:int = 0
+	var event_score:int = 0
 	for event:BaseEvent in area._events:
 		if not resolver._battle_is_current(result):
 			return false
-		total_score += (event._score as BaseNumber).number
-	var has_opponent:bool = player_ids.size() >= 2
-	if has_opponent:
-		total_score += (area._score as BaseNumber).number
+		event_score += (event._score as BaseNumber).number
+	var competition := Scoring.competition_score(area._score.number, player_ids.size(), GameProgress.battle_scoring)
+	var total_score := int(event_score + competition)
 
 	result["details_by_area"][area._area_name] = {
 		"players": player_ids.duplicate(),
@@ -75,8 +76,8 @@ static func resolve_battle_area(resolver, area:BaseMapArea, player_ids:Array, re
 		"winners": winners.duplicate(),
 		"is_draw": is_draw,
 		"highest_power": highest_power if highest_power != null else 0,
-		"event_score": total_score - ((area._score as BaseNumber).number if has_opponent else 0),
-		"competition_score": (area._score as BaseNumber).number if has_opponent else 0,
+		"event_score": total_score - competition,
+		"competition_score": competition,
 		"total_score": total_score,
 		"score_gained": {}
 	}
@@ -91,7 +92,7 @@ static func apply_battle_result(resolver, area:BaseMapArea, result:Dictionary) -
 	if not resolver._record_battle(area, player_ids, winners, result, detail.powers):
 		return false
 	if not winners.is_empty():
-		var split_score:int = ceili(float(detail.total_score) / winners.size())
+		var split_score := Scoring.split_score(detail.total_score, winners.size(), GameProgress.battle_scoring)
 		for winner_id in winners:
 			if not resolver._battle_is_current(result):
 				return false

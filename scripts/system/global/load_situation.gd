@@ -7,14 +7,16 @@ extends RefCounted
 
 #已加载的非高潮局势牌实例池(模板)
 static var situations:Array = []
-#已加载的高潮局势牌，按展示回合存 {回合号 : BaseSituation}
+#已加载的高潮局势牌，按卡牌标识存 {card_name : BaseSituation}
 static var climax_situations:Dictionary = {}
+static var duplicate_climax_ids: Dictionary = {}
 
 
 #加载 data/situations 下所有局势牌 JSON。必须在加载游戏对象之前调用。
 static func load_all(problem_sink:Callable = Callable()) -> void:
 	situations.clear()
 	climax_situations.clear()
+	duplicate_climax_ids.clear()
 	_load_dir(LoadHelper.get_data_dir().path_join("situations"), problem_sink)
 
 
@@ -44,9 +46,12 @@ static func _load_file(dir_path:String, file_name:String, problem_sink:Callable 
 	var situation := build_situation(data, dir_path, null, problem_sink)
 	if situation == null:
 		return
-	#高潮牌按展示回合索引，非高潮牌进牌堆
+	# 高潮牌的展示轮次由对局规则决定。
 	if data.get("is_climax", false):
-		climax_situations[int(data.get("climax_round", 0))] = situation
+		if climax_situations.has(situation._name):
+			duplicate_climax_ids[situation._name] = true
+			return
+		climax_situations[situation._name] = situation
 	else:
 		situations.append(situation)
 

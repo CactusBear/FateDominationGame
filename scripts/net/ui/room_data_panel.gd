@@ -54,7 +54,7 @@ func configure(active_session, directory:String, mode_config:Dictionary, prefer_
 	$Margin/Content/Actions/ServerSources.visible = _server_owner()
 	$Margin/Content/Actions/ServerSources.text = "切换到本机共享" if _server_selecting else "切换到服务端批准"
 	if _server_selecting:
-		$Margin/Content/Title.text = "房间数据 · 服务端批准条目"
+		$Margin/Content/Title.text = "房间数据 · 服务端批准条目" + _mode_suffix()
 		$Margin/Content/Actions/Apply.text = "服务端校验并应用"
 		$Margin/Content/Budget.hide()
 		_entries = []
@@ -70,11 +70,18 @@ func configure(active_session, directory:String, mode_config:Dictionary, prefer_
 		for id in session.catalogs:
 			if id != 1 and session.room.members.has(id) and session.room.members[id].connected:
 				_entries.append_array(session.catalogs[id])
-	$Margin/Content/Title.text = "房间数据 · 选择玩家与条目" if session._host else "共享本机条目"
+	$Margin/Content/Title.text = "房间数据 · 选择玩家与条目" + _mode_suffix() if session._host else "共享本机条目"
 	$Margin/Content/Actions/Apply.text = "校验并应用" if session._host else "共享所选条目"
 	$Margin/Content/Budget.visible = session._host
 	_render(chosen)
 	status.text = ("按玩家选择条目。同名内容冲突时仅保留所需来源。" if session._host else "只共享勾选条目。共享不代表房主已批准使用。") if catalog.errors.is_empty() else "\n".join(catalog.errors)
+
+func _mode_suffix() -> String:
+	var id: String = session.view.settings.get("game_mode", "")
+	var modes: Array = session.room.game_modes.values() if session._host else session.server_data.get("modes", [])
+	for entry in modes:
+		if entry.id == id: return " · " + entry.name
+	return " · " + id if not id.is_empty() else ""
 
 func _render(chosen:Dictionary) -> void:
 	tree.clear()
@@ -164,15 +171,11 @@ func _apply() -> void:
 		status.text = "所选条目已共享，等待房主选择。" if session.share_catalog(source_root, selected) else session.error
 		return
 	var catalog = preload("res://scripts/net/content/data_catalog.gd").new()
-	var base: Array = []
-	for relative in catalog._files(source_root, "card_backs") + catalog._files(source_root, "command_spells") + ["selection_modes.json"]:
-		if relative.get_extension().to_lower() not in catalog.EXTENSIONS:
-			continue
-		var handle := FileAccess.open(source_root.path_join(relative), FileAccess.READ)
-		if handle == null:
-			status.text = "基础集合文件不可读：" + relative
-			return
-		base.append({"provider": "host", "path": relative, "hash": FileAccess.get_sha256(source_root.path_join(relative)), "size": handle.get_length()})
+	var content := catalog.base_content(source_root, "host", session.room.settings.selection_mode)
+	if not content.ok:
+		status.text = content.error
+		return
+	config = content.mode
 	if $Margin/Content/Budget/Seconds.value <= 0:
 		status.text = "数据校验时间预算必须大于零"
 		return
@@ -182,7 +185,7 @@ func _apply() -> void:
 	_preparation.source_root = source_root
 	_preparation.source_provider = "host"
 	_preparation.files_per_poll = files_per_frame
-	if not _preparation.start(selected, base, $Margin/Content/Budget/Seconds.value):
+	if not _preparation.start(selected, content.files, $Margin/Content/Budget/Seconds.value):
 		status.text = _preparation.error
 		return
 	_plan = _preparation.plan
@@ -310,7 +313,7 @@ func _apply_validated() -> void:
 		_fail("当前房间无法应用这次校验结果")
 		return
 	if not _preparation.simulation_is_current():
-		_fail("预检策略已变化，请重新校验")
+		_fail("模式或预检策略已变化，请重新校验")
 		return
 	if not session.apply_room_data(_validation, config):
 		_fail(session.error)
@@ -330,7 +333,9 @@ func _set_busy(value: bool) -> void:
 		item.set_editable(0, not value)
 
 func _fail(reason: String) -> void:
+	var version: int = _validation.mode_revision
 	cancel()
+	if session != null and session._host: session.reject_mode(version)
 	status.text = reason
 
 func cancel() -> void:

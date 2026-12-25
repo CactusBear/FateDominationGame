@@ -116,7 +116,13 @@ static func on_played_card_input(event: InputEvent, board, slot: Control) -> voi
 	var group := slot.get_parent().get_parent().get_parent() as Control
 	var direction: int = board._wheel_direction(event)
 	if direction != 0:
-		board._wheel_scroll(group.get_node("Cards") as ScrollContainer, direction)
+		var cards := group.get_node("Cards") as ScrollContainer
+		var before := cards.scroll_vertical
+		board._wheel_scroll(cards, direction)
+		# 单组到底后把滚轮交给同一战场。独立的残留牌堆仅横向滚动。
+		if before == cards.scroll_vertical and not group.get_meta("residue_pile", false):
+			var groups := group.get_parent().get_parent() as ScrollContainer
+			if groups != null: board._wheel_scroll(groups, direction)
 		slot.accept_event()
 		return
 	if not (event is InputEventMouseButton) or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:

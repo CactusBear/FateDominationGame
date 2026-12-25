@@ -84,15 +84,12 @@ func confirm_audit() -> bool:
 	return _reject("事务审计不可用，操作未确认")
 
 ## 四模式强制录制（D90.19-45/53）：archive_path 是新存档文件路径（.fatesave），必须给出，不再有不录制开局。
-func start(selection, runtime_guard:Dictionary = {}, archive_path:String = "", maintenance:Callable = Callable()) -> bool:
+func start(selection, runtime_guard:Dictionary = {}, archive_path:String = "", maintenance:Callable = Callable(), mode_id:String = "standard") -> bool:
 	if _start_busy or preload("res://scripts/match/match_replay.gd")._maintenance_busy: return false # 不覆盖正在启动实例的 error。
 	_start_busy = true
-	var accepted:bool = _start(selection, runtime_guard, archive_path, maintenance)
+	var accepted:bool = Lifecycle.start_match(self, selection, runtime_guard, archive_path, maintenance, mode_id)
 	_start_busy = false
 	return accepted
-
-func _start(selection, runtime_guard:Dictionary, archive_path:String, maintenance:Callable) -> bool:
-	return Lifecycle.start_match(self, selection, runtime_guard, archive_path, maintenance)
 
 func observer_for(peer: int) -> int:
 	if peer <= 0:
@@ -237,9 +234,6 @@ func guard_diagnostic() -> Dictionary:
 
 func restart_guarded_match() -> bool:
 	return Lifecycle.restart_guarded_match(self)
-
-func _resolve_restart_assignments() -> Dictionary:
-	return Lifecycle.resolve_restart_assignments(self)
 
 func continue_runtime_guard(peer: int, sequence: int, action:String = "guard_continue") -> bool:
 	if _exit_vote_paused: return _reject("保存退出投票期间对局已暂停")

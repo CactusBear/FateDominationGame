@@ -2,9 +2,10 @@ extends Node
 
 const InitialStateCapture = preload("res://scripts/match/replay_initial_state.gd")
 const Flow = preload("res://scripts/system/global/game_progress_flow.gd")
+const PhaseAdvance = preload("res://scripts/system/global/match_phase_advance.gd")
+const DefaultRules = preload("res://scripts/system/global/default_match_rules.gd")
 
 var _model = SessionGeneration.ModelBacking.new({
-	"total_rounds":BaseNumber.new(11),
 	"current_round":0,
 	"current_phase_index":-1,
 	"current_phase_player_index":0,
@@ -24,54 +25,25 @@ var _model = SessionGeneration.ModelBacking.new({
 	"_battle_broadcast_confirmed":[],
 	"_deploy_time_points_dispatched":{},
 	"skipped_phases":{},
-	"climax_keep_counts":{
-	8: BaseNumber.new(4),
-	9: BaseNumber.new(3),
-	10: BaseNumber.new(2)
-},
-	"card_deal_rules":[
-	{"special_key" : "ATTACKS", "area" : "deck", "shuffle" : true, "concealed" : false},
-	{"special_key" : "SKILLS", "area" : "servant_skills", "shuffle" : false, "concealed" : false}
-],
-	"event_placements":[
-	{"area_name" : "深山町", "concealed" : false},
-	{"area_name" : "新都", "concealed" : true}
-],
-	"phases":[
-	{
-		"name" : "prepare",
-		"start" : TimePoints.PREPARE_PHASE_START,
-		"mid" : TimePoints.PREPARE_PHASE,
-		"end" : TimePoints.PREPARE_PHASE_END
-	},
-	{
-		"name" : "outpost",
-		"start" : TimePoints.OUTPOST_PHASE_START,
-		"mid" : TimePoints.OUTPOST_PHASE,
-		"end" : TimePoints.OUTPOST_PHASE_END
-	},
-	{
-		"name" : "action",
-		"start" : TimePoints.ACTION_PHASE_START,
-		"mid" : TimePoints.ACTION_PHASE,
-		"end" : TimePoints.ACTION_PHASE_END
-	},
-	{
-		"name" : "battle",
-		"start" : TimePoints.BATTLE_PHASE_START,
-		"mid" : TimePoints.BATTLE_PHASE,
-		"end" : TimePoints.BATTLE_PHASE_END
-	}
-],
 	"_round_start_state":{},
 	"_round_end_running":false,
 	"_session_serial":0
-})
+}.merged(DefaultRules.create()))
+
+
+func install_new_match_rules(context:SessionContext, progress_rules:Dictionary) -> bool:
+	# 开局完成后，已编号的规则对象只能由局内操作修改。
+	if not _progress_context_valid(context) or GameStart.startup_context() != null: return false
+	var recorder = ReplayChanges.active()
+	if recorder != null and not recorder.error.is_empty(): return false
+	var rules := DefaultRules.create().merged(progress_rules, true)
+	for key in rules:
+		_write_progress(key, rules[key])
+	return recorder == null or recorder.error.is_empty()
 
 
 const ReplayChanges = preload("res://scripts/match/change_recorder.gd")
 const ReplaySchema = preload("res://scripts/match/replay_state_schema.gd")
-const PhaseSkipFact = preload("res://scripts/match/phase_skip_fact.gd")
 
 ## 声明即记：运行期字段（界面接收方）不进存档也不进变化表，其余一律上报（D52.2、D58）。
 ## 记录器拒绝写入时走「未记录报错」，带字段名与宿主上下文，不在这里悄悄丢掉。
@@ -168,6 +140,18 @@ var _deploy_time_points_dispatched:Dictionary:
 var climax_keep_counts:Dictionary:
 	get: return _model.read(&"climax_keep_counts", {})
 	set(value): _write_progress(&"climax_keep_counts", value)
+
+var climax_schedule:Dictionary:
+	get: return _model.read(&"climax_schedule", {})
+	set(value): _write_progress(&"climax_schedule", value)
+
+var battle_scoring:Dictionary:
+	get: return _model.read(&"battle_scoring", {})
+	set(value): _write_progress(&"battle_scoring", value)
+
+var victory_tiebreak_area_id:String:
+	get: return _model.read(&"victory_tiebreak_area_id", "miyama")
+	set(value): _write_progress(&"victory_tiebreak_area_id", value)
 #回合号 -> 本回合不发生的阶段名数组（skip_phase 登记）。要跨回合存活所以进存档；
 #写入必须整值替换（复制、改副本、再赋值），原地改会绕过 setter 导致变化表漏记。
 var skipped_phases:Dictionary:
@@ -178,6 +162,10 @@ var skipped_phases:Dictionary:
 var card_deal_rules:Array:
 	get: return _model.read(&"card_deal_rules", [])
 	set(value): _write_progress(&"card_deal_rules", value)
+
+var refill_reshuffle_discard:bool:
+	get: return _model.read(&"refill_reshuffle_discard", true)
+	set(value): _write_progress(&"refill_reshuffle_discard", value)
 #每回合开始时事件牌的放置计划：抽几张、放哪个战场、明置还是暗置。
 #规则数字不写死，默认是深山町一张明置、新都一张暗置，效果可以改动它
 var event_placements:Array:
@@ -188,6 +176,34 @@ var event_placements:Array:
 var phases:Array:
 	get: return _model.read(&"phases", [])
 	set(value): _write_progress(&"phases", value)
+
+var phase_flow:Dictionary:
+	get: return _model.read(&"phase_flow", {})
+	set(value): _write_progress(&"phase_flow", value)
+
+var phase_flow_counts:Dictionary:
+	get: return _model.read(&"phase_flow_counts", {})
+	set(value): _write_progress(&"phase_flow_counts", value)
+
+var phase_flow_pending:Dictionary:
+	get: return _model.read(&"phase_flow_pending", {})
+	set(value): _write_progress(&"phase_flow_pending", value)
+
+
+#选路策略："player" 由玩家逐段选路，"auto" 由规则自动按总费用、步数、稳定边 ID 决胜
+var route_mode:String:
+	get: return _model.read(&"route_mode", DefaultRules.ROUTE_MODE_PLAYER)
+	set(value):
+		if value in DefaultRules.ROUTE_MODES:
+			_write_progress(&"route_mode", value)
+
+var route_max_steps:int:
+	get:
+		var value = _model.read(&"route_max_steps", 0)
+		return value if DefaultRules.valid_route_max_steps(value) else 0
+	set(value):
+		if DefaultRules.valid_route_max_steps(value):
+			_write_progress(&"route_max_steps", value)
 
 
 #按order排序的玩家顺位，顺位可被ChangePlOrder改动
@@ -369,6 +385,8 @@ func _clear_progress_values(requires_confirm:bool, context:SessionContext) -> bo
 	_phase_end_running = false
 	_round_end_running = false
 	_round_start_state = {}
+	if not phase_flow_pending.is_empty(): phase_flow_pending = {}
+	if not phase_flow_counts.is_empty(): phase_flow_counts = {}
 	_battle_broadcast_pending = false
 	_battle_broadcast_confirmed = []
 	_deploy_time_points_dispatched = {}
@@ -381,55 +399,8 @@ func _clear_progress_values(requires_confirm:bool, context:SessionContext) -> bo
 
 
 #把每名玩家从者的_specials按card_deal_rules发放到对应区域。
-#发出去的是克隆体、模板留在从者身上：否则牌堆里的牌会改到同一组数字和效果，
-#重开一局也会带着上一局的状态。
-#player_id 传具体玩家时只发给他一个人——换从者这类效果只需重发当事玩家的牌，
-#不能顺手把其他玩家已有的牌堆也重置掉。
-#缺省 -1 不是“全体”：效果调用由 DealPlayerCards 先解析触发玩家，这里解析不到就拒绝；
-#全员发牌只给开局显式逐人调用。
 func deal_player_cards(player_id: int = -1, source_context:Variant = null) -> Dictionary:
-	if SessionGeneration.in_private_frame(): return {"ok":false, "context":null, "reason":&"unsupported_domain_runtime_factory"}
-	var context:SessionContext = source_context as SessionContext
-	if not _progress_context_valid(context):
-		return {"ok":false, "context":context, "reason":&"unbound_origin"}
-	if player_id < 0:
-		return {"ok":false, "context":context, "reason":&"missing_player"}
-	var ids: Array = [player_id]
-	var retired_total:int = 0
-	for id in ids:
-		if not _progress_context_valid(context): return {"ok":false, "context":context, "reason":&"stale_session"}
-		var player_data:Dictionary = GameDataManager.find_player_data(id)
-		if player_data.is_empty(): return {"ok":false, "context":context, "reason":&"unknown_player"}
-		#重发前先把该玩家各牌区里属于“他曾经持有、现已被替换的从者”的牌移出游戏（用户 2026-10-18 口径）。
-		var retired:Dictionary = ServantCardRetirement.retire(id, player_data, context)
-		if not retired.ok: return retired
-		retired_total += int(retired.get("retired", 0))
-		var servant = player_data.get("servant")
-		if servant == null or not "_specials" in servant: continue
-		var prepared:Dictionary = {}
-		for rule in card_deal_rules:
-			if rule.get("shuffle", false) and not ShuffleArray.can_shuffle():
-				return {"ok":false, "context":context, "reason":&"unknown_random_stream"}
-			prepared[rule.area] = servant._specials.get(rule.special_key, [])
-		# 角色已由 S0 工厂生产；这里只继承 runtime，绝不重配模板/补票。
-		var copied:Dictionary = CloneContext.new().copy_result(prepared, context)
-		if not copied.ok: return copied
-		# 全部洗牌先验成功后再发布区域，未知流拒绝不留下先发布的非洗牌区。
-		for rule in card_deal_rules:
-			var cards:Array = copied.object[rule.area]
-			if rule.get("shuffle", false) and ShuffleArray.new().exec(cards) == null:
-				return {"ok":false, "context":context, "reason":&"unknown_random_stream"}
-		for rule in card_deal_rules:
-			var cards:Array = copied.object[rule.area]
-			for card in cards:
-				if not _progress_context_valid(context): return {"ok":false, "context":context, "reason":&"stale_session"}
-				if rule.get("concealed", false): card.set_concealed(true)
-			player_data[rule.area] = cards
-			for card in cards:
-				if not RegisterObjectEffects.can_register_object(card, id, context): return {"ok":false, "context":context, "reason":&"operation_rejected"}
-				preload("res://scripts/system/operation_router.gd").exec_registered("register_object_effects", [card, id, context], context)
-				if not _progress_context_valid(context): return {"ok":false, "context":context, "reason":&"stale_session"}
-	return {"ok":true, "context":context, "reason":&"current", "retired":retired_total}
+	return Flow.deal_player_cards(self, player_id, source_context)
 
 
 # 通用 runtime 复制入口：必须显式原来源；拒绝与空数组分开。
@@ -562,101 +533,16 @@ func refresh_first_player(context:Variant = null):
 
 #阶段
 func advance_phase(source_context:Variant = null):
-	var context:SessionContext = _capture_progress_context(source_context)
-	if context == null:
-		return
-	if is_game_over or _phase_end_running or _battle_broadcast_pending:
-		return
-	if _phase_end_pending:
-		end_phase(context)
-		return
-	current_phase_index += 1
-	current_phase_player_index = 0
-	current_player_id = -1
-	#被 skip_phase 登记跳过的阶段整个不发生：不开始、不结束、不派发它的任何时点。
-	#逐个跳到下一个没被跳的阶段；全被跳完就一路走到头，直接进回合结束，不特判。
-	while current_phase_index < phases.size() and _phase_is_skipped(current_round, current_phase_index):
-		_record_skipped_phase(current_round, current_phase_index)
-		current_phase_index += 1
-	if current_phase_index >= phases.size():
-		end_round(context)
-		return
-	begin_phase(context)
+	PhaseAdvance.advance(self, source_context)
 
 
-func _phase_is_skipped(round_num:int, phase_index:int) -> bool:
-	var names = skipped_phases.get(round_num, [])
-	return names is Array and phase_index >= 0 and phase_index < phases.size() 		and (names as Array).has(str(phases[phase_index].get("name", "")))
-
-
-#跳过的阶段没有开始，日志上下文里没有它：留一条只展示的事实；战斗被跳时本回合没有战果，不能沿用上一回合的。
-func _record_skipped_phase(round_num:int, phase_index:int) -> void:
-	var phase_name:String = str(phases[phase_index].get("name", ""))
-	if phase_name == "battle":
-		last_battle_result = {}
-	PhaseSkipFact.record(round_num, phase_name)
-
-
-#规则：高潮局势牌生效的回合（第9/10/11回合）称为高潮回合。
-#"高潮"是回合属性而不是独立阶段——这些回合里玩家的各阶段同时处于高潮状态，
-#所以效果写 self_climax 表达的是"高潮回合里我的阶段"。
-#回合号不写死，直接问局势牌池里登记了哪些高潮回合（与SituationResolver同源）
+# self_climax 适用于高潮日程指定回合中的个人阶段。
 func is_climax_round() -> bool:
-	return LoadSituation.climax_situations.has(current_round)
+	return climax_schedule.has(current_round)
 
 
 func begin_phase(source_context:Variant = null):
-	var context:SessionContext = _capture_progress_context(source_context)
-	if context == null:
-		return
-	var phase = get_current_phase()
-	if phase.is_empty():
-		return
-	_phase_end_pending = false
-	_phase_end_dispatched = false
-	_phase_player_end_dispatched = false
-	#整个阶段内都成立的时点。高潮回合额外挂CLIMAX、非高潮回合挂NON_CLIMAX，
-	#成对派发让效果两边都能表达（"仅高潮"与"仅非高潮"）
-	#日志上下文：当前回合与阶段名，之后记的每一条事实都带上它
-	GameLog.set_context(current_round, str(phase.get("name", "")))
-	var phase_tps:Array = [TimePoints.DAY, TimePoints.PHASE, phase["mid"]]
-	phase_tps.append(TimePoints.CLIMAX if is_climax_round() else TimePoints.NON_CLIMAX)
-	TimePointChecker.set_phase_time_points(phase_tps, context)
-	if not _progress_context_valid(context):
-		return
-	if not EffectManager.defer_until_runtime_guard_complete(Callable(self, "_begin_phase_events").bind(phase, context), context):
-		_begin_phase_events(phase, context)
-
-#阶段固定窗口完成后才翻计划事件；翻牌完成后才派发阶段开始。
-func _begin_phase_events(phase:Dictionary, context:SessionContext) -> void:
-	var idle:Dictionary = await wait_progress_state({"ok":true, "completed":true, "context":context}, context)
-	if not idle.ok: return
-	if not _progress_context_valid(context):
-		return
-	#规则：行动阶段开始时展示暗置放置的事件牌（基础规则写明是"位于新都"的那张）。
-	#翻在派发阶段时点之前：阶段能力跑的时候应该已经看得到这张明置牌
-	if str(phase.get("name", "")) == "action":
-		var reveal:Dictionary = EventResolver.new().start_reveal(event_placements, context)
-		var revealed:Dictionary = await wait_progress_state(reveal, context)
-		if not revealed.ok: return
-	if not _progress_context_valid(context):
-		return
-	if not EffectManager.defer_until_runtime_guard_complete(Callable(self, "_dispatch_phase_start").bind(phase, context), context):
-		_dispatch_phase_start(phase, context)
-
-func _dispatch_phase_start(phase:Dictionary, context:SessionContext) -> void:
-	var idle:Dictionary = await wait_progress_state({"ok":true, "completed":true, "context":context}, context)
-	if not idle.ok: return
-	if not _progress_context_valid(context):
-		return
-	TimePointChecker.global_time_point([TimePoints.PHASE_START, phase["start"]], null, context)
-	var dispatched:Dictionary = await wait_progress_state({"ok":true, "completed":true, "context":context}, context)
-	if not dispatched.ok: return
-	if not _progress_context_valid(context):
-		return
-	if not EffectManager.defer_until_runtime_guard_complete(Callable(self, "next_player_in_phase").bind(context), context):
-		next_player_in_phase(context)
-
+	PhaseAdvance.begin(self, source_context)
 
 #等待接口已涵盖发动、选牌、选位置及选玩家；执行中的管线也不能被阶段推进打断。
 func _effects_block_progress() -> bool:

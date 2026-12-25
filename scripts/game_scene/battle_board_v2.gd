@@ -10,15 +10,7 @@ extends Control
 ## 规则数字全部读引擎（GameData / GameProgress / MapData / RegularPlay），界面不写死。
 
 ## ---------- 声明：数据到装饰文案的映射 ----------
-## 战区底图按现有 MapData.areas 顺序声明；来源及替代说明见 board_alternatives/selected_sources.json。
-## 这些原作相关图仅用于内部参考，正式发布前需确认授权。
-const AREA_IMAGES: Array = [
-	"res://assets/images/game_scene/v2/board_alternatives/summoning.png",
-	"res://assets/images/game_scene/v2/board_alternatives/bridge.png",
-	"res://assets/images/game_scene/v2/board_alternatives/shinto.png",
-	"res://assets/images/game_scene/v2/board_alternatives/castle.png",
-]
-const AREA_LATIN := {"魔术工房": "MAGIC WORKSHOP", "深山町": "MIYAMA", "新都": "SHINTO", "侦察": "SCOUT"}
+const MapPresentation = preload("res://scripts/game_scene/battle_io/map_presentation.gd")
 const PHASE_NAMES := {"prepare": "准备", "outpost": "前哨", "action": "行动", "battle": "战斗"}
 
 ## ---------- 声明：随数据变化的坐标公式用到的常量（静态坐标都在 tscn） ----------
@@ -281,6 +273,7 @@ var _broadcast_style := preload("res://scripts/game_scene/battle_broadcast_style
 var _score_reveal: ScoreReveal
 const SelfAndRivalsLayout = preload("res://scripts/game_scene/v2/self_and_rivals_layout.gd")
 const HandAndFieldLayout = preload("res://scripts/game_scene/v2/hand_and_field_layout.gd")
+const PlayedLayout = preload("res://scripts/game_scene/played_group_layout.gd")
 const SituationAndFlips = preload("res://scripts/game_scene/v2/situation_and_flips.gd")
 const OpeningDigest = preload("res://scripts/game_scene/v2/opening_digest.gd")
 const MatchChatPanel = preload("res://scripts/game_scene/v2/match_chat_panel.gd")
@@ -429,8 +422,7 @@ func _open_game_log() -> void:
 func _default_area_index() -> int:
 	if network_session != null:
 		return _network_presenter.default_area_index()
-	var area := _player_area(_local_player_id)
-	return MapData.areas.find(area if area != null else MapData.magic_workshop)
+	return MapPresentation.MapView.focus(_source.read_view())
 
 
 func _return_to_network_lobby() -> void:
@@ -552,7 +544,6 @@ func refresh_all_ui() -> void:
 	if key != _turn_presentation_key:
 		_turn_read_remaining = TURN_ENTRY_SECONDS + TURN_READ_SECONDS if GameProgress.current_player_id >= 0 else 0.0
 		_turn_presentation_key = key
-	_main_area_index = clampi(_main_area_index, -1, MapData.areas.size() - 1)
 	_breathing.clear()
 	_bind_top()
 	_bind_rivals()
@@ -669,10 +660,6 @@ func _phase_name() -> String:
 
 func _phase_cn(key: String) -> String:
 	return str(PHASE_NAMES.get(key, key))
-
-
-func _area_image(index: int) -> String:
-	return str(AREA_IMAGES[index]) if index >= 0 and index < AREA_IMAGES.size() else ""
 
 
 func _back(type_name: String) -> String:
@@ -1063,27 +1050,7 @@ func _bind_phase_timeline(cur: int, current: String, state: Dictionary) -> void:
 	var climax: Array = state.get("climax_rounds", [])
 	var total: int = int(state.get("total_rounds", 0))
 	_set_text(center, "NightLabel", "高潮回合" if climax.has(cur) else "夜 %d / %d" % [cur, total])
-	var phases := center.get_node("Phases")
-	_clear(phases)
-	var passed := true
-	for key in state.get("phases", []):
-		var on: bool = key == current
-		if on:
-			passed = false
-		var tag := _spawn("PhaseOn" if on else ("PhasePassed" if passed else "PhasePending"), phases)
-		_set_text(tag, "Label", "%s阶段" % _phase_cn(key))
-	var dots := center.get_node("Dots")
-	dots.show()
-	_clear(dots)
-	for i in range(1, total + 1):
-		var dot := _spawn("Dot", dots)
-		var is_climax: bool = climax.has(i)
-		if i < cur:
-			_set_variation(dot, "DotClimaxPassed" if is_climax else "DotPassed")
-		elif i == cur:
-			_set_variation(dot, "DotCurrent")
-		else:
-			_set_variation(dot, "DotClimaxPending" if is_climax else "DotPending")
+	preload("res://scripts/game_scene/battle_io/round_timeline_dots.gd").render_timeline(self, center, cur, current, state)
 
 
 ## ---------- 1 顺位横列 ----------
@@ -1577,6 +1544,7 @@ func _bind_situation_and_piles() -> void:
 	var row := _route.get_node("Row")
 	var areas: Array = view.get("areas", [])
 	var needed := maxi(0, areas.size() * 2 - 1)
+	var focused := MapPresentation.remap(self, view)
 	while row.get_child_count() > needed:
 		var last := row.get_child(row.get_child_count() - 1)
 		row.remove_child(last)
@@ -1585,9 +1553,9 @@ func _bind_situation_and_piles() -> void:
 		_spawn("RouteNode" if row.get_child_count() % 2 == 0 else "RouteArrow", row)
 	for i in areas.size():
 		var area: Dictionary = areas[i]
-		var on := i == _main_area_index
+		var on := i == focused
 		var node := row.get_child(i * 2) as Control
-		_bind_avatar(node.get_node("Circle"), _area_image(i), "AvatarGold2" if on else "AvatarThin")
+		_bind_avatar(node.get_node("Circle"), MapPresentation.image(area), "AvatarGold2" if on else "AvatarThin")
 		_set_text(node, "Name", str(area.get("name", "")))
 		node.get_node("Name").theme_type_variation = "Gold2" if on else "Text"
 		if i < areas.size() - 1:
@@ -1606,9 +1574,7 @@ func _bind_pile(pile: Control, back: String, count: int) -> void:
 
 ## 组合根保留原有标题与按钮开合约定；浏览逻辑不感知传输或规则对象。
 func _bind_event_discard_controls(title_format: String, toggle: bool) -> void:
-	_piles.get_node("EventPile/Open").pressed.connect(_open_event_discard_menu.bind(toggle))
-	for entry in [["Shinto", "shinto", "新都"], ["Miyama", "miyama", "深山町"], ["Other", "other", "其他"]]:
-		$EventDiscardMenu.get_node("Choices/" + entry[0]).pressed.connect(_open_event_discard.bind(entry[1], title_format % entry[2]))
+	MapPresentation.bind_discard(self, title_format, toggle)
 
 
 func _open_event_discard_menu(toggle: bool) -> void:
@@ -1694,7 +1660,7 @@ func _close_card_browser() -> void:
 ## ---------- 3 主战区内容，复用同一场景模板 ----------
 
 func _bind_main(area: Dictionary, content: Control) -> void:
-	_set_text(content, "Latin", str(AREA_LATIN.get(str(area.get("name", "")), "")))
+	_set_text(content, "Latin", MapPresentation.latin(area))
 	_set_text(content, "Name", str(area.get("name", "")))
 	_bind_groups(area, content)
 
@@ -1791,15 +1757,12 @@ func _on_hscroll_wheel(event: InputEvent, sc: ScrollContainer) -> void:
 
 ## 展开状态跟随持久玩家组，刷新不重置；复用布局与尺寸过渡。
 func _set_group_spread(group: Control, expanded: bool) -> void:
-	group.set_meta("expanded", expanded)
 	if bool(group.get_meta("residue_pile", false)):
+		group.set_meta("expanded", expanded)
 		(group.get_node("Cards") as ScrollContainer).scroll_horizontal = 0
 		_layout_residue_pile(group)
 		return
-	group.get_node("Who/Avatar/CollapseHint").visible = expanded
-	group.get_node("Who").tooltip_text = "点击头像收起牌堆" if expanded else "点击牌堆或头像展开"
-	(group.get_node("Cards") as ScrollContainer).scroll_horizontal = 0
-	(group.get_node("Cards") as ScrollContainer).scroll_vertical = 0
+	PlayedLayout.set_expanded(group, expanded)
 	_layout_play_groups(group.get_parent().get_parent() as Control)
 
 
@@ -1916,7 +1879,7 @@ func _select_scroll(index: int) -> void:
 	$AreaTitle.visible = index >= 0
 	if index >= 0:
 		_set_text($AreaTitle, "Name", area_name)
-		_set_text($AreaTitle, "Latin", str(AREA_LATIN.get(area_name, "")))
+		_set_text($AreaTitle, "Latin", _strips.get_child(index).get_meta("latin"))
 	if _scroll_tween != null:
 		_scroll_tween.kill()
 	_scroll_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
@@ -1960,6 +1923,8 @@ func _bind_strips() -> void:
 	var areas: Array = view.get("areas", [])
 	var actions: Dictionary = _source.read_actions() if _source != null else {}
 	var pending: Dictionary = _source.read_pending() if _source != null else {}
+	var selected := MapPresentation.remap(self, view)
+	MapPresentation.update_discard(self, areas)
 	_sync_items($Background, "AreaBackdrop", areas.size())
 	var previous_count := _strips.get_child_count()
 	_sync_items(_strips, "Strip", areas.size())
@@ -1982,9 +1947,11 @@ func _bind_strips() -> void:
 				var sc := seats.get_node(row_name) as ScrollContainer
 				sc.gui_input.connect(_on_hscroll_wheel.bind(sc))
 		strip.set_meta("area_id", area.get("id", 0))
+		strip.set_meta("area_key", area.area_key)
+		strip.set_meta("latin", MapPresentation.latin(area))
 		strip.set_meta("area_name", area.get("name", ""))
 		strip.set_meta("location_count", area.get("locations", []).size())
-		_set_img(strip, "Background", _area_image(i))
+		_set_img(strip, "Background", MapPresentation.image(area))
 		($Background.get_child(i) as TextureRect).texture = (strip.get_node("Background") as TextureRect).texture
 		_bind_main(area, strip.get_node("Main"))
 		_bind_seat_rows(area, strip.get_node("Seats"))
@@ -1992,7 +1959,7 @@ func _bind_strips() -> void:
 		for ch in str(area.name):
 			chars.append(ch)
 		_set_text(strip, "Col/Vertical", "\n".join(chars))
-		_set_text(strip, "Col/Latin", str(AREA_LATIN.get(str(area.name), "")).left(6))
+		_set_text(strip, "Col/Latin", MapPresentation.latin(area).left(6))
 
 		var ev_items := strip.get_node("EventIcons")
 		var events: Array = area.get("events", [])
@@ -2010,9 +1977,7 @@ func _bind_strips() -> void:
 			flow.visible = pending.get("areas", []).has(area.get("id")) if pending.get("kind") == "location_choice" else actions.get("deploy_areas", []).has(area.get("id")) or actions.get("move_areas", []).has(area.get("id"))
 			_bind_flow_border(flow)
 		_layout_scroll(strip, float(strip.get_meta("open", 0.0)))
-	if previous_count != _strips.get_child_count() and previous_count > 0:
-		# 区域由引擎增删时重算端点；不影响游戏规则。
-		var selected := _main_area_index
+	if previous_count > 0 and (previous_count != areas.size() or selected != _main_area_index or (selected >= 0 and $AreaTitle/Name.text != areas[selected].name)):
 		_main_area_index = -2
 		_select_scroll(selected)
 	_v2_enhancements.sync_piece_deploy(self, view)
@@ -2138,9 +2103,6 @@ func _layout_scroll(strip: Control, openness: float) -> void:
 		card.scale = Vector2.ONE * lerpf(1.0, card_scale, openness)
 	# 席位与事件牌全部定位完成后再算出牌区，避免使用上一帧旧坐标。
 	var groups := refs["groups"] as Control
-	var play_rect := _play_area_rect(strip)
-	groups.position = play_rect.position
-	groups.size = play_rect.size
 	_layout_play_groups(groups)
 	if _scroll_is_animating():
 		for grp in groups.get_node("List").get_children():
@@ -2167,13 +2129,13 @@ func _bind_hint() -> void:
 		var area := _player_area(_local_player_id)
 		main_text = "轮到你行动 · %s阶段" % _phase_cn(_phase_name())
 		if area != null:
-			main_text += " · " + str(area._area_name)
+			main_text += " · " + area._display_name
 	else:
 		main_text = "%s 正在行动" % _player_name(curr)
 		var area := _player_area(curr)
 		sub_text = "顺位 %d" % (EffectManager.get_player_order_index(curr) + 1)
 		if area != null:
-			sub_text += " · 位于 " + str(area._area_name)
+			sub_text += " · 位于 " + area._display_name
 		sub_text += " · 等待对方完成"
 	# 等待选位置：在提示条上常驻说明，不重复弹窗打扰
 	var pending_loc: Dictionary = _source.read_pending() if _source != null else {}
@@ -3352,10 +3314,10 @@ func _on_tactical_confirm_execute() -> void:
 		_tactical_confirm.hide()
 		_say("局面已更新，请重新选择战区并确认")
 		return
-	var area_id: int = int(_pending_tactical_action.get("area", -1))
+	var params: Dictionary = _pending_tactical_action.get("route", {"area": _pending_tactical_action.get("area", -1)})
 	_tactical_confirm.hide()
 	_pending_tactical_action.clear()
-	_submit_battle_command(act_type, {"area": area_id}, act_type == "deploy")
+	_submit_battle_command(act_type, params, act_type == "deploy")
 
 
 func _on_tactical_confirm_cancel() -> void:
@@ -4160,12 +4122,11 @@ func _build_broadcast_area_row(area_name: String, detail: Dictionary) -> Control
 	return row
 
 
-## 战区名 → 该战区的地图底图（按 MapData.areas 顺序对应 AREA_IMAGES）。
 func _broadcast_area_image(area_name: String) -> String:
 	var areas: Array = _source.read_view().get("areas", []) if _source != null else []
 	for i in range(areas.size()):
 		if str(areas[i].get("name", "")) == area_name:
-			return _area_image(i)
+			return MapPresentation.image(areas[i])
 	return ""
 
 
@@ -4915,7 +4876,7 @@ func _prepare_battlefield_deploy_confirm(target_area_idx: int) -> void:
 	var area: BaseMapArea = MapData.areas[target_area_idx]
 	var target_loc: BaseLocation = DeployRules.pick_location(area)
 	if target_loc == null:
-		_show_tactical_confirm("【%s】没有可用的部署席位" % area._area_name, true)
+		_show_tactical_confirm("【%s】没有可用的部署席位" % area._display_name, true)
 		return
 	_pending_tactical_action = {"type": "deploy", "target_loc": target_loc, "area_name": area._area_name}
 	var parts: Array[String] = []
@@ -4926,30 +4887,24 @@ func _prepare_battlefield_deploy_confirm(target_area_idx: int) -> void:
 	if bn > 0:
 		parts.append("地利 %d" % bn)
 	var benefit_text = " · ".join(parts) if not parts.is_empty() else "常规席位"
-	_show_tactical_confirm("部署至【%s】 · %s" % [area._area_name, benefit_text])
+	_show_tactical_confirm("部署至【%s】 · %s" % [area._display_name, benefit_text])
 
 
 func _prepare_battlefield_move_confirm(target_area_idx: int) -> void:
 	var pl_data: Dictionary = GameDataManager.get_player_data(_local_player_id)
-	if IsEngaged.new().exec(_local_player_id):
+	if not pl_data.get("ignore_engagement_for_move", false) and IsEngaged.new().exec(_local_player_id):
 		_show_tactical_confirm("处于交战状态，无法移动", true)
 		return
-	var curr_area: BaseMapArea = AreaActionRules.current_area(pl_data)
-	if curr_area == null:
-		return
-	var current_idx: int = MapData.areas.find(curr_area)
-	if current_idx == -1:
-		return
-	var step_diff: int = target_area_idx - current_idx
-	if step_diff <= 0:
-		_show_tactical_confirm("移动只能沿单方向前进", true)
-		return
-	var target_area_name: String = MapData.areas[target_area_idx]._area_name
-	var cost: int = AreaActionRules.estimate_move_cost(pl_data, step_diff)
+	var view: Dictionary = _source.read_view()
+	var target: Dictionary = view.areas[target_area_idx]
+	var route: Dictionary = _source.read_actions().get("move_routes", {}).get(str(target.id), {})
+	if route.is_empty(): return
+	var target_area_name: String = target.name
+	var cost: int = route.cost
 	if not AreaActionRules.magic_enough_for_move(pl_data, cost):
 		_show_tactical_confirm("移动至【%s】\n所需资源：魔力 %d\n当前魔力不足" % [target_area_name, cost], true)
 		return
-	_pending_tactical_action = {"type": "move", "step_diff": step_diff, "target_area_idx": target_area_idx, "target_area_name": target_area_name}
+	_pending_tactical_action = {"type":"move", "area":target.id, "view_seq":view.seq, "route":route}
 	var cost_parts: Array[String] = []
 	if cost > 0:
 		cost_parts.append("魔力 %d" % cost)
@@ -5355,9 +5310,7 @@ func _bind_player_row(grp: Control, pid: int) -> void:
 	var player := _view_player_in(view, pid)
 	var played: Array = player.get("played_cards", [])
 	var who := grp.get_node("Who") as Control
-	var expanded := bool(grp.get_meta("expanded", false))
-	who.get_node("Avatar/CollapseHint").visible = expanded
-	who.tooltip_text = "点击头像收起牌堆" if expanded else "点击牌堆或头像展开"
+	PlayedLayout.sync_header(grp)
 	# 已启动的头像由卷轴自身裁切并随其移动，不在展开结束时重新显现。
 	var avatar := who.get_node("Avatar") as Control
 	_bind_field_avatar(avatar, player, "AvatarMana" if pid == _local_player_id else "AvatarGold3")
@@ -5685,9 +5638,6 @@ func _update_power_badges(rows = null) -> void:
 		if cards_box != null:
 			var blocked_right: float = maxf(av.position.x + av.size.x, badge.position.x + badge.size.x)
 			cards_box.position.x = blocked_right + maxf(who.size.y * PLAYED_SIDE_GAP_RATIO, PLAYED_SIDE_GAP_MIN)
-			var max_cards_w: float = maxf(1.0, (grp as Control).size.x - cards_box.position.x)
-			if cards_box.size.x > max_cards_w + 0.5:
-				cards_box.size.x = max_cards_w
 			# 判定用真实全局矩形：局部 position/size 推出来的关系不等于实际绘制矩形
 			# （Cards 是 ScrollContainer，局部量与实际矩形不同源）
 			if _fade_debug:
@@ -5798,57 +5748,6 @@ func _played_effect_top_padding() -> float:
 	return button.get_combined_minimum_size().y + float(button.get_meta("card_gap"))
 
 
-## 各玩家组按实际宽高装箱，每行整体居中；求解与最终布局共用这些矩形。
-func _packed_play_rows(units: Array[Vector2], card_h: float, avail_w: float, max_per_row: int, left_padding := 0.0) -> Array[Rect2]:
-	var side_gap := maxf(card_h * PLAYED_SIDE_GAP_RATIO, PLAYED_SIDE_GAP_MIN)
-	var result: Array[Rect2] = []
-	var line_start := 0
-	var cur_x := 0.0
-	var cur_y := 0.0
-	var line_h := 0.0
-	var remaining_rows := ceili(float(units.size()) / maxi(1, max_per_row))
-	var line_limit := ceili(float(units.size()) / maxi(1, remaining_rows))
-	var badge_outset := maxf(0.0, 1.0 - POWER_BADGE_INSET_RATIO) * 0.46 * PLAYED_AVATAR_W_RATIO
-	for unit in units:
-		var grp_w := card_h * (PLAYED_AVATAR_W_RATIO + badge_outset + unit.x) + side_gap + left_padding
-		if cur_x > 0.0 and (cur_x + grp_w > avail_w or result.size() - line_start >= line_limit):
-			var shift := maxf(0.0, (avail_w - cur_x + side_gap) * 0.5)
-			for j in range(line_start, result.size()):
-				result[j].position.x += shift
-			cur_y += line_h + card_h * PLAYED_ROW_GAP_RATIO
-			line_start = result.size()
-			remaining_rows = maxi(1, remaining_rows - 1)
-			line_limit = mini(maxi(1, max_per_row), ceili(float(units.size() - line_start) / remaining_rows))
-			cur_x = 0.0
-			line_h = 0.0
-		result.append(Rect2(Vector2(cur_x, cur_y), Vector2(grp_w, card_h * unit.y)))
-		line_h = maxf(line_h, card_h * unit.y)
-		cur_x += grp_w + side_gap
-	var shift := maxf(0.0, (avail_w - cur_x + side_gap) * 0.5)
-	for j in range(line_start, result.size()):
-		result[j].position.x += shift
-	return result
-
-## 同时检验全部组的宽高，求可用区域内最大的统一卡高。
-func _band_card_h(band: Rect2, units: Array[Vector2], max_per_row: int, card_aspect := 0.0) -> float:
-	if units.is_empty() or band.size.x <= 1.0 or band.size.y <= 1.0:
-		return 0.0
-	var low := 0.0
-	var high := band.size.y
-	for iteration in range(18):
-		var height := (low + high) * 0.5
-		var fits := true
-		var left_padding := _played_badge_left_padding(height * card_aspect) if card_aspect > 0.0 else 0.0
-		for placed in _packed_play_rows(units, height, band.size.x, max_per_row, left_padding):
-			if placed.end.x > band.size.x or placed.end.y > band.size.y:
-				fits = false
-				break
-		if fits:
-			low = height
-		else:
-			high = height
-	return low
-
 ## 尺寸变化带过渡：目标变了才重建 tween，避免每次刷新把动画重启
 ## 尺寸过渡
 func _tween_size(node: Control, target: Vector2, key: String, instant := false) -> void:
@@ -5885,12 +5784,7 @@ func _played_layout_bands(strip: Control, origin: Vector2, extent: Vector2) -> A
 	return HandAndFieldLayout.full_field_layout_bands(self, strip, origin, extent)
 
 
-## 取分栏与跨栏逐行布局中能容纳更大卡面的方案。
-func _solve_played_bands(bands: Array[Rect2], units: Array[Vector2], card_aspect := 0.0, max_per_row: int = 3) -> Dictionary:
-	return preload("res://scripts/game_scene/played_group_layout.gd").solve(self, bands, units, card_aspect, max_per_row)
-
-
-func _layout_play_groups(groups: Control) -> void:
+func _layout_play_groups(groups: ScrollContainer) -> void:
 	if groups == null:
 		return
 	# 可用矩形取滚动容器自身的尺寸；排容器是它内部唯一的 List
@@ -5898,86 +5792,48 @@ func _layout_play_groups(groups: Control) -> void:
 	if list == null:
 		return
 	var owner_strip := groups.get_parent().get_parent() as Control
-	var base_rect := _play_area_rect(owner_strip)
-	base_rect.size.y = maxf(1.0, owner_strip.size.y - PLAYED_AREA_MARGIN - base_rect.position.y)
-	var button_padding := _played_effect_top_padding()
-	var top_pad := minf(button_padding, maxf(0.0, base_rect.position.y))
-	groups.position = base_rect.position - Vector2(0, top_pad)
-	groups.size = base_rect.size + Vector2(0, top_pad)
-	if groups.size.x <= 1.0 or groups.size.y <= 1.0:
-		return
 	var rows: Array = []
 	for grp in list.get_children():
-		if grp is Control and grp.has_meta("player_id"):
+		if grp is Control and grp.has_meta("player_id") and grp.get_node("Cards/Row").get_child_count() > 0:
 			rows.append(grp)
 	if rows.is_empty():
+		groups.hide()
+		PlayedLayout.reset(groups)
 		return
-	var counts: Array[int] = []
-	var total_cards := 0
-	for grp in rows:
-		var n := ((grp as Control).get_node("Cards/Row") as Control).get_child_count()
-		counts.append(n)
-		total_cards += n
-	if total_cards == 0:
+	# 动画中由 Main 裁切与淡入淡出，不用半开的几何重排或重置战场滚动位置。
+	if not is_equal_approx(float(owner_strip.get_meta("open", 1.0)), 1.0):
+		groups.visible = groups.has_meta("layout_sig")
 		return
+	var base_rect := _play_area_rect(owner_strip)
+	base_rect.size.y = maxf(1.0, owner_strip.size.y - PLAYED_AREA_MARGIN - base_rect.position.y)
+	var top_pad := minf(_played_effect_top_padding(), maxf(0.0, base_rect.position.y))
+	groups.visible = base_rect.size.x > 1.0 and base_rect.size.y > 1.0
+	if not groups.visible: return
 	var aspect := _played_card_aspect(rows)
 	var row_count := rows.size()
-	var units: Array[Vector2] = []
-	for i in range(row_count):
-		var group := rows[i] as Control
-		var columns := maxi(1, int(group.get_meta("expanded_columns")))
-		var shown := mini(counts[i], columns)
-		var expanded_width := shown * aspect + maxi(0, shown - 1) * PLAYED_CARD_GAP_RATIO
-		var card_rows := ceili(float(counts[i]) / columns)
-		var visible_rows := mini(card_rows, maxi(1, int(group.get_meta("expanded_visible_rows"))))
-		var expanded_height := visible_rows + maxi(0, visible_rows - 1) * PLAYED_ROW_GAP_RATIO
-		if bool(group.get_meta("expanded", false)):
-			units.append(Vector2(expanded_width, expanded_height))
-		else:
-			var stack_width := aspect + maxf(0.0, counts[i] - 1) * _played_step_ratio(group, counts[i], aspect)
-			var reserve := clampf(float(group.get_meta("collapsed_reserve_ratio")), 0.0, 1.0)
-			units.append(Vector2(lerpf(stack_width, expanded_width, reserve), 1.0 + minf(1.0, expanded_height - 1.0) * reserve))
-	var bands := _played_layout_bands(owner_strip, groups.global_position + Vector2(0, top_pad), base_rect.size)
-	groups.clip_contents = true
-	list.clip_contents = true
-	var max_per_row := maxi(1, int(groups.get_meta("max_groups_per_row")))
-	# 缓存必须包含预留空间与展开行数；换行也会改变统一尺寸。
-	var sig := "%s|%d|%d|%s" % [str(bands), row_count, max_per_row, top_pad]
-	for i in range(row_count):
-		sig += ",%d:%d:%s" % [counts[i], 1 if (rows[i] as Control).has_meta("shown") else 0, str(units[i])]
-	if str(groups.get_meta("layout_sig", "")) == sig:
-		return
-	groups.set_meta("layout_sig", sig)
-	var solution := _solve_played_bands(bands, units, aspect, max_per_row)
-	var placements: Array[Rect2] = solution.placements
-	if placements.size() != row_count:
-		return
-	groups.set_meta("layout_bands", bands)
-	groups.set_meta("layout_band_counts", solution.counts)
-	var card_h: float = solution.height
-	var card_w := card_h * aspect
-	var badge_left_padding := _played_badge_left_padding(card_w)
-	var avatar_w := card_h * PLAYED_AVATAR_W_RATIO
-	var side_gap := maxf(card_h * PLAYED_SIDE_GAP_RATIO, PLAYED_SIDE_GAP_MIN)
-	var row_gap := card_h * PLAYED_ROW_GAP_RATIO
-	var widest := 0.0
-	var used_h := 0.0
+	var bands := _played_layout_bands(owner_strip, owner_strip.global_position + base_rect.position, base_rect.size)
+	var plan := PlayedLayout.arrange(self, groups, rows, bands, base_rect, aspect, top_pad)
+	if plan.is_empty(): return
 	for i in range(row_count):
 		var grp := rows[i] as Control
-		var n: int = counts[i]
+		var placed: Rect2 = plan.placements[i]
+		var spec: Dictionary = plan.specs[i]
+		# 只有可发动效果的组需要卡顶命中区，否则透明留白会挡住上一排。
+		var button_padding: float = spec.pad
+		var card_h: float = spec.height
+		var card_w := card_h * aspect
+		var avatar_w := card_h * PLAYED_AVATAR_W_RATIO
+		var badge_left_padding := _played_badge_left_padding(card_w)
+		var n: int = spec.count
 		# 还没露面的组整帧保持不可见（布局每帧都会跑，比等下一次绑定更及时）
 		if not grp.has_meta("shown") and not _slot_battlefield_open(grp):
 			grp.modulate.a = 0.0
 		grp.set_meta("laid_out", true)
 		var settling: bool = not grp.has_meta("shown")
 		var step := card_h * _played_step_ratio(grp, n, aspect)
-		var cards_width := card_h * units[i].x + badge_left_padding
-		var group_height := card_h * units[i].y
-		var grp_w := placements[i].size.x
-		var x := placements[i].position.x
-		var y := placements[i].position.y + top_pad
-		used_h = maxf(used_h, y + group_height)
-		widest = maxf(widest, x + grp_w)
+		var cards_width: float = spec.width * card_h + badge_left_padding
+		var group_height := placed.size.y
+		var grp_w := placed.size.x
 
 		var who := grp.get_node("Who") as Control
 		var cards_box := grp.get_node("Cards") as Control
@@ -5985,6 +5841,7 @@ func _layout_play_groups(groups: Control) -> void:
 		var deco := grp.get_node_or_null("DecoBar") as Control
 		# 装饰承接条：从头像区域延伸至牌区末尾，位于牌与头像后方，不接收鼠标
 		if deco != null:
+			deco.custom_minimum_size = Vector2.ZERO
 			deco.position = Vector2(0.0, (card_h - card_h * PLAYED_DECO_H_RATIO) * 0.5)
 			deco.size = Vector2(grp_w, card_h * PLAYED_DECO_H_RATIO)
 			deco.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -6013,17 +5870,16 @@ func _layout_play_groups(groups: Control) -> void:
 		var total_lbl := who.get_node_or_null("Total/Text") as Label
 		if total_lbl != null:
 			total_lbl.add_theme_font_size_override("font_size", clampi(int(card_h * 0.20), 9, 20))
-		var av_cur_right: float = (av.position.x + av.size.x) if av != null else avatar_w
-		var badge_cur_right: float = (total_badge.position.x + total_badge.size.x) if total_badge != null else 0.0
-		var blocked_right: float = maxf(avatar_w if settling else av_cur_right, badge_cur_right)
-		cards_box.position = Vector2(blocked_right + side_gap, -button_padding)
-		var fitted_cards_w: float = maxf(1.0, minf(cards_width, grp_w - cards_box.position.x))
-		_tween_size(cards_box, Vector2(fitted_cards_w, group_height + button_padding), "lay_cards", settling)
-		var columns := maxi(1, int(grp.get_meta("expanded_columns")))
-		var expanded := bool(grp.get_meta("expanded", false))
+		# 牌、滚动视口与行使用同一目标宽度。过渡中的头像只影响视口位置。
+		if settling: cards_box.position.x = grp_w - cards_width
+		cards_box.position.y = -button_padding
+		_tween_size(cards_box, Vector2(cards_width, group_height + button_padding), "lay_cards", settling)
+		var columns: int = spec.columns
+		var expanded: bool = spec.expanded
+		var row_gap: float = spec.gap
 		var content_rows := ceili(float(n) / columns) if expanded else 1
 		var content_height := content_rows * card_h + maxi(0, content_rows - 1) * row_gap
-		cards_row.custom_minimum_size = Vector2(fitted_cards_w, button_padding + maxf(group_height, content_height))
+		cards_row.custom_minimum_size = Vector2(cards_width, button_padding + maxf(group_height, content_height))
 		cards_row.size = cards_row.custom_minimum_size
 		for k in range(n):
 			var slot := cards_row.get_child(k) as Control
@@ -6031,7 +5887,7 @@ func _layout_play_groups(groups: Control) -> void:
 			var card_row := k / columns if expanded else 0
 			var row_cards := mini(columns, n - card_row * columns) if expanded else n
 			var row_width := card_w + maxi(0, row_cards - 1) * step
-			var slot_pos := Vector2(badge_left_padding + maxf(0.0, (fitted_cards_w - badge_left_padding - row_width) * 0.5) + column * step, button_padding + card_row * (card_h + row_gap))
+			var slot_pos := Vector2(badge_left_padding + maxf(0.0, (cards_width - badge_left_padding - row_width) * 0.5) + column * step, button_padding + card_row * (card_h + row_gap))
 			_tween_vec(slot, &"position", slot_pos, "lay_slot_pos", settling)
 			var target_size := Vector2(card_w, card_h)
 			_play_card_target_size = target_size
@@ -6054,8 +5910,7 @@ func _layout_play_groups(groups: Control) -> void:
 					tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 					tw.tween_property(slot, "size", target_size, FLY_SECONDS)
 					slot.set_meta("layout_size_tween", tw)
-		_tween_vec(grp, &"position", Vector2(x, y), "lay_grp_pos", settling)
+		_tween_vec(grp, &"position", placed.position, "lay_grp_pos", settling)
 		grp.custom_minimum_size = Vector2.ZERO
 		_tween_size(grp, Vector2(grp_w, group_height), "lay_grp", settling)
 	_update_power_badges(rows)
-	list.custom_minimum_size = Vector2(maxf(groups.size.x, widest), maxf(groups.size.y, used_h))

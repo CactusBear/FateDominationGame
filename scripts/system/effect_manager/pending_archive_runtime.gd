@@ -43,7 +43,9 @@ static func capture(rt) -> Dictionary:
 	var share = origin.get("share_variables", true)
 	if not share is bool: return _unsupported("变量共享声明无效")
 	var checkpoint = rt.guard_transactions.get(choice)
-	if checkpoint == null or checkpoint.get_script() != Checkpoint or checkpoint.settled or checkpoint.ready or checkpoint.undo_token != -1:
+	if checkpoint == null or checkpoint.get_script() != Checkpoint or checkpoint.settled:
+		return _unsupported("事务无效、已结算或含撤回标记")
+	if (checkpoint.ready or checkpoint.undo_token != -1) and not _flow_choice_boundary(rt, choice, checkpoint.root):
 		return _unsupported("事务无效、已结算或含撤回标记")
 	if not checkpoint._source_is_current() or not checkpoint.root is BaseEffect:
 		return _unsupported("事务根来源失效")
@@ -85,6 +87,17 @@ static func capture(rt) -> Dictionary:
 	var checked := preload("res://scripts/match/replay_waiting_state.gd").validate_single_parent(state, mode)
 	if not checked.ok: return _unsupported(checked.error)
 	return {"kind":"single_parent","transaction":transaction,"mode":mode,"state":state}
+
+
+# 流程根在等待前只创建请求。续局可从这个边界开始新的答复事务。
+static func _flow_choice_boundary(rt, choice: BaseEffect, root: BaseEffect) -> bool:
+	if root == null or not GameProgress.phase_flow_pending.get("waiting", false): return false
+	if root.from != null or root._name != "progress:ask_player_option" or choice._name != "progress:ask_player_option_choice": return false
+	var parent: Dictionary = rt.pub["_paused_runs"].get(choice, {})
+	var run: Dictionary = parent.get("run", {})
+	var funcs: Array = run.get("funcs", [])
+	return is_same(run.get("effect"), root) and run.get("index") == 1 and funcs.size() == 1 \
+		and funcs[0]._name == "ask_player_option"
 
 static func install(rt, desc:Dictionary, context) -> String:
 	if not Thread.is_main_thread() or AtomicDomain.current_frame().status == "COMPLETED" or AtomicDomain.publication_is_open(): return "当前执行域不允许安装待答事务"

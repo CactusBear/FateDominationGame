@@ -151,7 +151,7 @@ static func begin_selected_match(s) -> bool:
 		if s.room.revision != revision or s.room.phase != "selecting" or s.data_revision != approved_revision: return false
 		if not s.transport.keep_alive(): return false
 		return not s._begin_cancelled and not s._restore_failed_closed and s._host and not s.management_paused and s.room == original_room and s.match_authority == authority and s.selection == original_selection and s.room.revision == revision and s.room.phase == "selecting" and s.data_revision == approved_revision
-	var accepted:bool = authority.start(original_selection, s.room.settings.get("runtime_guard", {}), s.new_archive_path(), maintenance)
+	var accepted:bool = authority.start(original_selection, s.room.settings.get("runtime_guard", {}), s.new_archive_path(), maintenance, s.room.settings.get("game_mode", "standard"))
 	s._begin_in_progress = false
 	if s._begin_cancelled:
 		accepted = false
@@ -205,12 +205,20 @@ static func restore_match_source(s, source:String, crash_recovery:bool) -> bool:
 		s.error = "这次没有找到存档使用的游戏内容，无法继续。原存档没有改变。"
 		return false
 	var approved_files:Array = approved.snapshot.files.duplicate(true)
-	if not preload("res://scripts/net/session/archive_rule_manifest.gd").matches_header(parsed.header,approved_files):
+	if not preload("res://scripts/net/session/archive_rule_manifest.gd").matches_header(parsed.header,approved_files,parsed.files):
 		s.error = "恢复存档与已采用数据快照不一致"
 		return false
 	var fixed_root:String = LoadHelper.get_data_dir()
-	if not preload("res://scripts/net/validation/room_data_validator.gd").new().validate(fixed_root, approved_files):
-		s.error = "已采用固定数据副本校验失败"
+	var choice = parsed.header.get("match_choice", preload("res://scripts/system/global/default_match_rules.gd").IDENTITY)
+	if not choice is Dictionary or not choice.get("mode") is String:
+		s.error = "恢复存档对局模式无效"
+		return false
+	if crash_recovery and (choice.mode != s.room.settings.get("game_mode", "standard") or choice.get("selection", s.room.settings.selection_mode) != s.room.settings.selection_mode):
+		s.error = "自动恢复存档与房间批准模式不一致"
+		return false
+	var validator := RoomDataValidator.new()
+	if not validator.validate(fixed_root, approved_files, choice.mode, parsed.header.players.size(), choice):
+		s.error = "已采用固定数据副本校验失败：" + "\n".join(validator.errors)
 		return false
 	var previous_environment:Dictionary = s.ContentEnvironmentScope.install(LoadHelper.session_data_dir, LoadGame.stored_jsons_path)
 	var original_room = s.room
@@ -284,6 +292,10 @@ static func restore_match_source(s, source:String, crash_recovery:bool) -> bool:
 	s._clear_match_views()
 	s.require_room_data = true
 	s._rules_revision = s.data_revision + 1
+	var selected: Dictionary = validator.selected_mode
+	s.room.previous_settings.clear()
+	s.room.settings.merge({"game_mode":selected.mode.id, "selection_mode":selected.mode.selection,
+		"minimum":int(selected.mode.players.min), "capacity":int(selected.mode.players.max)}, true)
 	s.room.phase = "restoring"
 	s._commit_room_files(files, assets, false)
 	var committed_snapshot:Dictionary = s.room.snapshot().duplicate(true)

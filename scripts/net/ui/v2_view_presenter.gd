@@ -16,8 +16,6 @@ var _inheritance_switch_pending: bool = false
 var _browse_observer: int = -2
 
 var _game_over_presented: bool = false
-var _area_submitted_seq: int = -1
-var _area_request_sequence: int = 0
 
 func _init(target: Control, source) -> void:
 	board = target
@@ -46,7 +44,6 @@ func _init(target: Control, source) -> void:
 	board.get_node("NetworkChoices/Guard/Margin/Row/RestartChoices/Cancel").pressed.connect(_cancel_restart_choices)
 	board.get_node("NetworkChoices/ConnectionWait/Margin/Row/Reconnect").pressed.connect(_reconnect)
 	session.request_rejected.connect(_guard_rejected)
-	session.request_rejected.connect(_area_rejected)
 	session.rejected.connect(_inheritance_rejected)
 	session.inheritance_ticket_received.connect(_inheritance_ticket_received)
 	board.get_node("NetworkChoices/ConnectionWait/Margin/Row/InheritIdentity").pressed.connect(_open_identity_inheritance)
@@ -171,8 +168,6 @@ func refresh() -> void:
 	var observer: int = int(view.get("observer", -1))
 	if observer != _browse_observer:
 		_invalidate_area_confirmation(-1)
-		_area_submitted_seq = -1
-		_area_request_sequence = 0
 		_browse_observer = observer
 		_game_over_presented = false
 		board._game_over_shown = false
@@ -183,8 +178,6 @@ func refresh() -> void:
 		board._on_close_opponent_drawer_pressed()
 		board.get_node("Board").hide()
 	_invalidate_area_confirmation(int(view.get("seq", -1)))
-	if int(view.get("seq", -1)) != _area_submitted_seq:
-		_area_submitted_seq = -1
 	_refresh_guard(view.get("seq", -1))
 	_refresh_connection_wait()
 	board.get_node("IdentityInheritancePanel").refresh_context()
@@ -442,8 +435,6 @@ func release() -> void:
 	if choices.get_node("Cancel").pressed.is_connected(_cancel_restart_choices): choices.get_node("Cancel").pressed.disconnect(_cancel_restart_choices)
 	if session.request_rejected.is_connected(_guard_rejected):
 		session.request_rejected.disconnect(_guard_rejected)
-	if session.request_rejected.is_connected(_area_rejected):
-		session.request_rejected.disconnect(_area_rejected)
 	selection.bind_session(null)
 	if selection.changed.is_connected(_selection_changed):
 		selection.changed.disconnect(_selection_changed)
@@ -533,13 +524,7 @@ func _bind_hand() -> void:
 	board._update_held_cards(0.0)
 
 func default_area_index() -> int:
-	var view: Dictionary = session.read_match()
-	for i in view.get("areas", []).size():
-		for location in view.areas[i].locations:
-			if location.players.has(view.observer):
-				return i
-	var fallback:int = MapData.areas.find(MapData.magic_workshop)
-	return fallback if fallback >= 0 and fallback < view.get("areas", []).size() else -1
+	return preload("res://scripts/match/map_view.gd").focus(session.read_match())
 
 func area_input(event: InputEvent, strip: Control) -> void:
 	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
@@ -549,40 +534,15 @@ func area_input(event: InputEvent, strip: Control) -> void:
 	if board.get_node("NetworkChoices/Panel").choose_area(area_id):
 		strip.accept_event()
 		return
-	if not input_available() or _area_submitted_seq == int(session.read_match().get("seq", -1)): return
-	if session.read_actions().get("deploy_areas", []).has(area_id):
+	if not input_available() or not board._battle_command_input_available(): return
+	var actions: Dictionary = session.read_actions()
+	if actions.get("deploy_areas", []).has(area_id):
 		board._pending_tactical_action = {"type": "deploy", "area": area_id, "view_seq": _sequence}
 		board._show_tactical_confirm("部署至【%s】" % strip.get_meta("area_name", ""))
 		strip.accept_event()
-	elif session.read_actions().get("move_areas", []).has(area_id):
-		var cost = session.read_actions().get("move_costs", {}).get(str(area_id))
-		if cost == null:
-			return
-		board._pending_tactical_action = {"type": "move", "area": area_id, "view_seq": _sequence}
-		board._show_tactical_confirm("移动至【%s】\n魔力消耗 %s" % [strip.get_meta("area_name", ""), cost])
+	elif actions.get("move_areas", []).has(area_id):
+		preload("res://scripts/game_scene/battle_io/route_picker.gd").open(board, session.read_match(), actions, area_id)
 		strip.accept_event()
-
-func confirm_area(action: Dictionary) -> void:
-	if action.get("type") not in ["deploy", "move"]:
-		return
-	var current_seq: int = int(session.read_match().get("seq", -1))
-	if current_seq < 0 or action.get("view_seq", -1) != current_seq:
-		_invalidate_area_confirmation(current_seq)
-		board._say("局面已更新，请重新选择战区并确认")
-		return
-	if not input_available() or _area_submitted_seq == current_seq:
-		return
-	var targets: String = "deploy_areas" if action.type == "deploy" else "move_areas"
-	if not session.read_actions().get(targets, []).has(action.get("area")):
-		return
-	_area_submitted_seq = current_seq
-	_area_request_sequence = 0
-	var result: Error = session.request("match_command", {"view_seq": action.view_seq, "command": action.type, "params": {"area": action.area}}, _register_area_request)
-	if result != OK:
-		_area_submitted_seq = -1
-		_area_request_sequence = 0
-		board._say("战区请求未发送：" + error_string(result))
-	# OK 仅表示发送；位置、费用与成功展示必须等待权威快照。
 
 func _invalidate_area_confirmation(current_seq: int) -> void:
 	var action: Dictionary = board._pending_tactical_action
@@ -594,15 +554,6 @@ func _invalidate_area_confirmation(current_seq: int) -> void:
 	board._tactical_confirm.hide()
 	board._say("局面已更新，请重新选择战区并确认")
 
-func _register_area_request(sequence: int) -> void:
-	_area_request_sequence = sequence
-
-func _area_rejected(sequence: int, reason: String) -> void:
-	if sequence <= 0 or sequence != _area_request_sequence:
-		return
-	_area_request_sequence = 0
-	_area_submitted_seq = -1
-	board._say("战区请求被拒绝：" + reason)
 
 func played_card_live(slot: Control) -> bool:
 	return _mine.get("played_cards", []).any(func(card): return card.id == slot.get_meta("card", {}).get("id"))

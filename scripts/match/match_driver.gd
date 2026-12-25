@@ -6,6 +6,7 @@ const Seats = preload("res://scripts/match/seat_controller.gd")
 const EffectPlanner = preload("res://scripts/system/ai/effect_planner.gd")
 const BotWorker = preload("res://scripts/system/ai/bot_worker.gd")
 const BotJobBridge = preload("res://scripts/system/ai/bot_job_bridge.gd")
+const BotMovePlanner = preload("res://scripts/system/ai/bot_move_planner.gd")
 const GroupSearchRef = preload("res://scripts/system/ai/group_search.gd")
 
 signal state_changed
@@ -80,6 +81,10 @@ func source_is_current() -> bool:
 
 func take_action_prereq(bot_id: int) -> Dictionary:
 	return BotJobBridge.take_next_action_prereq(_bot(), bot_id)
+
+func take_action_move(bot_id: int) -> Dictionary:
+	if ai_fast_mode or not _source_is_current(): return {}
+	return BotMovePlanner.choose_move(bot_id, source_context)
 
 func remember_effect_force(effect: BaseEffect, force: bool) -> void:
 	if effect != null:
@@ -172,6 +177,13 @@ func step(delta: float) -> bool:
 					clear_effect_force(prereq.effect)
 					_bot().resolve_active_effect(prereq.effect, pid)
 				return true
+			var move_intent: Dictionary = take_action_move(pid)
+			if not move_intent.is_empty():
+				BotMovePlanner.mark_attempted(pid)
+				var outcome: Variant = MatchCommands.new().move(move_intent, pid, source_context)
+				if BotMovePlanner.move_succeeded(outcome, data, move_intent):
+					refresh_all_ui()
+					return true
 			if start_ai_regular_play(pid):
 				return false
 		run_bot_turn(pid)

@@ -32,12 +32,17 @@ var _pinned: Array = []
 var _receiver
 var _cache
 var _cache_root:String = ""
+var _revision := 0
 
-func begin(session, files: Array, destination: String) -> bool:
+func begin(session, destination: String) -> bool:
 	cancel()
 	complete = false
 	error = ""
 	completed_files = 0
+	if not session.content_approved():
+		return _fail("请等待房间批准当前清单后再同步")
+	_revision = session.data_revision
+	var files: Array = session.room_files
 	if not is_finite(timeout_seconds) or timeout_seconds <= 0:
 		return _fail("文件同步超时预算无效")
 	if DirAccess.dir_exists_absolute(destination) or FileAccess.file_exists(destination):
@@ -69,6 +74,9 @@ func begin(session, files: Array, destination: String) -> bool:
 
 func poll() -> void:
 	if not running:
+		return
+	if _session.data_revision != _revision or not _session.content_approved():
+		_fail("房间内容批准已变化，请重新同步")
 		return
 	if not is_finite(timeout_seconds) or timeout_seconds <= 0:
 		_fail("文件同步超时预算无效")
@@ -132,6 +140,18 @@ func poll() -> void:
 	complete = true
 	running = false
 	_release_pins()
+
+func install_and_confirm() -> bool:
+	if not complete or _session == null or _session.data_revision != _revision or not _session.content_approved():
+		return _fail("同步未完成或房间批准版本已变化")
+	var session = _session
+	var revision := _revision
+	if not session.install_room_assets(_destination): return _fail(session.error)
+	# 安装发出 changed 信号，期间可能取消同步或切换房间。
+	if _session != session or _revision != revision: return false
+	if session.request("data_ack", {"revision":revision}) != OK:
+		return _fail("未能确认房间内容，请重新同步")
+	return true
 
 func cancel() -> void:
 	if assembler.running:

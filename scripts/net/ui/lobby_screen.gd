@@ -13,7 +13,7 @@ var _synced_revision: int = 0
 var room_data_directory: String = ""
 var _local_data_root: String = ""
 var modes: Array = []
-var _local_modes:Array = []
+var game_modes = preload("res://scripts/net/ui/lobby_game_modes.gd").new()
 var _ready_state := false
 var _owner := false
 var _selected_member: int = 0
@@ -103,7 +103,7 @@ func _ready() -> void:
 	%Members.item_selected.connect(_select_member)
 	%Transfer.pressed.connect(func(): session.request("transfer", {"target": _selected_member}))
 	%Kick.pressed.connect(func(): session.request("kick", {"target": _selected_member}))
-	mode.item_selected.connect(_mode_changed)
+	mode.item_selected.connect(func(_i): game_modes.refresh_capacity(self))
 	ai.value_changed.connect(_ai_changed)
 	%Guard/Fields/Apply.pressed.connect(_apply_guard_config)
 	%Simulation/Apply.pressed.connect(_apply_simulation_config)
@@ -112,19 +112,7 @@ func _ready() -> void:
 	%P2P/Buttons/Invite.pressed.connect(_new_invite)
 	%P2P/Buttons/Apply.pressed.connect(_apply_answer)
 	%P2P/Buttons/Copy.pressed.connect(func(): if not %P2P/Output.text.is_empty(): DisplayServer.clipboard_set(%P2P/Output.text))
-	var file := FileAccess.open(LoadHelper.get_data_dir().path_join("selection_modes.json"), FileAccess.READ)
-	if file == null:
-		status.text = "无法读取选人模式"
-		return
-	var declared = JSON.parse_string(file.get_as_text())
-	if not declared is Dictionary or not declared.get("modes") is Array:
-		status.text = "选人模式数据无效"
-		return
-	modes = declared.modes
-	_local_modes = modes.duplicate(true)
-	for item in modes:
-		mode.add_item(str(item.get("name", "")))
-	_mode_changed(0)
+	game_modes.setup(self)
 	add_child(_service_picker)
 	_service_picker.setup(%P2P/Signaling/Server,%P2P/Signaling/Room,%Connection/Address,%Connection/Port)
 	_service_picker.connection_approved.connect(func(j:bool): if %Protocol/NetworkMode.selected==3: (_join() if j else _host()))
@@ -151,16 +139,15 @@ func _process(delta: float) -> void:
 			%P2P/Output.text = code
 		elif not _p2p.error.is_empty():
 			status.text = _p2p.error
-	if not session._host and session.view.get("phase") == "restoring" and not session.room_files.is_empty() and session.data_revision > 0 and _auto_sync_revision != session.data_revision and not _data_sync.running:
+	if not session._host and session.view.get("phase") == "restoring" and approved_revision() > 0 and _auto_sync_revision != session.data_revision and not _data_sync.running:
 		_auto_sync_revision = session.data_revision
 		_sync_data()
 	if _data_sync.running:
 		_data_sync.poll()
 		status.text = "正在同步房间数据：%d / %d" % [_data_sync.completed_files, session.room_files.size()]
 		if not _data_sync.running:
-			if _data_sync.complete and _sync_revision == session.data_revision and session.install_room_assets(room_data_directory):
+			if _data_sync.complete and _data_sync.install_and_confirm():
 				_synced_revision = _sync_revision
-				session.request("data_ack", {"revision": _sync_revision})
 				status.text = "房间数据同步完成"
 			else:
 				if _data_sync.error.is_empty():
@@ -174,25 +161,18 @@ func _process(delta: float) -> void:
 
 func _sync_data() -> void:
 	# 当前点击不影响后台内容检查任务。
-	if session._host or session.data_revision <= 0 or _data_sync.running or _synced_revision == session.data_revision:
+	if session._host or approved_revision() <= 0 or _data_sync.running or _synced_revision == session.data_revision:
 		return
 	_sync_revision = session.data_revision
 	room_data_directory = "user://rooms/%s/data" % str(Time.get_ticks_usec())
 	_data_sync.local_roots = [LoadHelper.get_data_dir()]
-	if not _data_sync.begin(session, session.room_files, room_data_directory):
+	if not _data_sync.begin(session, room_data_directory):
 		status.text = _data_sync.error
 	_refresh()
 
-func _capacity() -> int:
-	if not session.view.is_empty(): return int(session.view.get("settings", {}).get("capacity", 0))
-	if mode.selected < 0 or mode.selected >= modes.size():
-		return 0
-	var declared: Dictionary = modes[mode.selected]
-	var rules = load(str(declared.script)).new()
-	return rules.capacity(GameStart.get_masters_can_use(), GameStart.get_servants_can_use(), declared)
-
 func _network_mode_changed(index: int) -> void:
 	var server := index == 1
+	game_modes.show_creation(self, server)
 	var p2p := index in [2, 3]
 	var signaling := index == 3
 	%Protocol/RoomName.visible = server
@@ -298,9 +278,6 @@ func _initialize_local_owner() -> void:
 	# worker 自行配置选人并发布过滤快照；UI 不再执行或发布权威状态。
 	_owner = true
 
-func _mode_changed(_index: int) -> void:
-	ai.max_value = maxi(0, _capacity() - 1)
-
 func _read_guard_config() -> Dictionary:
 	return Forms.read_guard_config(self)
 
@@ -351,11 +328,8 @@ func _host() -> void:
 		status.text = simulation.error
 		return
 	_reset_data_sync()
-	var capacity := _capacity()
-	if capacity <= 0:
-		status.text = "当前数据无法创建房间"
-		return
-	var settings := {"capacity": capacity, "minimum": 1, "selection_mode": str(modes[mode.selected].id), "ai_count": int(ai.value), "spectator_limit": capacity}
+	var settings:Dictionary = game_modes.creation_settings(self)
+	if settings.is_empty(): return
 	settings["runtime_guard"] = budget.config
 	settings.merge(simulation.config)
 	# 本机部署必须先于 LAN/P2P 主机创建；切模式重开前先释放旧大厅连接。
@@ -401,7 +375,7 @@ func _show_room_data() -> void:
 	if session.view.get("phase") != "lobby" or (session._host and not _owner):
 		return
 	if not $RoomDataPanel._preparing and not $RoomDataPanel._validation.running and not $RoomDataPanel._server_pending and not $RoomDataPanel._awaiting_risk_confirmation:
-		$RoomDataPanel.configure(session, _local_data_root if session._host else LoadHelper.get_data_dir(), modes[mode.selected])
+		$RoomDataPanel.configure(session, _local_data_root if session._host else LoadHelper.get_data_dir(), game_modes.selection_config(self))
 	$RoomDataPanel.popup_centered()
 
 func _prepare_archive_restore() -> void:
@@ -479,6 +453,9 @@ func _ready_clicked() -> void:
 	_ready_state = not _ready_state
 	session.request("ready", {"ready": _ready_state})
 
+func approved_revision() -> int:
+	return session.data_revision if session.content_approved() else 0
+
 func _local_content_ready() -> bool:
 	for member in session.view.get("members", []):
 		if member.id == session.peer_id(): return member.get("data_synced", false)
@@ -487,7 +464,7 @@ func _local_content_ready() -> bool:
 func _start_block_reason() -> String:
 	var view:Dictionary = session.view
 	if view.is_empty(): return "请先创建或加入房间"
-	if session.data_revision <= 0: return "房主需先打开本局内容，检查并采用所选内容"
+	if approved_revision() <= 0: return "房主需先打开本局内容，校验并采用所选内容"
 	if _data_sync.running: return "正在自动准备本局内容，完成后才能准备" if _owner else "正在下载本局内容，完成后才能准备"
 	if _sync_revision == session.data_revision and not _data_sync.error.is_empty():
 		return ("本局内容自动准备失败：" if _owner else "本局内容下载失败：") + _data_sync.error + ("\n修正问题后点击重试准备本局内容" if _owner else "\n修正问题后可重新点击下载，未完成前不能准备")

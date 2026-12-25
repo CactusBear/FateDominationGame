@@ -5,6 +5,6 @@ extends RefCounted
 func exec(area_name:String):
 
 	for area:BaseMapArea in MapData.areas:
-		if area._area_name == area_name:
+		if area.matches_reference(area_name):
 			return area
 	return null

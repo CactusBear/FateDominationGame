@@ -1,7 +1,7 @@
 class_name Move
 extends RefCounted
 
-func exec(move_num:BaseNumber, player_id:int = -1, ignore_limit:bool = false, ignore_battle:bool = false, context:Variant = null):
+func exec(move_num:BaseNumber, player_id:int = -1, ignore_limit:bool = false, ignore_battle:bool = false, context:Variant = null, edges:Array = []):
 	# 显式旧句柄不能被当前帧洗票；缺省只继承执行器已验的原函数帧。
 	context = RegisterObjectEffects.captured_context(context)
 	if not RegisterObjectEffects.source_is_current(context):
@@ -27,11 +27,14 @@ func exec(move_num:BaseNumber, player_id:int = -1, ignore_limit:bool = false, ig
 		return
 	if not _origin_is_current(origin, magic, player_data.get("location")):
 		return null
-	var route_cost = MoveLocation.compute_route_cost(player_data, move_num)
-	if route_cost != null and not player_data.get("is_magic_immune", false) and magic.number < float(route_cost):
+	var route := MoveLocation.Route.by_steps(player_data, move_num, edges)
+	if not route.ok:
+		EffectManager.push_message(route.error, player_id)
+		return null
+	if not AreaActionRules.magic_enough_for_move(player_data, route.cost):
 		EffectManager.push_message("魔力不足，无法移动", player_id)
 		return null
-	var cost = MoveLocation.new().exec(move_num, player_id, ignore_limit, context)
+	var cost = MoveLocation.place(origin, route, ignore_limit)
 	# MoveLocation 仍真落位；这里只拒绝失效尾部，不伪装成可回滚事务。
 	if cost == null:
 		return null

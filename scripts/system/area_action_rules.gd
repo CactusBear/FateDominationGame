@@ -9,21 +9,8 @@ static func current_area(pl_data: Dictionary) -> BaseMapArea:
 	return loc.get_from() as BaseMapArea
 
 
-static func estimate_move_cost(pl_data: Dictionary, step_diff: int) -> int:
-	var area := current_area(pl_data)
-	if area == null:
-		return 0
-	var total_cost: int = 0
-	var step_discount: int = MoveLocation.step_cost_discount(pl_data)
-	for n in range(step_diff):
-		if area._linked_map_area == null:
-			break
-		total_cost += maxi(0, (area._move_cost as BaseNumber).number - step_discount)
-		area = area._linked_map_area
-	if current_area(pl_data) == MapData.magic_workshop:
-		var discount: int = (pl_data.get("move_cost_discount_from_workshop", BaseNumber.new(0)) as BaseNumber).number
-		total_cost = max(0, total_cost - discount)
-	return total_cost
+static func estimate_move_cost(pl_data: Dictionary, step_diff: int) -> Variant:
+	return MoveLocation.compute_route_cost(pl_data, BaseNumber.new(step_diff))
 
 
 static func magic_enough_for_move(pl_data: Dictionary, cost: int) -> bool:
@@ -68,6 +55,8 @@ static func block_reason(player_id: int, target_area_idx: int, context:Variant =
 			var origin_name: String = origin_area._area_name if origin_area != null else ""
 			if not allowed.has(origin_name):
 				return "当前战区【%s】不是合法的出发地" % origin_name
+		if spec.get("forbidden_target_areas", []).has(target_area._area_name):
+			return "无法移动至【%s】" % target_area._display_name
 		var lock_reason: String = move_lock_reason(trigger_id, target_area, source)
 		if lock_reason != "":
 			return lock_reason
@@ -87,33 +76,32 @@ static func block_reason(player_id: int, target_area_idx: int, context:Variant =
 		return ""
 	if not GameProgress.is_phase_for(player_id, "action"):
 		return "当前是%s，不能部署或移动" % phase_shown_name(phase_name)
-	#交战判定与引擎共用同一个查询：与对手同处一处会发生战斗的战场时不能常规移动
-	if IsEngaged.new().exec(player_id):
-		return "处于交战状态，无法移动"
-	var curr_area := current_area(pl_data)
-	if curr_area == null:
-		return "你还没有部署到任何战区"
-	var current_idx: int = MapData.areas.find(curr_area)
-	if current_idx == -1:
-		return "你当前的位置不在任何战区上"
-	var step_diff: int = target_area_idx - current_idx
-	if step_diff <= 0:
-		return "移动只能沿单方向前进"
-	#落点判据与真正的移动(MoveLocation)共用同一份规则：区域不可移入、或常规落点已满，
-	#这里就判为不可操作——既不亮金色提示，点击时也能直接给出原因
-	var target_area: BaseMapArea = MapData.areas[target_area_idx]
-	var move_lock: String = move_lock_reason(player_id, target_area, source)
-	if move_lock != "":
-		return move_lock
-	if target_area == MapData.scout and GetMoveTargetLocation.new().exec(target_area) == null:
-		return "侦查先锋位已被占用"
-	if target_area._can_move_to == false:
-		return "无法移动至【%s】" % target_area._area_name
-	if GetMoveTargetLocation.new().exec(target_area) == null:
-		return "【%s】的常规落点已满" % target_area._area_name
-	if !magic_enough_for_move(pl_data, estimate_move_cost(pl_data, step_diff)):
-		return "魔力不足，无法移动至【%s】" % target_area._area_name
-	return ""
+	return move_quote(player_id, MapData.areas[target_area_idx], source).error
+
+
+static func move_quote(player_id:int, target_area:BaseMapArea, context:Variant, edges:Array = []) -> Dictionary:
+	const Route = preload("res://scripts/system/move_route.gd")
+	if _query_context(context) == null or GameProgress.is_game_over or GameProgress.current_player_id != player_id \
+			or EffectManager.is_waiting_for_choice() or not GameProgress.is_phase_for(player_id, "action"):
+		return Route.reject("当前不能常规移动")
+	var pl_data := GameDataManager.find_player_data(player_id)
+	if current_area(pl_data) == null: return Route.reject("你还没有部署到任何战区")
+	if target_area == current_area(pl_data): return Route.reject("常规移动必须落在另一战区")
+	if not pl_data.get("ignore_engagement_for_move", false) and IsEngaged.new().exec(player_id):
+		return Route.reject("处于交战状态，无法移动")
+	var resolved_edges := edges
+	if GameProgress.route_mode == Route.ROUTE_MODE_AUTO:
+		var expected: Array = Route.auto_edges(pl_data, target_area)
+		if expected.is_empty(): return Route.reject("没有可用的移动路线")
+		if not resolved_edges.is_empty() and resolved_edges != expected:
+			return Route.reject("自动选路模式下必须使用规则决胜路线")
+		resolved_edges = expected
+	var quote := Route.landing(player_id, Route.to_target(pl_data, target_area, resolved_edges))
+	if not quote.ok: return quote
+	if !magic_enough_for_move(pl_data, quote.cost):
+		return Route.reject("魔力不足，无法移动至【%s】" % target_area._display_name)
+	quote.origin = pl_data.location
+	return quote
 
 
 static func move_lock_reason(player_id: int, target_area: BaseMapArea, context:Variant = null) -> String:

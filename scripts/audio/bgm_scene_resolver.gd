@@ -153,6 +153,6 @@ static func _fallback_offline_view() -> Dictionary:
 		"game_over": bool(GameProgress.is_game_over),
 		"players": players,
 		"state": {
-			"climax_rounds": LoadSituation.climax_situations.keys(),
+			"climax_rounds": GameProgress.climax_schedule.keys(),
 		},
 	}

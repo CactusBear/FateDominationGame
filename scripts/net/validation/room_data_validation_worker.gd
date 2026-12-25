@@ -30,12 +30,17 @@ func _ready() -> void:
 	validator.profile_enabled = true
 	var manifest = validator.parse_manifest(FileAccess.get_file_as_string(args[1]))
 	var report := {"ok": false, "errors": [], "masters": 0, "servants": 0, "card_problems": [], "card_problems_truncated": false}
+	var options = JSON.parse_string(FileAccess.get_file_as_string(args[3])) if args.size() == 4 else {}
 	if not manifest is Array:
 		report.errors.append("批准清单不是数组")
+	elif args.size() == 4 and not _decode_room_options(options):
+		report.errors.append("预检对局模式、选人模式或席位无效")
 	else:
 		var initial_usec:int = Time.get_ticks_usec()
-		if not validator.validate(args[0], manifest):
+		if not validator.validate(args[0], manifest, options.get("game_mode", "standard"), options.get("player_ids", []).size()):
 			report.errors = validator.errors.duplicate()
+		elif args.size() == 4 and validator.selected_mode.mode.selection != options.selection_mode:
+			report.errors.append("选人模式与对局模式不匹配")
 		else:
 			timing.initial_validation_usec = Time.get_ticks_usec() - initial_usec
 			timing.initial_file_profile = validator.performance.duplicate()
@@ -64,7 +69,7 @@ func _ready() -> void:
 			cache = null
 			report.performance = timing
 			if report.errors.is_empty():
-				if not await _inspect_loaded_content(report, args, isolated_root):
+				if not await _inspect_loaded_content(report, args, isolated_root, options, validator.selected_mode):
 					get_tree().quit(2)
 					return
 	timing.worker_total_usec = Time.get_ticks_usec() - ready_usec
@@ -75,6 +80,18 @@ func _ready() -> void:
 		return
 	print("ROOM_DATA_VALIDATION ", JSON.stringify(report))
 	get_tree().quit(0 if report.ok else 1)
+
+## 关闭模拟时同样需要真实席位数，JSON 数字先验整数再转换。
+func _decode_room_options(options:Variant) -> bool:
+	if not options is Dictionary or not options.get("game_mode") is String or not options.get("selection_mode") is String: return false
+	if not options.get("player_ids") is Array or options.player_ids.is_empty(): return false
+	var seats := {}
+	for number in options.player_ids:
+		if typeof(number) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(number)) or number < 0 or number > 2147483647 or floor(float(number)) != number: return false
+		if seats.has(int(number)): return false
+		seats[int(number)] = true
+	options.player_ids = seats.keys()
+	return true
 
 ## 初检之后仍定长复读并哈希。只登记现有安全来源能力，不物化中间 blob。
 ## 单文件字节上限沿用 cache.max_file_bytes；register/fetch 自己复读并验路径及摘要。
@@ -123,7 +140,7 @@ func prepare_approved_files(directory:String, manifest:Array, cache, report:Dict
 			timing.second_json_usec += Time.get_ticks_usec() - json_usec
 	return documents
 
-func _inspect_loaded_content(report: Dictionary, args: PackedStringArray, isolated_root: String) -> bool:
+func _inspect_loaded_content(report: Dictionary, args: PackedStringArray, isolated_root: String, options: Dictionary, selected: Dictionary) -> bool:
 	var release_usec:int = Time.get_ticks_usec()
 	GameData.release_game_objects()
 	report.performance.release_usec = Time.get_ticks_usec() - release_usec
@@ -132,20 +149,23 @@ func _inspect_loaded_content(report: Dictionary, args: PackedStringArray, isolat
 	var load_usec:int = Time.get_ticks_usec()
 	LoadGame.reload_game(func(message:String): report.errors.append(message), _collect_card_problem.bind(report))
 	report.performance.load_usec = Time.get_ticks_usec() - load_usec
-	report.masters = GameData.loaded_masters.size()
-	report.servants = GameData.loaded_servants.size()
-	if GameData.loaded_masters.is_empty() or GameData.loaded_servants.is_empty():
-		report.errors.append("所选数据缺少可加载的御主或从者")
+	const Modes = preload("res://scripts/system/match_mode_definition.gd")
+	var masters := Modes.roster(selected, "master", GameStart.get_masters_can_use())
+	var servants := Modes.roster(selected, "servant", GameStart.get_servants_can_use())
+	report.masters = masters.size()
+	report.servants = servants.size()
+	var selector = preload("res://scripts/selection/selection_catalog.gd").registered_script(selected.selection.script).new()
+	if selector.capacity(masters, servants, selected.selection) < selected.mode.players.max:
+		report.errors.append("所选卡池可加载的御主或从者不足：" + selector.error)
 	if report.errors.is_empty():
 		var template_usec:int = Time.get_ticks_usec()
-		var template_check:Dictionary = preload("res://scripts/net/validation/template_creation_check.gd").inspect(isolated_root)
+		var template_check:Dictionary = preload("res://scripts/net/validation/template_creation_check.gd").inspect(isolated_root, selected.map)
 		report.performance.template_creation_usec = Time.get_ticks_usec() - template_usec
 		if not bool(template_check.get("ok", false)):
 			report.errors.append(str(template_check.get("error", "静态模板恢复创建预检失败")))
 			if template_check.has("diagnostic"):
 				report["creation_diagnostic"] = template_check.diagnostic
 	if report.errors.is_empty() and args.size() == 4:
-		var simulation_options = JSON.parse_string(FileAccess.get_file_as_string(args[3]))
 		report.ok = true
 		report.random_simulation = {"ok":false,"status":"running","warnings":[],"errors":[]}
 		if not _write_report(args[2],report):
@@ -155,7 +175,7 @@ func _inspect_loaded_content(report: Dictionary, args: PackedStringArray, isolat
 		# 模拟仍依赖加载环境；必须等 await 返回之后再恢复。
 		var simulation_usec:int = Time.get_ticks_usec()
 		_progress_path = args[2].get_base_dir().path_join("progress.json")
-		report.random_simulation = await _simulate(simulation_options, isolated_root)
+		report.random_simulation = await _simulate(options, selected)
 		report.performance.simulation_usec = Time.get_ticks_usec() - simulation_usec
 		for warning in report.random_simulation.get("warnings", []):
 			report.loop_analysis.warnings.append({"kind":"random_simulation","message":warning})
@@ -186,29 +206,21 @@ func _write_report(path:String, report:Dictionary) -> bool:
 	output.close()
 	return result == OK and DirAccess.rename_absolute(temporary,path) == OK
 
-func _simulate(options:Variant, root:String) -> Dictionary:
+func _simulate(options:Dictionary, selected:Dictionary) -> Dictionary:
 	var invalid:Dictionary = {"ok":false,"errors":["随机模拟配置无效"],"cases":[]}
-	if not options is Dictionary or not options.get("enabled") is bool or not (options.get("seconds") is int or options.get("seconds") is float): return invalid
+	if not options.get("enabled") is bool or not (options.get("seconds") is int or options.get("seconds") is float): return invalid
 	var simulation = preload("res://scripts/net/validation/rule_random_simulation.gd").new()
 	simulation.progress.connect(_publish_progress)
 	if not options.enabled or options.seconds == 0:
 		return await simulation.run(get_tree(), {}, [], options.enabled, float(options.seconds), {})
-	if not options.get("selection_mode") is String or not options.get("player_ids") is Array or not options.get("guard") is Dictionary: return invalid
-	var player_ids:Array = []
-	for number in options.player_ids:
-		if not (number is int or number is float) or not is_finite(float(number)) or number < 0 or number > 2147483647 or floor(float(number)) != number: return invalid
-		player_ids.append(int(number))
+	if not options.get("guard") is Dictionary: return invalid
 	var guard:Dictionary = preload("res://scripts/match/rule_budget.gd").decode_json_config(options.guard)
 	var seeds:Array = []
 	if not options.get("seeds", []) is Array: return invalid
 	for value in options.get("seeds", []):
 		if not value is String or not value.is_valid_int() or str(value.to_int()) != value: return invalid
 		seeds.append(value.to_int())
-	var modes = JSON.parse_string(FileAccess.get_file_as_string(root.path_join("selection_modes.json")))
-	if not modes is Dictionary or not modes.get("modes") is Array: return invalid
-	var matches:Array = modes.modes.filter(func(mode): return mode is Dictionary and mode.get("id") == options.selection_mode)
-	if matches.size() != 1: return invalid
-	return await simulation.run(get_tree(), matches[0], player_ids, options.enabled, float(options.seconds), guard, seeds)
+	return await simulation.run(get_tree(), selected.selection, options.player_ids, options.enabled, float(options.seconds), guard, seeds, selected)
 
 ## 进度单独原子发布，不覆盖完整静态检查点；写失败不能冒充校验成功。
 func _publish_progress(budget_seconds:float, remaining_seconds:float) -> void:
