@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "id": "harbor_loop",
+  "name": "港湾环路",
+  "areas": [
+    {
+      "id": "magic_workshop", "name": "旧工房", "aliases": ["魔术工房"],
+      "score": 0, "move_cost": 1, "score_need_win": false,
+      "can_deploy": true, "can_move_to": true, "magic_source": "workshop",
+      "locations": [
+        {"id":"magic_workshop0", "magic":2, "benefit":0, "capacity":1, "can_deploy":true, "will_move_to":true},
+        {"id":"magic_workshop1", "magic":1, "benefit":0, "capacity":1, "can_deploy":true, "will_move_to":true},
+        {"id":"magic_workshop2", "magic":1, "benefit":0, "capacity":1, "can_deploy":true, "will_move_to":true},
+        {"id":"magic_workshop3", "magic":1, "benefit":0, "capacity":1, "can_deploy":true, "will_move_to":true},
+        {"id":"magic_workshop4", "magic":0, "benefit":0, "capacity":-1, "can_deploy":false, "will_move_to":false}
+      ]
+    },
+    {
+      "id": "miyama", "name": "深山港", "aliases": ["深山町"],
+      "score": 2, "move_cost": 2, "score_need_win": true,
+      "can_deploy": true, "can_move_to": true, "magic_source": "",
+      "locations": [
+        {"id":"miyama0", "magic":0, "benefit":3, "capacity":1, "can_deploy":true, "will_move_to":false},
+        {"id":"miyama1", "magic":0, "benefit":1, "capacity":1, "can_deploy":true, "will_move_to":false},
+        {"id":"miyama2", "magic":0, "benefit":0, "capacity":-1, "can_deploy":true, "will_move_to":true}
+      ]
+    },
+    {
+      "id": "shinto", "name": "新都码头", "aliases": ["新都"],
+      "score": 3, "move_cost": 2, "score_need_win": true,
+      "can_deploy": true, "can_move_to": true, "magic_source": "",
+      "locations": [
+        {"id":"shinto0", "magic":0, "benefit":3, "capacity":1, "can_deploy":true, "will_move_to":false},
+        {"id":"shinto1", "magic":0, "benefit":1, "capacity":1, "can_deploy":true, "will_move_to":false},
+        {"id":"shinto2", "magic":0, "benefit":0, "capacity":-1, "can_deploy":true, "will_move_to":true}
+      ]
+    },
+    {
+      "id": "scout", "name": "外港侦察", "aliases": ["侦察"],
+      "score": 2, "move_cost": 0, "score_need_win": false,
+      "can_deploy": false, "can_move_to": true, "magic_source": "",
+      "locations": [
+        {"id":"scout0", "magic":0, "benefit":0, "capacity":1, "can_deploy":true, "will_move_to":true},
+        {"id":"scout1", "magic":0, "benefit":0, "capacity":-1, "can_deploy":false, "will_move_to":false}
+      ]
+    },
+    {
+      "id": "bell_tower", "name": "钟楼", "aliases": [],
+      "score": 2, "move_cost": 1, "score_need_win": false,
+      "can_deploy": true, "can_move_to": true, "magic_source": "",
+      "locations": [
+        {"id":"bell_tower0", "magic":1, "benefit":2, "capacity":2, "can_deploy":true, "will_move_to":true}
+      ]
+    }
+  ],
+  "edges": [
+    {"id":"workshop_miyama", "from":"magic_workshop", "to":"miyama", "step_forward":true},
+    {"id":"workshop_bell", "from":"magic_workshop", "to":"bell_tower", "cost":2},
+    {"id":"miyama_shinto", "from":"miyama", "to":"shinto", "step_forward":true},
+    {"id":"shinto_miyama", "from":"shinto", "to":"miyama", "cost":1, "step_reverse":true},
+    {"id":"bell_shinto", "from":"bell_tower", "to":"shinto", "cost":1},
+    {"id":"shinto_scout", "from":"shinto", "to":"scout", "step_forward":true},
+    {"id":"scout_bell", "from":"scout", "to":"bell_tower", "cost":0},
+    {"id":"bell_workshop", "from":"bell_tower", "to":"magic_workshop", "cost":0}
+  ]
+}

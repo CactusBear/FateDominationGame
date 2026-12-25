@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "harbor_standard",
+  "name": "港湾环路 · 标准规则",
+  "map": "harbor_loop",
+  "ruleset": "standard",
+  "selection": "unique_master_class_pool",
+  "players": {"min": 1, "max": 7},
+  "card_pool": "all",
+  "area_roles": {"tiebreak": "miyama"}
+}

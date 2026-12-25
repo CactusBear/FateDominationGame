@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "harbor_short",
+  "name": "港湾环路 · 短局组合",
+  "map": "harbor_loop",
+  "ruleset": "short_loop",
+  "selection": "unique_master_class_pool",
+  "players": {"min": 1, "max": 7},
+  "card_pool": "all",
+  "area_roles": {"tiebreak": "miyama"}
+}

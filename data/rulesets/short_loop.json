@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "id": "short_loop",
+  "name": "短局环路规则",
+  "initial_resources": {
+    "magic": 5,
+    "score": 0,
+    "lives": 1,
+    "command_spell_count": 3,
+    "command_spell_limit": 3,
+    "magic_limit": 12,
+    "hand_limit": 3,
+    "skill_zone_magic_limit": 8,
+    "play_limit": 2,
+    "regular_play_min": 2
+  },
+  "card_deal_rules": [
+    {"special_key": "ATTACKS", "area": "deck", "shuffle": true, "concealed": false},
+    {"special_key": "SKILLS", "area": "servant_skills", "shuffle": false, "concealed": false}
+  ],
+  "refill_reshuffle_discard": true,
+  "route_mode": "player",
+  "route_max_steps": 3,
+  "total_rounds": 3,
+  "event_placements": [
+    {"area_id": "miyama", "concealed": false},
+    {"area_id": "shinto", "concealed": true}
+  ],
+  "climax_schedule": {"3": "night_of_fate"},
+  "climax_keep_counts": {"2": 3},
+  "battle_scoring": {"competition_min_players": 2, "tie_rounding": "ceil"},
+  "victory_tiebreak_area_id": "miyama",
+  "phases": [
+    {"name":"briefing", "label":"部署简报", "start":"prepare_phase_start", "mid":"prepare_phase", "end":"prepare_phase_end", "player_window":false},
+    {"name":"outpost", "label":"前哨", "start":"outpost_phase_start", "mid":"outpost_phase", "end":"outpost_phase_end"},
+    {"name":"action", "label":"行动", "start":"action_phase_start", "mid":"action_phase", "end":"action_phase_end", "reveal_events":true},
+    {"name":"battle", "label":"战斗", "start":"battle_phase_start", "mid":"battle_phase", "end":"battle_phase_end", "resolve_battle":true}
+  ],
+  "phase_flow": {
+    "entry": "cond_r2",
+    "nodes": {
+      "cond_r2": {"type": "condition", "query": "round", "minimum": 2, "if_true": "loop_bonus", "if_false": "stage_briefing"},
+      "loop_bonus": {"type": "loop", "count": 2, "body": "op_score", "next": "stage_briefing"},
+      "op_score": {"type": "operation", "func_name": "edit_score", "target": "all_active", "amount": 1, "next": "loop_bonus"},
+      "stage_briefing": {"type": "stage", "phase": "briefing", "next": "ask_route"},
+      "ask_route": {
+        "type": "choice",
+        "prompt": "本轮是否进入前哨阶段？",
+        "options": [
+          {"id": "enter_outpost", "label": "进入前哨", "next": "stage_outpost"},
+          {"id": "skip_outpost", "label": "跳过前哨直奔行动", "next": "stage_action"}
+        ]
+      },
+      "stage_outpost": {"type": "stage", "phase": "outpost", "next": "stage_action"},
+      "stage_action": {"type": "stage", "phase": "action", "next": "stage_battle"},
+      "stage_battle": {"type": "stage", "phase": "battle", "next": "end"},
+      "end": {"type": "end"}
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "fuyuki_short",
+  "name": "冬木 · 短局环路规则",
+  "map": "fuyuki",
+  "ruleset": "short_loop",
+  "selection": "unique_master_class_pool",
+  "players": {"min": 1, "max": 7},
+  "card_pool": "all",
+  "area_roles": {"tiebreak": "miyama"}
+}
