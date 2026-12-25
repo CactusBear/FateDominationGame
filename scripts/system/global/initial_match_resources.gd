@@ -27,6 +27,18 @@ static func prepare(path: String, player_ids: Array, variant: Dictionary = {}) -
 	return prepare_definition(parser.data, path, player_ids, variant, Defaults.IDENTITY.ruleset)
 
 
+static func validate_definition(definition: Variant, path: String) -> Dictionary:
+	if not definition is Dictionary:
+		return _invalid(path, "规则集必须为对象")
+	var rule_id = definition.get("id")
+	if not rule_id is String or not rule_id.is_valid_identifier():
+		return _invalid(path + ".id", "规则集标识需由字母、数字或下划线组成，不能以数字开头")
+	var display_name = definition.get("name")
+	if not display_name is String or display_name.strip_edges().is_empty():
+		return _invalid(path + ".name", "规则集名称不能为空")
+	return prepare_definition(definition, path, [], {}, rule_id)
+
+
 static func prepare_definition(definition: Dictionary, path: String, player_ids: Array, variant: Dictionary, expected_id: String) -> Dictionary:
 	if definition.get("version") != 1 or definition.get("id") != expected_id:
 		return _invalid(path, "标准规则的格式或标识无效")

@@ -99,6 +99,10 @@ func validate(data, kind_id:String, source_path:String = "") -> Array:
 		var result := preload("res://scripts/system/map_definition.gd").validate(data, source_path if not source_path.is_empty() else "地图")
 		issues = [] if result.ok else [result.error]
 		return issues
+	if kind_id == "ruleset":
+		var result := preload("res://scripts/system/global/initial_match_resources.gd").validate_definition(data, source_path if not source_path.is_empty() else "规则集")
+		issues = [] if result.ok else [result.error]
+		return issues
 	issues = validator.validate(data, kind_id, source_path)
 	return issues
 

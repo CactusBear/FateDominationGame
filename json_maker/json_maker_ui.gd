@@ -189,6 +189,7 @@ func _ready() -> void:
 	ai_prompt_host = AiPromptPanel.attach(self)
 	_setup_scene()
 	preload("res://json_maker/ui/map_editor.gd").attach(self)
+	preload("res://json_maker/ui/ruleset_editor.gd").attach(self)
 	history_layout.load_layout()
 	if kind_button.item_count > 0:
 		kind_button.select(0)

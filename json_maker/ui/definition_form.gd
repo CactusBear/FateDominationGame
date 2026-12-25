@@ -79,3 +79,19 @@ func toggle(parent: Control, key: String, label: String, value: bool, change: Ca
 	input.toggled.connect(change)
 	parent.add_child(input)
 	return input
+
+func choice(parent: Control, key: String, label: String, items: Array, selected: String, change: Callable) -> OptionButton:
+	var input := OptionButton.new()
+	var picked := -1
+	for i in items.size():
+		var pair = items[i]
+		input.add_item(str(pair[1]))
+		input.set_item_metadata(i, str(pair[0]))
+		if str(pair[0]) == selected:
+			picked = i
+	if picked >= 0:
+		input.select(picked)
+	input.item_selected.connect(func(index: int):
+		change.call(str(input.get_item_metadata(index))))
+	field(parent, key, label, input)
+	return input

@@ -1,5 +1,11 @@
 # P7 图形制作与导出验收
 
+## 34 图形编辑阶段与操作
+
+2026-12-25，基线 `cb3493f`。在 JSON 编辑器顶部新增「规则编辑」入口。左栏维护阶段数组顺序（添加、上移、下移、删除），中栏配置显示名称、阶段标识（防重名保护并同步流程引用）、开始/进行/结束时点下拉及行为开关（`reveal_events`、`resolve_battle`、`player_window`），右栏配置阶段后操作动作（`edit_score`、`edit_magic`、`draw_card_from_pl_deck_to_hand`）、目标玩家及整数变化量（抽牌自动省略 `amount`）。「参数与日程」页图形化编辑初始资源、发牌与重洗、选路策略、总轮数、战斗计分、决胜战区、事件放置与高潮/淘汰日程。校验统一委托 `InitialMatchResources.validate_definition`，文件名须为 `<id>.json`，校验失败不覆盖原文件。
+
+Godot 4.7.2 Windows，隔离 APPDATA，临时场景加载 `res://json_maker/json_maker.tscn`。无头 15 项、1440×810 Vulkan 窗口 16 项均通过。从空白创建 `custom_actions`（3 阶段排序 + 3 动作含抽牌省略 `amount` + 聚焦 SpinBox 直接保存），导入后阶段与动作顺序、参数和基础配置完全一致。原版 `standard.json` 另存前后 JSON 对象完全等价；含循环的复杂流程自动切入安全编辑模式，修改操作参数不破坏原有连线拓扑。截图保存在 `.scratch/map-rules-modes-json/34-ruleset-actions.png`。
+
 ## 33 图形绘制连线与预览
 
 2026-12-25，基线 `1f26ddc`。在地图编辑页切到「绘制连线」，依次点击起点和终点。勾选「同时添加反向边」会生成两个独立方向。选中箭头、价格或列表项可更改端点、标识、费用与按步移动首选。关闭单独定价时继承出发战区费用。拖动只改变本次画布布局，不写入地图定义。

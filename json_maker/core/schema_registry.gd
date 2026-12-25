@@ -85,6 +85,28 @@ func blank(kind_id:String) -> Dictionary:
 			"can_deploy":true,"can_move_to":true,"magic_source":"","locations":[]}
 	if kind_id == "map_location":
 		return {"id":"","magic":0,"benefit":0,"capacity":1,"can_deploy":true,"will_move_to":true}
+	if kind_id == "ruleset":
+		return {
+			"version": 1, "id": "", "name": "",
+			"initial_resources": {
+				"magic": 4, "score": 0, "lives": 1,
+				"command_spell_count": 3, "command_spell_limit": 3,
+				"magic_limit": 12, "hand_limit": 3, "skill_zone_magic_limit": 8,
+				"play_limit": 2, "regular_play_min": 2,
+			},
+			"card_deal_rules": [
+				{"special_key": "ATTACKS", "area": "deck", "shuffle": true, "concealed": false},
+				{"special_key": "SKILLS", "area": "servant_skills", "shuffle": false, "concealed": false},
+			],
+			"refill_reshuffle_discard": true, "route_mode": "player", "route_max_steps": 0,
+			"total_rounds": 11, "event_placements": [], "climax_schedule": {}, "climax_keep_counts": {},
+			"battle_scoring": {"competition_min_players": 2, "tie_rounding": "ceil"},
+			"victory_tiebreak_area_id": "", "phases": [],
+		}
+	if kind_id == "ruleset_phase":
+		return {"name": "", "label": "", "start": "prepare_phase_start", "mid": "prepare_phase", "end": "prepare_phase_end"}
+	if kind_id == "ruleset_operation":
+		return {"type": "operation", "func_name": "edit_score", "target": "all_active", "amount": 1, "next": ""}
 	var spec := kind_spec(kind_id)
 	if spec.is_empty():
 		return {}
