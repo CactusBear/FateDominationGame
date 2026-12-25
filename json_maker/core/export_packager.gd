@@ -88,7 +88,10 @@ func save_file(target:String, payload, kind:String, style:Dictionary = {}) -> Di
 	if file == null:
 		return {"ok": false, "error": "写不进去"}
 	file.store_string(export_text(payload, style))
+	file.flush()
+	var write_error := file.get_error()
 	file.close()
+	if write_error != OK: return {"ok":false,"error":error_string(write_error)}
 	_maker.validator.invalidate_identity_index()
 	return {"ok": true, "path": target}
 

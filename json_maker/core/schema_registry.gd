@@ -79,6 +79,12 @@ func default_zoom_for(spec:Dictionary, field_key:String) -> String:
 
 ## 新建空白顶层卡：只写必填键（彻底消除 faces:"" / zoom_kind:"" / climax_round:0 等污染）。
 func blank(kind_id:String) -> Dictionary:
+	if kind_id == "map": return {"version":1,"id":"","name":"","areas":[],"edges":[]}
+	if kind_id == "map_area":
+		return {"id":"","name":"","aliases":[],"score":0,"move_cost":0,"score_need_win":false,
+			"can_deploy":true,"can_move_to":true,"magic_source":"","locations":[]}
+	if kind_id == "map_location":
+		return {"id":"","magic":0,"benefit":0,"capacity":1,"can_deploy":true,"will_move_to":true}
 	var spec := kind_spec(kind_id)
 	if spec.is_empty():
 		return {}

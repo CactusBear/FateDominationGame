@@ -95,6 +95,10 @@ func save_export_settings(cfg_path := EXPORT_CFG) -> bool: return schema.save_ex
 # =============== 校验与联机预检 ===============
 
 func validate(data, kind_id:String, source_path:String = "") -> Array:
+	if kind_id == "map":
+		var result := preload("res://scripts/system/map_definition.gd").validate(data, source_path if not source_path.is_empty() else "地图")
+		issues = [] if result.ok else [result.error]
+		return issues
 	issues = validator.validate(data, kind_id, source_path)
 	return issues
 

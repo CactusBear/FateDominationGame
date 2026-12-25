@@ -188,6 +188,7 @@ func _ready() -> void:
 	tutorial_runner = JsonMakerTutorialRunner.new(self)
 	ai_prompt_host = AiPromptPanel.attach(self)
 	_setup_scene()
+	preload("res://json_maker/ui/map_editor.gd").attach(self)
 	history_layout.load_layout()
 	if kind_button.item_count > 0:
 		kind_button.select(0)
@@ -213,6 +214,7 @@ func _setup_scene() -> void:
 
 
 func _input(event:InputEvent) -> void:
+	if not $VBoxContainer.visible: return
 	if ai_prompt_host != null and ai_prompt_host.visible: return
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo: return
 	if not (event.ctrl_pressed or event.meta_pressed) or save_dialog.visible or is_instance_valid(image_picker) or zip_dialog.visible: return
@@ -276,7 +278,7 @@ func _zip_to(t:String) -> void: issues_export.zip_to(t)
 func open_export_settings() -> void: issues_export.settings_panel.open_export_settings()
 func return_to_main_menu() -> void:
 	var go := func(): get_tree().change_scene_to_file(GameStart.MAIN_MENU_SCENE)
-	if dirty: _confirm("返回主菜单", "当前卡牌有未保存的修改，返回主菜单会丢失这些修改。\n\n仍要返回吗？", "不保存并返回", go)
+	if dirty or $MapEditor.dirty: _confirm("返回主菜单", "卡牌或地图有未保存的修改，返回主菜单会丢失这些修改。\n\n仍要返回吗？", "不保存并返回", go)
 	else: go.call()
 func undo() -> void:
 	if history_index > 0: history_layout.restore_history(history_index - 1)

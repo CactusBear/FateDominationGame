@@ -1,0 +1,81 @@
+extends RefCounted
+
+# 定义编辑共用控件。由各页决定字段语义，避免将节点引用写进 JSON。
+var widgets: JsonMakerUiWidgets
+
+func _init(source: JsonMakerUiWidgets) -> void:
+	widgets = source
+
+func row(parent: Control, gap := 10) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", gap)
+	parent.add_child(box)
+	return box
+
+func column(parent: Control, gap := 10) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", gap)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(box)
+	return box
+
+func panel(parent: Control, width := 0) -> VBoxContainer:
+	var shell := PanelContainer.new()
+	shell.add_theme_stylebox_override("panel", widgets.flat(Color("24221f"), 7, 18, Color("504531")))
+	if width > 0: shell.custom_minimum_size.x = width
+	else: shell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(shell)
+	return column(shell, 12)
+
+func title(parent: Control, text: String, size := 19) -> Label:
+	var label := widgets.label(text, size, Color("f0d99b"))
+	parent.add_child(label)
+	return label
+
+func button(parent: Control, key: String, text: String, action: Callable, primary := false) -> Button:
+	var item := Button.new()
+	item.name = key
+	item.text = text
+	item.custom_minimum_size.y = 34
+	item.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	if primary:
+		item.add_theme_stylebox_override("normal", widgets.flat(Color("604921"), 4, 8, Color("c9a45c")))
+		item.add_theme_color_override("font_color", Color("fff1c3"))
+	item.pressed.connect(action)
+	parent.add_child(item)
+	return item
+
+func field(parent: Control, key: String, label: String, input: Control) -> void:
+	var line := row(parent)
+	var caption := widgets.label(label, 15, Color("d3c8b4"))
+	caption.custom_minimum_size.x = 84
+	line.add_child(caption)
+	input.name = key
+	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	input.custom_minimum_size.y = 34
+	line.add_child(input)
+
+func text(parent: Control, key: String, label: String, value: String, change: Callable, hint := "") -> LineEdit:
+	var input := LineEdit.new()
+	input.text = value
+	input.placeholder_text = hint
+	input.text_changed.connect(change)
+	field(parent, key, label, input)
+	return input
+
+func number(parent: Control, key: String, label: String, value: float, change: Callable, minimum := -9007199254740991.0) -> SpinBox:
+	var input := widgets.spin(value, false)
+	input.allow_lesser = false
+	input.min_value = minimum
+	input.value_changed.connect(func(next): change.call(int(next)))
+	field(parent, key, label, input)
+	return input
+
+func toggle(parent: Control, key: String, label: String, value: bool, change: Callable) -> CheckBox:
+	var input := CheckBox.new()
+	input.name = key
+	input.text = label
+	input.button_pressed = value
+	input.toggled.connect(change)
+	parent.add_child(input)
+	return input
