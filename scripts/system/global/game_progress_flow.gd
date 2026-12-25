@@ -215,6 +215,9 @@ static func resume_round_start(gp, state:Dictionary, context:SessionContext) -> 
 static func end_round_body(gp, context:SessionContext, serial:int) -> void:
 	if gp.is_game_over:
 		return
+	# 分支可以直接结束回合，绕过显式跳阶段的清理。上一回合的战报不能参与本轮决胜。
+	if not gp.has_battle_resolved and not gp.last_battle_result.is_empty():
+		gp.last_battle_result = {}
 	gp.current_phase_index = -1
 	gp.current_phase_player_index = 0
 	gp.current_player_id = -1

@@ -18,6 +18,9 @@ static func begin(gp, source_context: Variant) -> void:
 	if context == null: return
 	var phase: Dictionary = gp.get_current_phase()
 	if phase.is_empty(): return
+	# 仅新进入战斗阶段时解除上次封存，阶段收尾续行仍沿用本次结果。
+	if phase.get("resolve_battle", false) and gp.battle_resolution_state() == BattleResolver.ResultState.SEALED:
+		gp._battle_result_state = -1
 	gp._phase_end_pending = false
 	gp._phase_end_dispatched = false
 	gp._phase_player_end_dispatched = false
