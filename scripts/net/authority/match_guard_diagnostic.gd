@@ -3,8 +3,11 @@ extends RefCounted
 static func build(can_restart: bool) -> Dictionary:
 	var status := EffectManager.runtime_guard_status()
 	if status.reason == "phase_flow_budget":
+		var detail := "循环迭代 %d" % status.iteration
+		var pending: Dictionary = GameProgress.phase_flow_pending
+		if pending.has("error"): detail += "，操作失败：" + str(pending.error)
 		return {"player":-1, "player_name":"对局流程", "card":str(status.node),
-			"effect":"循环迭代 %d" % status.iteration, "can_restart":can_restart, "can_skip":false}
+			"effect":detail, "can_restart":can_restart, "can_skip":false}
 	var effect = EffectManager.runtime_guard_effect()
 	if effect == null: return {}
 	var source = GetEffSourceCard.new().exec(effect)

@@ -34,7 +34,7 @@ static func begin(gp, source_context: Variant) -> void:
 
 static func resume(gp) -> bool:
 	var context: SessionContext = gp._capture_progress_context()
-	if context == null or gp.phase_flow_pending.is_empty() or gp.is_game_over: return false
+	if context == null or not gp.phase_flow_pending.get("paused", false) or gp.is_game_over: return false
 	run(gp, context, true)
 	return true
 
@@ -45,28 +45,38 @@ static func run(gp, context: SessionContext, resume := false) -> void:
 	if not gp.phase_flow.is_empty():
 		var guard := EffectManager.runtime_guard_status()
 		budget.configure({"enabled":guard.enabled, "steps":guard.steps, "seconds":guard.seconds})
-	var active_count := 0 if gp.phase_flow.is_empty() else GameDataManager.get_active_player_ids().size()
 	if gp.current_phase_index < 0 and pending.is_empty() and not gp.phase_flow_counts.is_empty(): gp.phase_flow_counts = {}
-	if not _select_phase(gp, context, active_count, budget.checkpoint, pending): return
+	if not await _select_phase(gp, context, budget.checkpoint, pending): return
 	gp.current_phase_player_index = 0
 	gp.current_player_id = -1
 	while gp.current_phase_index < gp.phases.size() and Flow.phase_is_skipped(gp, gp.current_round, gp.current_phase_index):
 		Flow.record_skipped_phase(gp, gp.current_round, gp.current_phase_index)
-		if not _select_phase(gp, context, active_count, budget.checkpoint, {}): return
+		if not await _select_phase(gp, context, budget.checkpoint, {}): return
 	if gp.current_phase_index >= gp.phases.size():
 		gp.end_round(context)
 		return
 	gp.begin_phase(context)
 
 
-static func _select_phase(gp, context: SessionContext, active_count: int, checkpoint: Callable, pending: Dictionary) -> bool:
+static func _select_phase(gp, context: SessionContext, checkpoint: Callable, pending: Dictionary) -> bool:
 	if gp.phase_flow.is_empty():
 		gp.current_phase_index += 1
 		return true
 	var state := pending if not pending.is_empty() else {"counts":gp.phase_flow_counts}
-	var selection := Graph.traverse(gp.phase_flow, gp.phases, gp.current_phase_index, gp.current_round, active_count, state, checkpoint)
+	var selection: Dictionary
+	while true:
+		if state.get("operation", false):
+			selection = state.duplicate()
+			selection.erase("paused")
+		else:
+			selection = Graph.traverse(gp.phase_flow, gp.phases, gp.current_phase_index, gp.current_round,
+				GameDataManager.get_active_player_ids().size(), state, checkpoint)
+		if not selection.get("operation", false): break
+		var node: Dictionary = gp.phase_flow.nodes[selection.cursor]
+		if not await _apply_operation(gp, context, node, selection, checkpoint): return false
+		state = {"cursor":node.next,"counts":selection.counts,"loop":selection.loop}
 	if selection.get("waiting", false):
-		if active_count == 0:
+		if GameDataManager.get_active_player_ids().is_empty():
 			gp.phase_flow_pending = {}
 			gp.current_phase_index = gp.phases.size()
 			return true
@@ -82,6 +92,29 @@ static func _select_phase(gp, context: SessionContext, active_count: int, checkp
 	return true
 
 
+static func _apply_operation(gp, context: SessionContext, node: Dictionary, state: Dictionary, checkpoint: Callable) -> bool:
+	if not state.has("targets"):
+		var active := GameDataManager.get_active_player_ids()
+		state.targets = active.slice(0, 1) if node.target == "first_active" else active
+		state.index = 0
+	# 首个目标由遍历节点时的预算覆盖。每个后续目标都有独立的续行位置。
+	while state.index < state.targets.size():
+		if state.index > 0 and not checkpoint.call():
+			gp.phase_flow_pending = state.merged({"paused":true})
+			return false
+		var id: int = state.targets[state.index]
+		var running := state.merged({"index":state.index + 1}, true)
+		gp.phase_flow_pending = running
+		var op: Dictionary = gp.start_progress_operation(node.func_name, Graph.parameters(node, id), context)
+		var result: Dictionary = await gp.wait_progress_operation(op, false)
+		if not gp._progress_context_valid(context) or gp.is_game_over or not is_same(running, gp.phase_flow_pending): return false
+		if not result.ok:
+			gp.phase_flow_pending = state.merged({"paused":true, "error":str(result.get("reason", node.func_name))}, true)
+			return false
+		state = running
+	return true
+
+
 static func _resume_choice(gp, waiting: Dictionary, context: SessionContext) -> void:
 	var outcome := await Choice.request(gp, gp.phase_flow.nodes[waiting.cursor], context)
 	_continue_choice(gp, waiting, context, outcome)
@@ -89,6 +122,12 @@ static func _resume_choice(gp, waiting: Dictionary, context: SessionContext) -> 
 
 static func restore_choice(gp, context: SessionContext) -> bool:
 	var waiting: Dictionary = gp.phase_flow_pending
+	if waiting.get("operation", false):
+		var action = gp.phase_flow.get("nodes", {}).get(waiting.get("cursor"))
+		if not action is Dictionary or action.get("type") != "operation" or not waiting.get("targets") is Array \
+				or not waiting.get("index") is int or waiting.index < 0 or waiting.index > waiting.targets.size(): return false
+		if not waiting.get("paused", false): _wait_restored_operation(gp, waiting, context)
+		return true
 	if not waiting.get("waiting", false): return true
 	var node = gp.phase_flow.get("nodes", {}).get(waiting.get("cursor"))
 	var choice: BaseEffect = EffectManager.waiting_effect
@@ -96,6 +135,11 @@ static func restore_choice(gp, context: SessionContext) -> bool:
 			or choice._name != "progress:ask_player_option_choice" or choice._options.size() != node.options.size(): return false
 	_wait_restored_choice(gp, waiting, context, node, choice)
 	return true
+
+
+static func _wait_restored_operation(gp, waiting: Dictionary, context: SessionContext) -> void:
+	var idle: Dictionary = await gp.wait_progress_state({"ok":true,"completed":true,"context":context}, context)
+	if idle.ok and is_same(gp.phase_flow_pending, waiting): run(gp, context, true)
 
 
 static func _wait_restored_choice(gp, waiting: Dictionary, context: SessionContext, node: Dictionary, choice: BaseEffect) -> void:

@@ -1,6 +1,9 @@
 extends RefCounted
 
 const MAX_LOOP_ITERATIONS := 4096
+const DRAW := "draw_card_from_pl_deck_to_hand"
+const OPERATIONS := ["edit_score", "edit_magic", DRAW]
+const TARGETS := ["first_active", "all_active"]
 
 static func prepare(value: Variant, phases: Array, path: String) -> Dictionary:
 	if value == null: return {"ok":true, "value":{}}
@@ -19,6 +22,19 @@ static func prepare(value: Variant, phases: Array, path: String) -> Dictionary:
 				if node.size() != 3 or not phase_ids.has(phase) or phase_nodes.has(phase):
 					return _invalid(path, "%s 阶段未知或重复" % id)
 				phase_nodes[phase] = id
+				links[id] = [node.get("next")]
+			"operation":
+				var key = node.get("func_name")
+				if key not in OPERATIONS or AllOperations.get_entry(key).is_empty():
+					return _invalid(path, "%s.func_name 请使用已支持的流程操作" % id)
+				if node.get("target") not in TARGETS:
+					return _invalid(path, "%s.target 请指定首位或全体存活玩家" % id)
+				if key == DRAW:
+					if node.size() != 4: return _invalid(path, "%s 每次抽一张牌，无需数量" % id)
+				else:
+					var amount = node.get("amount")
+					if node.size() != 5 or not (amount is int or amount is float) or not _threshold(absf(amount)):
+						return _invalid(path, "%s.amount 请提供有符号整数变化量" % id)
 				links[id] = [node.get("next")]
 			"condition":
 				var threshold = node.get("minimum")
@@ -113,14 +129,19 @@ static func _unbounded_links(node: Dictionary, links: Array) -> Array:
 
 static func next_phase(flow: Dictionary, phases: Array, current: int, round_number: int, active_players: int) -> int:
 	if flow.is_empty(): return current + 1
-	return traverse(flow, phases, current, round_number, active_players, {}).stage
+	return traverse(flow, phases, current, round_number, active_players, {}).get("stage", -1)
+
+
+static func parameters(node: Dictionary, id: int) -> Array:
+	if node.func_name == DRAW: return [0, id]
+	return [null, BaseNumber.new(int(node.amount)), id]
 
 
 static func traverse(flow: Dictionary, phases: Array, current: int, round_number: int, active_players: int, state: Dictionary, checkpoint: Callable = Callable()) -> Dictionary:
 	var cursor: String = flow.entry
 	var counts: Dictionary = state.get("counts", {}).duplicate()
 	var last_loop: String = state.get("loop", "")
-	if current >= 0 and current < phases.size():
+	if not state.has("cursor") and current >= 0 and current < phases.size():
 		var id = flow.phase_nodes.get(phases[current].name)
 		if id == null: return {"stage":phases.size(), "counts":counts}
 		cursor = flow.nodes[id].next
@@ -147,6 +168,8 @@ static func traverse(flow: Dictionary, phases: Array, current: int, round_number
 					for child in flow.get("nested", {}).get(cursor, []): counts.erase(child)
 					counts[cursor] = iteration + 1
 					cursor = node.body
+			"operation":
+				return {"operation":true,"cursor":cursor,"counts":counts,"loop":last_loop,"iteration":counts.get(last_loop, 0)}
 			"choice":
 				return {"waiting":true,"cursor":cursor,"counts":counts,"loop":last_loop}
 			"end": return {"stage":phases.size(), "counts":counts}
