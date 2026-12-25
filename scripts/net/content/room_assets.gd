@@ -25,7 +25,8 @@ func clear() -> void:
 
 ## 安装只在全部文件校验成功后原子提交路径表。
 func is_installed() -> bool:
-	return not _paths.is_empty()
+	# 保留上一份路径表供现有画面使用，但失败的复验不能作为同步确认凭据。
+	return error.is_empty() and not _paths.is_empty()
 
 ## 安装本机已组装目录，不接受网络提供的本机绝对目录。
 func install(files: Array, directory: String, max_file_bytes: int, maintenance:Callable = Callable()) -> bool:

@@ -12,6 +12,19 @@ var _total:int = 0
 var _received_bytes:int = 0
 var _last_progress:int = 0
 
+func receive(message: Dictionary, revision: int, max_bytes: int, packet_bytes: int) -> Dictionary:
+	error = ""
+	if message.kind == "room_files_part": return accept(message, revision, max_bytes, packet_bytes)
+	if not message.get("revision") is int or message.revision <= revision or message.revision < pending_revision: return {}
+	if not message.get("files") is Array: return {}
+	if var_to_bytes(message.files).size() > max_manifest_bytes:
+		error = "文件清单超过累计传输预算"
+	elif not validator.validate(message.files, max_bytes):
+		error = validator.error
+	else:
+		return message
+	return {}
+
 func encode(files:Array, revision:int, packet_bytes:int, max_file_bytes:int) -> Array:
 	error = ""
 	if revision <= 0 or packet_bytes <= 0 or max_manifest_bytes <= 0 or not validator.validate(files, max_file_bytes):

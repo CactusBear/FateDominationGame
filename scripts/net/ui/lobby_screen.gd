@@ -139,16 +139,15 @@ func _process(delta: float) -> void:
 			%P2P/Output.text = code
 		elif not _p2p.error.is_empty():
 			status.text = _p2p.error
-	if not session._host and session.view.get("phase") == "restoring" and not session.room_files.is_empty() and session.data_revision > 0 and _auto_sync_revision != session.data_revision and not _data_sync.running:
+	if not session._host and session.view.get("phase") == "restoring" and approved_revision() > 0 and _auto_sync_revision != session.data_revision and not _data_sync.running:
 		_auto_sync_revision = session.data_revision
 		_sync_data()
 	if _data_sync.running:
 		_data_sync.poll()
 		status.text = "正在同步房间数据：%d / %d" % [_data_sync.completed_files, session.room_files.size()]
 		if not _data_sync.running:
-			if _data_sync.complete and _sync_revision == session.data_revision and session.install_room_assets(room_data_directory):
+			if _data_sync.complete and _data_sync.install_and_confirm():
 				_synced_revision = _sync_revision
-				session.request("data_ack", {"revision": _sync_revision})
 				status.text = "房间数据同步完成"
 			else:
 				if _data_sync.error.is_empty():
@@ -167,7 +166,7 @@ func _sync_data() -> void:
 	_sync_revision = session.data_revision
 	room_data_directory = "user://rooms/%s/data" % str(Time.get_ticks_usec())
 	_data_sync.local_roots = [LoadHelper.get_data_dir()]
-	if not _data_sync.begin(session, session.room_files, room_data_directory):
+	if not _data_sync.begin(session, room_data_directory):
 		status.text = _data_sync.error
 	_refresh()
 
@@ -455,7 +454,7 @@ func _ready_clicked() -> void:
 	session.request("ready", {"ready": _ready_state})
 
 func approved_revision() -> int:
-	return session.data_revision if session.view.get("content_approved", true) else 0
+	return session.data_revision if session.content_approved() else 0
 
 func _local_content_ready() -> bool:
 	for member in session.view.get("members", []):

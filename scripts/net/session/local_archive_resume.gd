@@ -150,10 +150,18 @@ func _open_archive(source:String) -> bool:
 
 func _synchronize() -> bool:
 	status = "正在确认存档规则数据…"
+	# 清单与房间快照走不同通道，先到一方不能单独证明允许同步。
+	var deadline := Time.get_ticks_msec() + int(_sync.timeout_seconds * 1000)
+	while not session.content_approved():
+		if not _active(): return false
+		if Time.get_ticks_msec() >= deadline:
+			error = "等待存档规则清单与房间批准版本一致超时"
+			return false
+		await get_tree().process_frame
 	var revision:int = session.data_revision
 	var target:String = "user://rooms/local-resume-" + Crypto.new().generate_random_bytes(16).hex_encode()
 	_sync.local_roots = [_source_data,LoadHelper.get_data_dir()]
-	if not _sync.begin(session,session.room_files,target):
+	if not _sync.begin(session,target):
 		error = _sync.error
 		return false
 	var total_files:int = session.room_files.size()
@@ -163,11 +171,10 @@ func _synchronize() -> bool:
 		if total_files > 0:
 			status = "正在确认存档规则数据（%d/%d）…" % [_sync.completed_files, total_files]
 		await get_tree().process_frame
-	if not _sync.complete or revision != session.data_revision or not session.install_room_assets(target):
+	if not _sync.complete or not _sync.install_and_confirm():
 		error = _sync.error if not _sync.error.is_empty() else "恢复数据安装未完成或版本发生变化"
 		return false
 	_synced_revision = revision
-	session.request("data_ack",{"revision":revision})
 	var ready_sent:bool = false
 	while session.view.get("data_ready") != true or session.view.get("data_revision") != revision:
 		if not _active() or session.data_revision != revision: return false

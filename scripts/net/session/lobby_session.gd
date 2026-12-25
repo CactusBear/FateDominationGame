@@ -689,8 +689,8 @@ func request(kind: String, args: Dictionary, registered: Callable = Callable()) 
 	if not lan_restore_result.is_empty() and kind != "lan_restore_seen": return ERR_UNAVAILABLE
 	if not _server_request.is_empty() and not match_connection_live() and (kind in MATCH_RECEIPT_REQUEST_KINDS or _host_guard_inbox.handles(kind) or kind == "preview_group"): return ERR_UNAVAILABLE
 	# 当前清单 ACK 只能由已安装真实资产的客户端发送；旧清单 ACK 的主机忽略语义不变。
-	if not _host and kind == "data_ack" and args.get("revision") == data_revision and not _assets.is_installed():
-		error = "房间资产尚未安装，不能确认数据"
+	if not _host and kind == "data_ack" and (args.get("revision") != data_revision or not content_approved() or not _assets.is_installed()):
+		error = "当前批准的房间内容尚未安装，不能确认数据"
 		return ERR_UNAVAILABLE
 	if _seq == 9223372036854775807:
 		return ERR_OUT_OF_MEMORY
@@ -936,27 +936,13 @@ func _receive(sender: int, message: Dictionary) -> void:
 			if not message.get("key") is String or not message.get("offset") is int or not _queue_blob(sender, message.key, message.offset):
 				transport.send(1, {"kind": "provider_blob_error", "key": str(message.get("key", ""))}, 2)
 			return
-		if message.get("kind") == "room_files_part":
-			var complete:Dictionary = _manifest_transfer.accept(message, data_revision, blobs.cache.max_file_bytes, transport.max_packet_bytes)
+		if message.get("kind") in ["room_files_part", "room_files"]:
+			var complete:Dictionary = _manifest_transfer.receive(message, data_revision, blobs.cache.max_file_bytes, transport.max_packet_bytes)
 			if not complete.is_empty():
 				_accept_room_files(complete.revision, complete.files)
 			elif not _manifest_transfer.error.is_empty():
 				error = _manifest_transfer.error
 				rejected.emit(error)
-			return
-		if message.get("kind") == "room_files":
-			if message.get("revision") is int and message.revision > data_revision and message.get("files") is Array:
-				if message.revision < _manifest_transfer.pending_revision: return
-				if var_to_bytes(message.files).size() > _manifest_transfer.max_manifest_bytes:
-					error = "文件清单超过累计传输预算"
-					rejected.emit(error)
-					return
-				var validator = _manifest_transfer.validator
-				if validator.validate(message.files, blobs.cache.max_file_bytes):
-					_accept_room_files(message.revision, message.files)
-				else:
-					error = validator.error
-					rejected.emit(error)
 			return
 		if _match_inbox.receive(message):
 			return
@@ -1078,6 +1064,7 @@ func _receive(sender: int, message: Dictionary) -> void:
 		_publish()
 		return
 	if _host_content_inbox.handles(message.kind):
+		if message.kind == "data_ack" and not content_approved(): return
 		var content:Dictionary = _host_content_inbox.receive(room,sender,message.kind,args,var_to_bytes(message).size(),_catalog_transfer.max_message_bytes,catalogs,_data_confirmed,data_revision,_queue_blob)
 		if not content.ok:
 			_fail(sender,content.reason,_request_sequence(message))
@@ -1474,6 +1461,8 @@ func _recovery_barrier_ready() -> bool:
 	return preload("res://scripts/net/session/recovery_seat_bindings.gd").ready(validation, room.members, _data_confirmed, data_revision)
 
 func content_approved() -> bool:
+	if not _host:
+		return data_revision > 0 and view.get("content_approved") is bool and view.content_approved and view.get("data_revision") == data_revision
 	return not require_room_data or (data_revision > 0 and _rules_revision == data_revision)
 
 func member_data_ready(member:int) -> bool:
@@ -1580,7 +1569,7 @@ func publish_verified_blob(key: String, size: int) -> String:
 	return blobs.publish_verified(key, size) if _host else ""
 
 func download_blob(key: String, size: int) -> bool:
-	if _host or view.is_empty() or not transport.is_connected_to_host():
+	if _host or not content_approved() or not transport.is_connected_to_host():
 		return false
 	var existing: PackedByteArray = blobs.cache.fetch(key)
 	if existing.size() == size and not existing.is_empty():
@@ -1610,7 +1599,7 @@ func _queue_blob(sender: int, key: String, offset: int) -> bool:
 	return true
 
 func _approved_blob_key(key: String) -> bool:
-	if key.is_empty(): return false
+	if key.is_empty() or not content_approved(): return false
 	for item in room_files:
 		if item is Dictionary and item.get("hash") is String and item.hash == key:
 			return true
@@ -1624,7 +1613,7 @@ func _pump_blobs() -> void:
 		if _host:
 			if not room.members.has(job.peer) or not room.members[job.peer].connected:
 				continue
-			if job.get("data_revision", -1) != data_revision:
+			if job.get("data_revision", -1) != data_revision or not content_approved():
 				if not _approved_blob_key(job.key):
 					_send(job.peer, {"kind":"blob_error", "key":job.key}, 2)
 					continue
@@ -1923,6 +1912,9 @@ func match_commands_available() -> bool:
 	return not actions.get("guard",{}).get("paused",false) and not actions.get("connection_wait",{}).get("paused",false) and not actions.get("management_paused",false) and not actions.get("exit_vote",{}).get("paused",false)
 
 func install_room_assets(directory: String) -> bool:
+	if not _host and not content_approved():
+		error = "房间内容批准已变化，请重新同步"
+		return false
 	if data_revision <= 0 or not _assets.install(room_files, directory, blobs.cache.max_file_bytes):
 		error = _assets.error
 		return false
