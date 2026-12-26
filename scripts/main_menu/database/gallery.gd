@@ -373,6 +373,8 @@ func _update_preview_art(card: Dictionary) -> void:
 func _open(card: Dictionary, tile_art: TextureRect) -> void:
 	_previous_focus = get_viewport().gui_get_focus_owner()
 	_set_gallery_focus(false)
+	if card.kind == "对局模式":
+		card = _catalog.definitions.describe_mode(card)
 	_preview_card = card
 	_preview_tile = tile_art
 	if tile_art != null:
@@ -381,6 +383,8 @@ func _open(card: Dictionary, tile_art: TextureRect) -> void:
 	$Preview/Close.grab_focus()
 
 func _close() -> void:
+	if _preview.return_to_mode():
+		return
 	_preview.dismiss()
 	$Preview/Art.texture = null
 	_preview_card = {}

@@ -35,9 +35,9 @@ func scan(root: String) -> void:
 	cards.clear()
 	problems.clear()
 	_characters.clear()
+	definitions.scan(root, problems)
 	for folder in ROOTS:
 		_scan_folder(root.path_join(folder), ROOTS[folder])
-	definitions.scan(root, problems)
 
 func _scan_folder(path: String, kind: String) -> void:
 	var folder := DirAccess.open(path)
@@ -58,6 +58,7 @@ func _read(path: String, kind: String) -> void:
 		problems.append(path)
 		return
 	var data: Dictionary = parser.data
+	definitions.include_card(path, data)
 	var root := _add(path, kind, data)
 	if kind not in ["御主", "从者"] or root.is_empty():
 		return

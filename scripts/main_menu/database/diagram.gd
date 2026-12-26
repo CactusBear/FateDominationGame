@@ -1,5 +1,8 @@
 extends VBoxContainer
 
+signal follow(target: Dictionary)
+signal link_created(button: Button)
+
 const MapCanvas = preload("res://json_maker/ui/map_graph_canvas.gd")
 const Images = preload("res://scripts/system/map_images.gd")
 const FlowCanvas = preload("res://json_maker/ui/ruleset_flow_canvas.gd")
@@ -12,6 +15,7 @@ func display(entry: Dictionary, section: Callable) -> void:
 	match entry.kind:
 		"地图": _map(entry, section)
 		"规则集": _rules(entry.data, entry.progress, section)
+		"对局模式": _mode(entry, section)
 
 func _map(entry: Dictionary, section: Callable) -> void:
 	var data: Dictionary = entry.data
@@ -114,3 +118,53 @@ func _choice(options: Array, key: String) -> String:
 		if option[0] == key:
 			return option[1]
 	return key
+
+func _mode(entry: Dictionary, section: Callable) -> void:
+	var data: Dictionary = entry.data
+	var errors := PackedStringArray()
+	for key in ["map", "ruleset"]:
+		var target: Dictionary = entry[key]
+		var kind := "地图" if key == "map" else "规则集"
+		var id := str(data.get(key, ""))
+		var label := Label.new()
+		label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+		label.text = "%s    /    %s" % [kind, id]
+		add_child(label)
+		var button := Button.new()
+		button.custom_minimum_size.y = 105
+		button.clip_text = true
+		button.disabled = target.is_empty()
+		button.text = target.get("title", "引用无效")
+		button.tooltip_text = button.text
+		link_created.emit(button)
+		add_child(button)
+		if target.is_empty():
+			errors.append("%s不存在或无效 · %s" % [kind, id])
+		else:
+			button.pressed.connect(follow.emit.bind(target))
+	var selection := str(data.get("selection", ""))
+	var pool := str(data.get("card_pool", ""))
+	if entry.selection.is_empty():
+		errors.append("选人方式不存在或无效 · " + selection)
+	if pool != "all" and entry.pool.is_empty():
+		errors.append("卡池不存在或无效 · " + pool)
+	if entry.issue != "":
+		errors.append(entry.issue)
+	section.call("引用或配置异常", errors)
+	var players = data.get("players")
+	if players is Dictionary:
+		section.call("人数", PackedStringArray(["%s–%s 人" % [str(players.get("min")).trim_suffix(".0"), str(players.get("max")).trim_suffix(".0")]]))
+	section.call("选人方式", PackedStringArray([str(entry.selection.get("name", "未解析")) + " · " + selection]))
+	var pool_name := "全部卡牌" if pool == "all" else str(entry.pool.get("name", "自定义卡池"))
+	var lines := PackedStringArray([pool_name + " · " + pool])
+	if entry.issue == "":
+		lines.append("共 %d 份卡牌定义" % entry.card_count)
+	if entry.pool.get("cards") is Array:
+		for file in entry.pool.cards:
+			lines.append(str(file))
+	section.call("卡池", lines)
+	var roles := PackedStringArray()
+	if data.get("area_roles") is Dictionary:
+		for role in data.area_roles:
+			roles.append("%s → %s" % [role, str(data.area_roles[role])])
+	section.call("战区角色", roles)

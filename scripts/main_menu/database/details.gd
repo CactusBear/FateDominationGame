@@ -12,6 +12,9 @@ const GOLD := Color("f3d492")
 @onready var _scroll: ScrollContainer = $InfoScroll
 @onready var _toggle: Button = $Toggle
 var _current: Dictionary
+var _mode: Dictionary
+var _mode_source := false
+var _mode_scroll := 0
 
 func _ready() -> void:
 	_toggle.pressed.connect(func(): _show_source(not _json.visible))
@@ -31,6 +34,8 @@ func display(card: Dictionary) -> void:
 		_kind.tooltip_text = _kind.text
 		var diagram := Diagram.new()
 		$Diagram.add_child(diagram)
+		diagram.follow.connect(_follow)
+		diagram.link_created.connect(get_parent().style_button)
 		diagram.display(card, _section)
 		return
 	var owner := Catalog.owner_name(card.owner)
@@ -48,6 +53,27 @@ func display(card: Dictionary) -> void:
 		if lines.is_empty():
 			lines.append("未提供效果说明")
 		_section("关联状态 · " + state.title, lines)
+
+func _follow(target: Dictionary) -> void:
+	_mode = _current
+	_mode_source = _json.visible
+	_mode_scroll = _scroll.scroll_vertical
+	dismiss()
+	display(target)
+	$Close.text = "返回模式"
+	$Close.grab_focus()
+
+func return_to_mode() -> bool:
+	if _mode.is_empty():
+		return false
+	dismiss()
+	display(_mode)
+	_mode = {}
+	_show_source(_mode_source)
+	_scroll.set_deferred("scroll_vertical", _mode_scroll)
+	$Close.text = "关闭"
+	$Close.grab_focus()
+	return true
 
 func dismiss() -> void:
 	hide()
