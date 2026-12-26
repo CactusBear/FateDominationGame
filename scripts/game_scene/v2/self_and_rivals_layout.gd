@@ -251,14 +251,14 @@ static func setup_layout(board: Control) -> void:
 		piles.offset_bottom = 208.0
 
 
-static func sync_self_master_and_skills(board: Control) -> void:
+static func sync_self_master_and_skills(board: Control, current_view: Variant = null) -> void:
 	var master_oval := board.get_node_or_null("Master") as Control
 	if master_oval != null:
 		master_oval.hide()
 	var self_panel := board.get_node_or_null("Self") as Control
 	if self_panel == null or not self_panel.visible:
 		return
-	var view: Dictionary = board._source.read_view() if board._source != null else {}
+	var view: Dictionary = current_view if current_view is Dictionary else (board._source.read_view() if board._source != null else {})
 	var observer := int(view.get("observer", -1))
 	var player: Dictionary = board._view_player_in(view, observer)
 	if player.is_empty():

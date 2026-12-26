@@ -1798,7 +1798,7 @@ func _notification(what: int) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		_peek.release()
-	if _is_paused():
+	if _is_paused() or _v2_enhancements.revealing_situation():
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 			_handle_escape()
 		return
@@ -3163,7 +3163,7 @@ func _is_debug_console_blocking_progress() -> bool:
 ## 进度闸门：调试控制台暂停、或顺位动画（换人交接 / 轮次更迭）仍在播放时，界面不接受推进操作。
 ## 等动画演完再开始行动，否则玩家的结束阶段会和动画抢同一批卡片、把动画顶掉。
 func _is_progress_blocked() -> bool:
-	return _is_debug_console_blocking_progress() or _rival_anim_busy or _phase_anim_busy or _broadcast_active or _is_paused()
+	return _is_debug_console_blocking_progress() or _rival_anim_busy or _phase_anim_busy or _broadcast_active or _is_paused() or _v2_enhancements.revealing_situation()
 
 
 # --- 暂停菜单 ---
@@ -3383,8 +3383,7 @@ func _presentation_busy() -> bool:
 	var banner_visible: bool = _v2_enhancements.is_phase_transition_visible()
 	return _rival_anim_busy or _phase_anim_busy or banner_visible or _v2_enhancements.is_piece_anim_busy() or _v2_enhancements.is_card_play_anim_busy() or _turn_read_remaining > 0.0
 
-## 会话路径的「行动读条」：(回合, 阶段, 行动者) 变化时开始计时，动画播放期间冻结、播完才继续走；
-## 只读会话视图，不读全局规则状态。没有行动者（终局/空视图）时读条为 0。
+## 仅按会话视图计时，演出期间冻结本地读条。
 func _tick_session_turn_read(delta: float) -> void:
 	var view: Dictionary = network_session.read_match()
 	var actor: int = -1 if view.is_empty() or view.get("game_over", false) else int(view.get("current_player", -1))

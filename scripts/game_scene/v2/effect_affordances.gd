@@ -3,9 +3,6 @@ extends RefCounted
 
 const CardStyles = preload("res://scripts/game_scene/v2/master_skill_tags.gd")
 
-var _announced_situations: Dictionary = {}
-
-
 static func matches_source(card: Dictionary, effect: Dictionary) -> bool:
 	var card_id: int = int(card.get("id", 0))
 	return card_id > 0 and bool(card.get("visible", false)) and not bool(card.get("concealed", true)) \
@@ -54,21 +51,6 @@ func sync(board: Control) -> void:
 	if skills != null:
 		var master_effects: Array = master_slot.get_meta("manual_effects", []) if master_slot != null else []
 		_sync_skill_bar(skills, not master_effects.is_empty())
-	if board.network_session == null or board.network_session.get("read_only_replay") != true:
-		announce_situation(view, board._say)
-
-
-func announce_situation(view: Dictionary, say: Callable) -> void:
-	var card: Dictionary = view.get("situation", {})
-	var card_id := int(card.get("id", 0))
-	var round_number := int(view.get("round", 0))
-	if round_number <= 0 or card_id <= 0 or not card.get("visible", false) or card.get("concealed", true):
-		return
-	var reveal := Vector2i(round_number, card_id)
-	if _announced_situations.has(reveal):
-		return
-	_announced_situations[reveal] = true
-	say.call("新局势已揭示，移到左侧「局势」查看。")
 
 
 static func sync_slot(slot: Control, card: Dictionary, actions: Dictionary, bind_button: Callable, decorate: bool = false) -> void:
@@ -89,7 +71,8 @@ static func sync_slot(slot: Control, card: Dictionary, actions: Dictionary, bind
 		button.offset_right = -2.0
 		button.offset_bottom = -2.0
 		button.offset_top = button.offset_bottom - button.get_combined_minimum_size().y
-		button.z_index = 8
+		# 御主牌与从者牌通过各自的 z_index 交换前后，子控件不越过前牌。
+		button.z_index = 0 if decorate else 8
 	var button := slot.get_node_or_null("EffectButton") as Button
 	if button == null:
 		return
@@ -111,7 +94,8 @@ static func _sync_outline(host: Control, shown: bool, available: bool) -> void:
 		outline = Panel.new()
 		outline.name = "ManualSourceOutline"
 		outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		outline.z_index = 6
+		# 描边添加在牌面之后，保持与父牌同层。
+		outline.z_index = 0
 		var plate := CardStyles.make_gothic_panel_style(0.0, 0.76)
 		outline.add_theme_stylebox_override("panel", plate)
 		host.add_child(outline)
