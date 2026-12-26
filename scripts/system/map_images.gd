@@ -12,6 +12,8 @@ static func references(data: Dictionary) -> Dictionary:
 static func valid_path(raw: Variant) -> bool:
 	if not raw is String or raw.get_extension().to_lower() not in ["png", "jpg", "jpeg", "webp"]: return false
 	for part in raw.split("/"):
+		# 地图在不同系统间同步，统一排除 Windows 短文件名别名。
+		if part.contains("~"): return false
 		if not part.is_valid_filename() or part.begins_with(".") or part.ends_with(".") or part.strip_edges() != part: return false
 		for i in part.length():
 			if part.unicode_at(i) < 32: return false
@@ -30,9 +32,14 @@ static func resolve(raw: Variant, root: String = "") -> String:
 static func resolve_from(folder: String, relative: String) -> String:
 	if not valid_path(relative): return ""
 	var path := folder
-	for part in relative.split("/"):
+	var parts := relative.split("/")
+	for i in parts.size():
+		var part := parts[i]
 		var dir := DirAccess.open(path)
 		if dir == null or dir.is_link(part): return ""
+		# 房间清单按原名精确匹配，大小写不敏感的卷也要核对每一段。
+		var names := dir.get_files() if i == parts.size() - 1 else dir.get_directories()
+		if not names.has(part): return ""
 		path = path.path_join(part)
 	return path if FileAccess.file_exists(path) else ""
 

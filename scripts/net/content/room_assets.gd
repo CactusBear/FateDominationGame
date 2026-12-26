@@ -127,7 +127,10 @@ func _map_image_paths(images: Dictionary) -> Dictionary:
 			paths[key] = resolve(PREFIX + relative)
 		# 仅规则存档缺图可回落。正常房间缺图时，客机私有的同名文件不能替代清单。
 		elif _json_only and not image_fallback_root.is_empty():
-			paths[key] = MapImages.resolve(images[key], image_fallback_root)
+			var cache_key := ["map", relative]
+			if not _resolved_cache.has(cache_key):
+				_resolved_cache[cache_key] = MapImages.resolve(images[key], image_fallback_root)
+			paths[key] = _resolved_cache[cache_key]
 	return paths
 
 static func encode_path(path: String, root: String, files: Array) -> String:
