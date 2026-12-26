@@ -32,7 +32,7 @@ func _prepare(draft_id:String, expected:Dictionary = {}) -> Dictionary:
 	var p:Dictionary = plan.preview
 	var meta:Dictionary = plan.draft.metadata
 	var identity:String = _core.catalog.kind_spec(p.kind).identity
-	var images := []
+	var images:Array = plan.load_report.get("images", []).duplicate()
 	for asset in plan.assets:
 		images.append({"path":asset.path, "sha256":asset.hash, "action":"沿用" if FileAccess.file_exists(asset.target) else "新增"})
 	var warnings:Array = plan.diagnostics.duplicate()

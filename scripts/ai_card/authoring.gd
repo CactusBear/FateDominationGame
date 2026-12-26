@@ -86,7 +86,7 @@ func _evaluate(draft:Dictionary, reviewing := false) -> Dictionary:
 	var preview := patch.preview(draft, snapshot)
 	if not preview.ok: return _failure(preview)
 	if Catalog.Definitions.KINDS.has(preview.kind):
-		Catalog.Definitions.check(result, preview, snapshot, Catalog.data_root(), reviewing)
+		Catalog.Definitions.check(result, preview, snapshot, Catalog.data_root(), reviewing, catalog.maker)
 		return _finish(result)
 	var checked := _effects.validate(preview.card, preview.kind)
 	result.diagnostics = checked.diagnostics

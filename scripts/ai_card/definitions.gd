@@ -5,12 +5,14 @@ const Paths = preload("res://scripts/ai_card/resource_paths.gd")
 const KINDS := {
 	"map":{"id":"map", "shown":"地图", "identity":"id", "folder":"maps"},
 	"ruleset":{"id":"ruleset", "shown":"规则集", "identity":"id", "folder":"rulesets"},
+	"game_mode":{"id":"game_mode", "shown":"对局模式", "identity":"id", "folder":"game_modes"},
 }
 const MapImages = preload("res://scripts/system/map_images.gd")
 const MapDefinition = preload("res://scripts/system/map_definition.gd")
 const Resources = preload("res://scripts/ai_card/resource_check.gd")
 const Rules = preload("res://scripts/system/global/initial_match_resources.gd")
 const Flow = preload("res://scripts/system/global/match_phase_flow.gd")
+const Dependencies = preload("res://scripts/ai_card/mode_dependencies.gd")
 
 static func files(root:String, kind:String) -> Array:
 	var folder := root.path_join(KINDS[kind].folder)
@@ -18,7 +20,7 @@ static func files(root:String, kind:String) -> Array:
 	if Paths.resolve(folder, "probe.json") == "" or not DirAccess.dir_exists_absolute(folder): return rows
 	for file in DirAccess.get_files_at(folder):
 		if file.get_extension() != "json": continue
-		var path := Paths.resolve(folder, file)
+		var path := target(root, kind, file.get_basename())
 		if path == "": continue
 		var doc = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if doc is Dictionary:
@@ -42,6 +44,8 @@ static func query(maker:JsonMaker, root:String, kind:String, library:Dictionary,
 			"areas":_areas(library), "climax":[]}
 		for card in library.situation:
 			if card.get("is_climax") == true and card.get("card_name") is String: refs.climax.append(card.card_name)
+	elif kind == "game_mode":
+		refs = Dependencies.choices(root, library, _areas(library))
 	var examples:Array = library[kind].slice(0, 2)
 	return {"status":"ok", "versions":versions, "kind":kind, "host":"", "path":[], "schema":KINDS[kind],
 		"template":template, "items":items, "references":refs, "examples":examples,
@@ -63,16 +67,16 @@ static func _images(root:String, relative:String, found:Array) -> void:
 	for child in DirAccess.get_directories_at(dir): _images(root, relative.path_join(child), found)
 
 static func target(root:String, kind:String, id:String) -> String:
-	if not id.is_valid_identifier(): return ""
+	if not id.is_valid_identifier() or id + ".json" in MatchSaveContent.GENERATED_FILES: return ""
 	return Paths.resolve(root.path_join(KINDS[kind].folder), id + ".json")
 
-static func check(result:Dictionary, p:Dictionary, snapshot:Dictionary, root:String, reviewing:bool) -> void:
+static func check(result:Dictionary, p:Dictionary, snapshot:Dictionary, root:String, reviewing:bool, maker:JsonMaker) -> void:
 	result.preview = p
 	result.stages.compile = "passed"
 	var doc = JSON.parse_string(p.text)
-	var parsed := MapDefinition.validate(doc, "map") if p.kind == "map" else Rules.validate_definition(doc, "ruleset")
-	if not parsed.ok:
-		_issue(result, "structure", "invalid_definition", [parsed.get("path", p.kind)], parsed.error)
+	var errors := maker.validate(doc, p.kind, p.kind)
+	if not errors.is_empty():
+		_issue(result, "structure", "invalid_definition", [p.kind], errors.front())
 		return
 	result.stages.structure = "passed"
 	var file := target(root, p.kind, doc.id)
@@ -82,16 +86,23 @@ static func check(result:Dictionary, p:Dictionary, snapshot:Dictionary, root:Str
 	if p.mode != "modify" and FileAccess.file_exists(file):
 		_issue(result, "references", "target_exists", ["id"], "新建和另存请使用尚未占用的标识")
 		return
+	var mode := {}
+	if p.kind == "game_mode":
+		mode = Dependencies.resolve(root, doc)
+		if not mode.ok:
+			_issue(result, "references", "invalid_dependency", [p.kind], mode.error)
+			return
 	result.stages.references = "passed"
 	if not p.resources.is_empty():
 		_issue(result, "resources", "unused_image", ["resources"], "请直接引用库内图片，resources 使用空数组")
 		return
 	var checked := {"diagnostics":[], "assets":[]}
 	var images := {}
-	if p.kind == "map":
+	if p.kind in ["map", "game_mode"]:
+		var map:Dictionary = doc if p.kind == "map" else mode.map
 		for key in MapImages.FIELDS:
-			images[[key]] = {"value":doc.get(key, ""), "required":false}
-	Resources.check(checked, {"root":file.get_base_dir()}, [], images, {}, true)
+			images[[key]] = {"value":map.get(key, ""), "required":false}
+	Resources.check(checked, {"root":root.path_join("maps")}, [], images, {}, true)
 	if not checked.diagnostics.is_empty():
 		result.ok = false
 		result.diagnostics.append_array(checked.diagnostics)
@@ -108,6 +119,11 @@ static func check(result:Dictionary, p:Dictionary, snapshot:Dictionary, root:Str
 		result.target = file
 		result.stages.load = "passed"
 		result.load_report = {"id":doc.id, "status":"passed", "diagnostics":[]}
+		if p.kind == "game_mode":
+			# 模式只引用地图，审核指纹绑定图片与依赖版本，不在模式目录复制图片。
+			result.load_report.dependencies = mode.content_id
+			result.load_report.images = checked.assets.map(func(asset): return {"path":asset.path, "sha256":asset.hash, "action":"沿用"})
+			result.assets = []
 
 static func _issue(result:Dictionary, stage:String, code:String, path:Array, message:String) -> void:
 	result.ok = false
