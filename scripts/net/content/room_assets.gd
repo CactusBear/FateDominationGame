@@ -4,9 +4,11 @@ extends RefCounted
 const Catalog = preload("res://scripts/net/content/data_catalog.gd")
 const Assembler = preload("res://scripts/net/content/room_data_assembler.gd")
 const Cache = preload("res://scripts/net/content/content_cache.gd")
+const MapImages = preload("res://scripts/system/map_images.gd")
 const PREFIX := "room://"
 var error: String = ""
 var _paths: Dictionary = {}
+var _json_only := false
 var _resolved_cache: Dictionary = {}
 var generation: int = 0
 var image_fallback_root:String = "":
@@ -18,6 +20,7 @@ var image_fallback_root:String = "":
 
 func clear() -> void:
 	_paths.clear()
+	_json_only = false
 	_resolved_cache.clear()
 	image_fallback_root = ""
 	generation += 1
@@ -36,7 +39,9 @@ func install(files: Array, directory: String, max_file_bytes: int, maintenance:C
 		error = validator.error
 		return false
 	var paths: Dictionary = {}
+	var json_only := not files.is_empty()
 	for item in files:
+		if item.path.get_extension().to_lower() != "json": json_only = false
 		if not _install_checkpoint(maintenance): return false
 		var path: String = directory.path_join(item.path)
 		var file := FileAccess.open(path, FileAccess.READ)
@@ -58,6 +63,7 @@ func install(files: Array, directory: String, max_file_bytes: int, maintenance:C
 		paths[item.path] = path
 	if not _install_checkpoint(maintenance): return false
 	_paths = paths
+	_json_only = json_only
 	_resolved_cache.clear()
 	generation += 1
 	error = ""
@@ -100,12 +106,29 @@ func map_tree(value, encode: bool, data_dir: String = "", files: Array = []):
 		var result: Dictionary = {}
 		for key in value:
 			var item = value[key]
-			if key in ["image", "back_image", "avatar"] and item is String:
+			if key == "map_images" and item is Dictionary:
+				# 线上只保留相对名。已校验的镜像不接受客户端专用的本地路径字段。
+				if encode:
+					result[key] = MapImages.references(item)
+				else:
+					result["map_image_paths"] = _map_image_paths(item)
+			elif key in ["image", "back_image", "avatar"] and item is String:
 				result[key] = encode_path(item, data_dir, files) if encode else resolve(item)
 			else:
 				result[key] = map_tree(item, encode, data_dir, files)
 		return result
 	return value
+
+func _map_image_paths(images: Dictionary) -> Dictionary:
+	var paths := {}
+	for key in MapImages.references(images):
+		var relative: String = "maps/" + images[key]
+		if _paths.has(relative):
+			paths[key] = resolve(PREFIX + relative)
+		# 仅规则存档缺图可回落。正常房间缺图时，客机私有的同名文件不能替代清单。
+		elif _json_only and not image_fallback_root.is_empty():
+			paths[key] = MapImages.resolve(images[key], image_fallback_root)
+	return paths
 
 static func encode_path(path: String, root: String, files: Array) -> String:
 	var prefix := root.trim_suffix("/") + "/"

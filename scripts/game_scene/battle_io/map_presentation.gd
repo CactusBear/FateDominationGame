@@ -24,11 +24,14 @@ static func supports_lesson(areas: Array) -> bool:
 		if areas[i].area_key != order[i] or areas[i].name != ART[order[i]][2]: return false
 	return true
 
+static func _texture(view: Dictionary, key: String) -> Texture2D:
+	if view.has("map_image_paths"):
+		return LoadHelper.load_texture(view.map_image_paths.get(key, ""))
+	return preload("res://scripts/system/map_images.gd").load_texture(view.get("map_images", {}).get(key))
+
 static func bind_map(board, view: Dictionary) -> void:
-	const Images = preload("res://scripts/system/map_images.gd")
-	var images: Dictionary = view.get("map_images", {})
-	board.get_node("Background").texture = Images.load_texture(images.get("background_img"))
-	board.get_node("MapBoard").texture = Images.load_texture(images.get("board_img"))
+	board.get_node("Background").texture = _texture(view, "background_img")
+	board.get_node("MapBoard").texture = _texture(view, "board_img")
 	var areas: Array = view.get("areas", [])
 	var choices: Node = board.get_node("EventDiscardMenu/Choices")
 	for group in MapView.GROUPS:
