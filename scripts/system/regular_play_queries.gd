@@ -405,8 +405,17 @@ static func find_group(id:int, candidate_order:Array = [], payment:Dictionary = 
 			ordered.append(card)
 	return find_pending_group(id, [], [], ordered, payment)
 
-static func find_pending_group(id:int, cards:Array, hidden_flags:Array, ordered:Array, payment:Dictionary) -> Dictionary:
-	if cards.size() < ordered.size():
+## 超时代答必须先找张数最少的合法组，不能把可选追加牌也一同提交。
+static func minimum_group(id: int, payment: Dictionary) -> Dictionary:
+	var ordered: Array = Rules.candidates(id)
+	var first := maxi(1, int(group_contract(id, payment).min))
+	for count in range(first, ordered.size() + 1):
+		var group := find_pending_group(id, [], [], ordered, payment, count)
+		if not group.is_empty(): return group
+	return {}
+
+static func find_pending_group(id:int, cards:Array, hidden_flags:Array, ordered:Array, payment:Dictionary, max_cards:int = -1) -> Dictionary:
+	if cards.size() < ordered.size() and (max_cards < 0 or cards.size() < max_cards):
 		for card in ordered:
 			if cards.has(card):
 				continue
@@ -415,7 +424,7 @@ static func find_pending_group(id:int, cards:Array, hidden_flags:Array, ordered:
 				var next_hidden := hidden_flags.duplicate()
 				next_cards.append(card)
 				next_hidden.append(hidden)
-				var found := find_pending_group(id, next_cards, next_hidden, ordered, payment)
+				var found := find_pending_group(id, next_cards, next_hidden, ordered, payment, max_cards)
 				if not found.is_empty():
 					return found
 	if can_submit_group(id, cards, hidden_flags, false, payment):

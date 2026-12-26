@@ -229,6 +229,20 @@ func _submit(peer: int, sequence: int, kind: String, args: Dictionary) -> bool:
 	# 连接与版本闸属于权威端；业务校验与执行仅分派一次。
 	return preload('match_authority_dispatch.gd').submit(self,seat,sequence,kind,args)
 
+## 只消费当前签发给该座位的命令资格，不跨重连世代，也不代理其他成员。
+func complete_required_step(seat: int, forced: Dictionary) -> String:
+	var peer: int = controllers.get(seat, 0)
+	var issued: Dictionary = _issued.get(peer, {})
+	if peer <= 0 or issued.get("observer") != seat or issued.get("revision") != _revision:
+		return "座位视图已变更，请确认当前座位"
+	var command := preload("res://scripts/net/authority/required_phase_action.gd").next(self, seat, forced.get(seat, -1))
+	if command.is_empty(): return "无合法代做选项，请手动处理"
+	if not submit(peer, issued.seq, command.kind, command.args):
+		return "操作未通过规则校验，请手动处理"
+	if command.kind == "activate": forced[seat] = command.args.effect
+	elif not EffectManager.is_waiting_for_choice(): forced.erase(seat)
+	return ""
+
 func guard_diagnostic() -> Dictionary:
 	return Lifecycle.guard_diagnostic(self)
 
