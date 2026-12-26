@@ -22,6 +22,7 @@ var seat_list: ItemList
 var area_id_field: LineEdit
 var editor_scroll: ScrollContainer
 var links_page
+var images_page := preload("res://json_maker/ui/map_image_panel.gd").new()
 var tabs: Array[Button] = []
 
 static func attach(host) -> void:
@@ -54,7 +55,7 @@ func _ready() -> void:
 	save_button = form.button(bar,"SaveMap","保存地图",save,true)
 	map_info = form.row(stack, 24)
 	var nav := form.row(stack)
-	for tab in [["AreaTab","战区与席位"],["EdgeTab","绘制连线"],["PreviewTab","路线预览"]]:
+	for tab in [["AreaTab","战区与席位"],["EdgeTab","绘制连线"],["PreviewTab","路线预览"],["ImagesTab","背景与版图"]]:
 		var item := form.button(nav,tab[0],tab[1],_switch.bind(tabs.size()))
 		item.toggle_mode = true
 		tabs.append(item)
@@ -83,6 +84,8 @@ func _ready() -> void:
 	links_page = preload("res://json_maker/ui/map_links.gd").new()
 	links_page.setup(self)
 	stack.add_child(links_page)
+	images_page.setup(self)
+	stack.add_child(images_page)
 	status = ui.widgets.hint("")
 	status.name = "MapStatus"
 	stack.add_child(status)
@@ -97,7 +100,7 @@ func _ready() -> void:
 
 func _switch(index: int) -> void:
 	_commit_numbers()
-	if index > 0:
+	if index in [1,2]:
 		var base := data.duplicate()
 		base.edges = []
 		var issue := Definition.validate(base.merged({"id":"draft","name":"draft"}, true),"地图")
@@ -105,15 +108,17 @@ func _switch(index: int) -> void:
 			_message(issue.get("error","请先修正战区标识"),true)
 			index = 0
 		elif index == 2 and not validate_map():
-			for i in tabs.size(): tabs[i].set_pressed_no_signal(i == (1 if links_page.visible else 0))
+			for i in tabs.size(): tabs[i].set_pressed_no_signal(i == (3 if images_page.visible else int(links_page.visible)))
 			return
 	for i in tabs.size(): tabs[i].set_pressed_no_signal(i == index)
 	editor_scroll.visible = index == 0
-	links_page.visible = index != 0
-	if index != 0: links_page.display(index == 2)
+	links_page.visible = index in [1,2]
+	images_page.visible = index == 3
+	if links_page.visible: links_page.display(index == 2)
+	if images_page.visible: images_page.display()
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or dialog.visible: return
+	if not is_visible_in_tree() or dialog.visible or images_page.picker.visible: return
 	if event is InputEventKey and event.pressed and not event.echo and event.ctrl_pressed and event.keycode == KEY_S:
 		get_viewport().set_input_as_handled()
 		save()
@@ -139,6 +144,7 @@ func _load(value: Dictionary, file: String, format: Dictionary) -> void:
 	_select_area(0 if not data.areas.is_empty() else -1)
 	links_page.reset()
 	_switch(0)
+	images_page.reset()
 
 func _browse(saving: bool) -> void:
 	if saving and not validate_map(): return
@@ -194,11 +200,17 @@ func save_to(file: String) -> void:
 	if file.get_file() != data.id + ".json":
 		_message("请将文件命名为 %s.json，方便对局模式按标识引用。" % data.id,true)
 		return
-	var result: Dictionary = ui.maker.save_file(file,data,"map",style)
+	var prepared := images_page.prepare(file)
+	if not prepared.ok:
+		_message(prepared.error,true)
+		return
+	var result: Dictionary = ui.maker.save_file(file,prepared.data,"map",style)
 	if not result.ok:
 		_message(result.error,true)
 		return
 	path = file
+	data.merge(prepared.data,true)
+	images_page.reset()
 	dirty = false
 	_summary()
 	_message("已保存  " + path)
