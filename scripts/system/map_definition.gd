@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Images = preload("res://scripts/system/map_images.gd")
+
 ## 只接受 JSON 值。解析、编辑器校验和内容准入都不构造本局对象。
 const ROOT := {"id":"text", "version":"integer", "name":"text", "areas":"array", "edges":"array"}
 const AREA := {
@@ -24,6 +26,10 @@ static func validate(data: Variant, path: String) -> Dictionary:
 	var result := _fields(data, ROOT, path)
 	if not result.ok: return result
 	if data.version != 1: return _error(path + ".version", "请使用版本 1")
+	for key in Images.FIELDS:
+		var raw: Variant = data.get(key, "")
+		if not raw is String or (not raw.is_empty() and not Images.valid_path(raw)):
+			return _error(path + "." + key, "请填写 maps 目录内的相对图片路径（PNG、JPG、JPEG、WebP），或留空")
 	if not data.id.is_valid_identifier(): return _error(path + ".id", "请使用合法地图标识，不能以数字开头")
 	if data.areas.is_empty(): return _error(path + ".areas", "请添加战区")
 	var areas := {}

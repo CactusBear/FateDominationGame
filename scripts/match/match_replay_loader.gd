@@ -53,6 +53,7 @@ static func preflight(r, header: Dictionary, files: Dictionary, maintenance: Cal
 	var selected := preload("res://scripts/match/match_archive_header.gd").resolve(header, jsons)
 	if not selected.ok: return selected
 	return {"ok": true, "error": "", "table": table, "engine": engine, "data_version": r.Journal._digest(var_to_bytes(manifest)).hex_encode(), "jsons": jsons, "match_choice":selected.value,
+		"map_images":preload("res://scripts/system/map_images.gd").references(selected.get("definition", {}).get("map", {})),
 		"resources":selected.get("definition", {}).get("resources")}
 
 
@@ -292,6 +293,7 @@ static func install_and_apply(r, records:Array, header:Dictionary, pf:Dictionary
 	var loaded:Dictionary = r.InitialLoad.load(pf.table, str(pf.engine), str(pf.data_version), begin)
 	if not bool(loaded.get("ok", false)):
 		return {"ok":false, "error":str(loaded.get("error", "")), "applied":{}}
+	MapData.map_images = pf.map_images
 	var result = r.InstallLifetime.publication_backing().get("result")
 	if result == null:
 		return {"ok":true, "error":"", "applied":{"steps":0, "applied":0, "step_index":0, "error":"", "bindings":{}, "dictionaries":{}}}

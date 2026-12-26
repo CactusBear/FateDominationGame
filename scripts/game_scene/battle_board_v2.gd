@@ -1924,7 +1924,7 @@ func _bind_strips() -> void:
 	var actions: Dictionary = _source.read_actions() if _source != null else {}
 	var pending: Dictionary = _source.read_pending() if _source != null else {}
 	var selected := MapPresentation.remap(self, view)
-	MapPresentation.update_discard(self, areas)
+	MapPresentation.bind_map(self, view)
 	_sync_items($Background, "AreaBackdrop", areas.size())
 	var previous_count := _strips.get_child_count()
 	_sync_items(_strips, "Strip", areas.size())
@@ -1951,8 +1951,7 @@ func _bind_strips() -> void:
 		strip.set_meta("latin", MapPresentation.latin(area))
 		strip.set_meta("area_name", area.get("name", ""))
 		strip.set_meta("location_count", area.get("locations", []).size())
-		_set_img(strip, "Background", MapPresentation.image(area))
-		($Background.get_child(i) as TextureRect).texture = (strip.get_node("Background") as TextureRect).texture
+		MapPresentation.bind_strip(self, strip, area, i)
 		_bind_main(area, strip.get_node("Main"))
 		_bind_seat_rows(area, strip.get_node("Seats"))
 		var chars := PackedStringArray()

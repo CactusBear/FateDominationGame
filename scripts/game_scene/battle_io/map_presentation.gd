@@ -24,7 +24,12 @@ static func supports_lesson(areas: Array) -> bool:
 		if areas[i].area_key != order[i] or areas[i].name != ART[order[i]][2]: return false
 	return true
 
-static func update_discard(board, areas: Array) -> void:
+static func bind_map(board, view: Dictionary) -> void:
+	const Images = preload("res://scripts/system/map_images.gd")
+	var images: Dictionary = view.get("map_images", {})
+	board.get_node("Background").texture = Images.load_texture(images.get("background_img"))
+	board.get_node("MapBoard").texture = Images.load_texture(images.get("board_img"))
+	var areas: Array = view.get("areas", [])
 	var choices: Node = board.get_node("EventDiscardMenu/Choices")
 	for group in MapView.GROUPS:
 		var button := choices.get_node(group.capitalize()) as Button
@@ -35,6 +40,13 @@ static func update_discard(board, areas: Array) -> void:
 				button.text = area.name
 				button.show()
 				break
+
+static func bind_strip(board, strip: Control, area: Dictionary, index: int) -> void:
+	board._set_img(strip, "Background", image(area))
+	var background: TextureRect = board.get_node("Background")
+	var backdrop: TextureRect = background.get_child(index)
+	backdrop.texture = strip.get_node("Background").texture
+	backdrop.visible = background.texture == null
 
 static func bind_discard(board, title_format: String, toggle: bool) -> void:
 	board._piles.get_node("EventPile/Open").pressed.connect(board._open_event_discard_menu.bind(toggle))

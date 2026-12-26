@@ -41,7 +41,7 @@ static func original(root: String) -> Dictionary:
 		board[area.id] = obj
 		for i in area.locations.size():
 			board[area.locations[i].id] = obj._locations[i]
-	return {"ok":true, "board":board}
+	return {"ok":true, "board":board, "definition":data}
 
 
 # 不把用户 ID 写作回放根键，构造任意有向图时始终隔离于当前局。

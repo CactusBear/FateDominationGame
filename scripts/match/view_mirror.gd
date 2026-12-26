@@ -7,7 +7,7 @@ const Validators = preload("res://scripts/match/view_mirror_validators.gd")
 var error: String = ""
 var _view: Dictionary = {}
 var _observer: int = -1
-const ROOT := ["v", "seq", "observer", "round", "phase", "current_player", "game_over", "players", "areas", "situation", "public_log", "event_discard", "event_discard_by_source", "situation_discard", "battle_result", "state", "notifications", "battle_broadcast"]
+const ROOT := ["v", "seq", "observer", "round", "phase", "current_player", "game_over", "players", "areas", "map_images", "situation", "public_log", "event_discard", "event_discard_by_source", "situation_discard", "battle_result", "state", "notifications", "battle_broadcast"]
 const PLAYER := ["id", "controller", "player_name", "avatar", "own", "magic", "magic_limit", "score", "lives", "power", "power_breakdown", "total_power", "order", "command_spell_count", "command_spells", "special_command_spells", "is_out", "is_battle", "is_victory", "master", "servant", "servant_present", "servant_class", "servant_released", "servant_release_active", "deck_count", "hand_count", "hand_cards", "discard", "buffs", "out_of_game_cards", "zone_hand_entries", "played_cards", "residue_cards", "master_skills", "servant_skills", "held_cards", "location"]
 const IDENTITY_FIELDS := ["name", "image", "visible", "concealed", "zoom_kind", "description", "id", "back_image"]
 const ROOT_TYPES := {"v": TYPE_INT, "seq": TYPE_INT, "observer": TYPE_INT, "round": TYPE_INT, "phase": TYPE_STRING, "current_player": TYPE_INT, "game_over": TYPE_BOOL, "players": TYPE_ARRAY, "areas": TYPE_ARRAY, "situation": TYPE_DICTIONARY}
@@ -61,6 +61,9 @@ func accept(view: Dictionary) -> bool:
 	error = ""
 	if not _keys(view, ROOT) or not _primitive(view) or not _types(view, ROOT_TYPES) or view.v != 1:
 		return reject("视图格式无效")
+	var images = view.get("map_images", {})
+	if not images is Dictionary or preload("res://scripts/system/map_images.gd").references(images).size() != images.size():
+		return reject("地图图片路径无效")
 	if int(view.seq) <= int(_view.get("seq", 0)):
 		return reject("视图序号重复或回退")
 	if view.observer != _observer:

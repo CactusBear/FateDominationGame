@@ -112,6 +112,9 @@ var areas:Array:
 	get: return _model.read(&"areas", [])
 	set(value): _model.write(&"areas", value)
 
+# 仅供观察视图使用，读档由档内地图重新提供，不写入规则对象图。
+var map_images: Dictionary = {}
+
 func _init():
 	reset_board()
 
@@ -135,6 +138,7 @@ func reset_board(event_plan: Array = [], tiebreak_area_id: String = "", definiti
 			return false
 	for key in prepared.board:
 		_model.write(key, prepared.board[key])
+	map_images = preload("res://scripts/system/map_images.gd").references(prepared.get("definition", definition))
 	event_deck.clear()
 	event_discard.clear()
 	situations.clear()
