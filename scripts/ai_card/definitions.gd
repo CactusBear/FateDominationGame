@@ -4,10 +4,13 @@ extends RefCounted
 const Paths = preload("res://scripts/ai_card/resource_paths.gd")
 const KINDS := {
 	"map":{"id":"map", "shown":"地图", "identity":"id", "folder":"maps"},
+	"ruleset":{"id":"ruleset", "shown":"规则集", "identity":"id", "folder":"rulesets"},
 }
 const MapImages = preload("res://scripts/system/map_images.gd")
 const MapDefinition = preload("res://scripts/system/map_definition.gd")
 const Resources = preload("res://scripts/ai_card/resource_check.gd")
+const Rules = preload("res://scripts/system/global/initial_match_resources.gd")
+const Flow = preload("res://scripts/system/global/match_phase_flow.gd")
 
 static func files(root:String, kind:String) -> Array:
 	var folder := root.path_join(KINDS[kind].folder)
@@ -32,10 +35,24 @@ static func query(maker:JsonMaker, root:String, kind:String, library:Dictionary,
 		items.map_edge = {"id":"", "from":"", "to":""}
 		refs.images = []
 		_images(root.path_join("maps"), "", refs.images)
+	elif kind == "ruleset":
+		for key in ["ruleset_phase", "ruleset_operation"]: items[key] = maker.blank(key)
+		refs = {"operations":Flow.OPERATIONS, "targets":Flow.TARGETS, "max_loop_iterations":Flow.MAX_LOOP_ITERATIONS,
+			"route_modes":Rules.Defaults.ROUTE_MODES, "time_points":TimePoints.shown_time_points.keys(),
+			"areas":_areas(library), "climax":[]}
+		for card in library.situation:
+			if card.get("is_climax") == true and card.get("card_name") is String: refs.climax.append(card.card_name)
 	var examples:Array = library[kind].slice(0, 2)
 	return {"status":"ok", "versions":versions, "kind":kind, "host":"", "path":[], "schema":KINDS[kind],
 		"template":template, "items":items, "references":refs, "examples":examples,
 		"example_status":"unknown" if examples.is_empty() else "historical"}.duplicate(true)
+
+static func _areas(library:Dictionary) -> Dictionary:
+	var areas := {}
+	for doc in library.map:
+		if MapDefinition.validate(doc, "map").ok:
+			areas[doc.id] = doc.areas.map(func(area): return area.id)
+	return areas
 
 static func _images(root:String, relative:String, found:Array) -> void:
 	var dir := root.path_join(relative)
@@ -52,12 +69,12 @@ static func target(root:String, kind:String, id:String) -> String:
 static func check(result:Dictionary, p:Dictionary, snapshot:Dictionary, root:String, reviewing:bool) -> void:
 	result.preview = p
 	result.stages.compile = "passed"
-	var parsed := MapDefinition.parse(p.text.to_utf8_buffer(), "map")
+	var doc = JSON.parse_string(p.text)
+	var parsed := MapDefinition.validate(doc, "map") if p.kind == "map" else Rules.validate_definition(doc, "ruleset")
 	if not parsed.ok:
 		_issue(result, "structure", "invalid_definition", [parsed.get("path", p.kind)], parsed.error)
 		return
 	result.stages.structure = "passed"
-	var doc:Dictionary = parsed.data
 	var file := target(root, p.kind, doc.id)
 	if file == "" or (p.mode == "modify" and snapshot.paths[p.base.id] != file):
 		_issue(result, "references", "unsafe_target", ["id"], "请填写合法文件标识，修改时保留原标识")
@@ -71,8 +88,9 @@ static func check(result:Dictionary, p:Dictionary, snapshot:Dictionary, root:Str
 		return
 	var checked := {"diagnostics":[], "assets":[]}
 	var images := {}
-	for key in MapImages.FIELDS:
-		images[[key]] = {"value":doc.get(key, ""), "required":false}
+	if p.kind == "map":
+		for key in MapImages.FIELDS:
+			images[[key]] = {"value":doc.get(key, ""), "required":false}
 	Resources.check(checked, {"root":file.get_base_dir()}, [], images, {}, true)
 	if not checked.diagnostics.is_empty():
 		result.ok = false

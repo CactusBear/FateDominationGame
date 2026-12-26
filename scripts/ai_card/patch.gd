@@ -128,8 +128,10 @@ func _apply(meta: Dictionary, content: Dictionary, source: Dictionary, path: Arr
 		if not change is Dictionary or not change.get("path") is Array or not change.has("value"):
 			return _error("invalid_patch", "每项修改需要相对路径和原生值")
 		var target := _resolve(source.card, path + change.path)
-		if target.is_empty() and source.kind == "map" and change.path.size() == 1 and change.path[0] in Catalog.Definitions.MapImages.FIELDS:
-			target = {"path":change.path}
+		if target.is_empty() and change.path.size() == 1 and Catalog.Definitions.KINDS.has(source.kind):
+			var key = change.path[0]
+			if _maker.blank(source.kind).has(key) or (source.kind == "map" and key in Catalog.Definitions.MapImages.FIELDS) or (source.kind == "ruleset" and key == "phase_flow"):
+				target = {"path":change.path}
 		if target.is_empty():
 			return _error("invalid_path", "字段路径失效，请重新比较").merged({
 				"path":path + change.path, "expected":"存在的字段", "actual":"未找到"})
