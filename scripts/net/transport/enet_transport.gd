@@ -34,6 +34,7 @@ var _peer: MultiplayerPeer
 var bound_port: int = 0
 var _connected_peers: Dictionary = {}
 var _recovery_probe = preload("res://scripts/net/transport/recovery_net_probe.gd").new()
+const ViewWire = preload("res://scripts/net/transport/match_view_wire.gd")
 
 func listen(port: int, bind_address: String = "*", max_clients: int = 32) -> Error:
 	close()
@@ -139,12 +140,17 @@ func poll() -> void:
 		else:
 			# 可靠通道后续整包已到，先前未收齐的消息不可再续接。
 			_fragments.cancel_channel(sender, channel)
+		if value.has(ViewWire.MARKER):
+			value = ViewWire.decode(value, max_packet_bytes) if sender == MultiplayerPeer.TARGET_PEER_SERVER and channel in [0, 1] and _peer is ENetMultiplayerPeer else {}
+			if value.is_empty() or value.has(PACKET_FRAGMENTS.MARKER) or not _plain(value):
+				_reject_packet(sender, channel, "invalid_format", "对局视图压缩数据无效")
+				continue
 		message_received.emit(sender, value)
 
 func send(target: int, message: Dictionary, channel: int = 0) -> Error:
 	if not is_connected_to_host():
 		return ERR_UNCONFIGURED
-	if target <= 0 or channel < 0 or channel >= 3 or message.has(PACKET_FRAGMENTS.MARKER) or not _plain(message):
+	if target <= 0 or channel < 0 or channel >= 3 or message.has(PACKET_FRAGMENTS.MARKER) or message.has(ViewWire.MARKER) or not _plain(message):
 		return ERR_INVALID_PARAMETER
 	if not _connected_peers.has(target):
 		return ERR_UNAVAILABLE
@@ -164,6 +170,8 @@ func send(target: int, message: Dictionary, channel: int = 0) -> Error:
 	var bytes := var_to_bytes(message)
 	if bytes.size() > max_packet_bytes:
 		return ERR_OUT_OF_MEMORY
+	if channel in [0, 1] and message.get("kind") == "match_view" and _peer is ENetMultiplayerPeer and peer_id() == MultiplayerPeer.TARGET_PEER_SERVER:
+		bytes = ViewWire.encode(bytes)
 	_peer.set_target_peer(target)
 	_peer.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
 	_peer.transfer_channel = channel
