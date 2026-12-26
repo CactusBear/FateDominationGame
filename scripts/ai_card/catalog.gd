@@ -2,6 +2,7 @@ extends RefCounted
 
 ## 一个实例对应一次只读快照。脚本常量由 Godot 进程加载，更新脚本后在新进程取快照。
 const Maker = preload("res://json_maker/json_maker.gd")
+const Definitions = preload("res://scripts/ai_card/definitions.gd")
 const ACTIONS = {
 	"使用卡牌": "例：发动未打出技能牌的阶段能力属于使用。打出也属于使用，纯被动强制发动除外。",
 	"打出卡牌": "例：PlayAttack 检查出牌条件、禁令和费用，记 play，触发 PLAYED_CARD 并结算词条。",
@@ -28,9 +29,9 @@ static func configure_library(editor:Maker) -> void:
 func _init() -> void:
 	configure_library(maker)
 	var library_hashes := {}
-	for root in maker.file_kinds():
+	for root in file_kinds():
 		var rows := []
-		for file in maker.list_files(root.id):
+		for file in files(maker, root.id):
 			var text := FileAccess.get_file_as_string(file.path)
 			library_hashes[file.path] = text.sha256_text()
 			var data = JSON.parse_string(text)
@@ -48,6 +49,19 @@ func _init() -> void:
 
 func versions() -> Dictionary:
 	return _versions.duplicate()
+
+static func data_root() -> String:
+	return ProjectSettings.globalize_path(SANDBOX.path_join("data") if isolated() else LoadHelper.resolve_path("data"))
+
+func file_kinds() -> Array:
+	return maker.file_kinds() + Definitions.KINDS.values().duplicate(true)
+
+func kind_spec(kind:String) -> Dictionary:
+	return Definitions.KINDS[kind].duplicate() if Definitions.KINDS.has(kind) else maker.kind_spec(kind)
+
+static func files(editor:Maker, kind:String) -> Array:
+	if Definitions.KINDS.has(kind): return Definitions.files(data_root(), kind)
+	return editor.list_files(kind)
 
 func _collect_rules() -> void:
 	var kinds:Array = maker.types.get("kind_choices", {}).keys()
@@ -84,6 +98,7 @@ static func schema_slots(schema:JsonMakerSchemaRegistry, host:String) -> Diction
 	var result := {}
 	if host == "":
 		for root in schema.file_kinds(): result[root.id] = []
+		for kind in Definitions.KINDS: result[kind] = []
 	elif schema.file_kinds().any(func(root): return root.id == host):
 		var spec:Dictionary = schema.kind_spec(host)
 		for group in [spec] + spec.get("groups", []):
@@ -97,6 +112,9 @@ func query(kind:String, host := "", position := "funcs", nested := false, operat
 	var missing := {"status":"unknown", "versions":versions(), "kind":kind, "host":host, "position":position}
 	var paths := slots(host)
 	if not paths.has(kind): return missing
+	if Definitions.KINDS.has(kind):
+		if operation != "" or nested or position != "funcs": return missing
+		return Definitions.query(maker, data_root(), kind, _library, versions())
 	var effect:Dictionary = maker.item_spec("effect").duplicate(true)
 	effect.blocks = effect.blocks.filter(func(b): return not b.has("only_kinds") or kind in b.only_kinds)
 	if not effect.blocks.any(func(b): return b.key == position) and position not in ["option", "requirement"]:

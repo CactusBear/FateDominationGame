@@ -11,12 +11,18 @@ func valid(files: Array) -> bool:
 	var maker = Catalog.Maker.new()
 	Catalog.configure_library(maker)
 	var belongs := false
+	for kind in Catalog.Definitions.KINDS:
+		if card == Catalog.Definitions.target(Catalog.data_root(), kind, card.get_file().get_basename()):
+			return _valid_entries(files, card) and files.all(func(item): return item.stage == "card.new" or (kind == "map" and item.before == item.after))
 	for kind in maker.file_kinds():
 		var folder := ProjectSettings.globalize_path(LoadHelper.resolve_path(maker.schema.export_spec(kind.id).root)).trim_suffix("/")
 		if card.begins_with(folder + "/") and Paths.resolve(folder, card.trim_prefix(folder + "/")) == card:
 			belongs = true
 			break
 	if not belongs: return false
+	return _valid_entries(files, card)
+
+func _valid_entries(files:Array, card:String) -> bool:
 	var seen := {}
 	for i in files.size():
 		var item = files[i]

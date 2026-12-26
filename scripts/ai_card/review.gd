@@ -31,7 +31,7 @@ func _prepare(draft_id:String, expected:Dictionary = {}) -> Dictionary:
 		return _error("stale_review", "草稿已变化，请先恢复并重新审阅。")
 	var p:Dictionary = plan.preview
 	var meta:Dictionary = plan.draft.metadata
-	var identity:String = _core.catalog.maker.kind_spec(p.kind).identity
+	var identity:String = _core.catalog.kind_spec(p.kind).identity
 	var images := []
 	for asset in plan.assets:
 		images.append({"path":asset.path, "sha256":asset.hash, "action":"沿用" if FileAccess.file_exists(asset.target) else "新增"})
@@ -106,6 +106,8 @@ func commit_approved(draft_id:String, request_id:String, fingerprint:String, per
 			plan.permitted = permitted
 			plan.ready = func():
 				if not permitted.call(): return false
+				if Catalog.Definitions.KINDS.has(p.kind):
+					return Catalog.Definitions.target(Catalog.data_root(), p.kind, p.card.id) == target
 				return p.mode == "modify" or ProjectSettings.globalize_path(_core.catalog.maker.suggest_path(p.kind, p.card)) == target
 		return plan)
 	result.request_id = request_id

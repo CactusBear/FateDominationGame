@@ -85,6 +85,9 @@ func _evaluate(draft:Dictionary, reviewing := false) -> Dictionary:
 	if snapshot.library != current.library: return _stale("library", snapshot.library, current.library)
 	var preview := patch.preview(draft, snapshot)
 	if not preview.ok: return _failure(preview)
+	if Catalog.Definitions.KINDS.has(preview.kind):
+		Catalog.Definitions.check(result, preview, snapshot, Catalog.data_root(), reviewing)
+		return _finish(result)
 	var checked := _effects.validate(preview.card, preview.kind)
 	result.diagnostics = checked.diagnostics
 	result["mapping"] = checked.mapping
@@ -109,7 +112,8 @@ func _evaluate(draft:Dictionary, reviewing := false) -> Dictionary:
 			root = target.get_base_dir()
 			result.target = target
 			result.relative = relative
-		var refs := _references.validate(preview, {"cards":snapshot.cards, "root":root, "sources":_sources}, reviewing)
+		var cards:Array = snapshot.cards.filter(func(row): return not Catalog.Definitions.KINDS.has(row.kind))
+		var refs := _references.validate(preview, {"cards":cards, "root":root, "sources":_sources}, reviewing)
 		if reviewing and refs.ok and refs.get("resources_checked", false):
 			var report := AiCardLoadCheck.new().validate(refs.candidates, refs.candidate_id, refs.assets)
 			result.stages.load = report.status
@@ -127,6 +131,9 @@ func _evaluate(draft:Dictionary, reviewing := false) -> Dictionary:
 		result.ok = refs.ok
 	else:
 		result.ok = false
+	return _finish(result)
+
+func _finish(result:Dictionary) -> Dictionary:
 	for diagnostic in result.diagnostics:
 		if diagnostic.severity == "error": result.stages[diagnostic.stage] = "failed"
 		elif result.stages.get(diagnostic.stage) == "passed": result.stages[diagnostic.stage] = "unknown"
