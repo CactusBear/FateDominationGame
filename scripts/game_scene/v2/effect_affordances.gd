@@ -125,11 +125,21 @@ static func _sync_outline(host: Control, shown: bool, available: bool) -> void:
 
 static func _sync_skill_bar(host: Control, available: bool) -> void:
 	if not host.has_meta("skill_outline"):
-		var plate := CardStyles.make_gothic_panel_style(0.0, 0.76)
+		var plate := CardStyles.make_gothic_panel_style(0.95, 0.76)
 		host.set_meta("skill_outline", plate)
 		host.draw.connect(func() -> void:
-			if host.get_child_count() > 0:
-				host.draw_style_box(plate, Rect2(Vector2.ZERO, host.size).grow(3.0))
+			if host.get_child_count() == 0: return
+			var rim := Rect2(Vector2.ZERO, host.size).grow(3.0)
+			host.draw_style_box(plate, rim)
+			var ink := plate.border_color.lightened(0.28)
+			var crest := Vector2(rim.get_center().x, rim.position.y)
+			host.draw_colored_polygon(PackedVector2Array([crest + Vector2(-6,0), crest + Vector2(0,-5), crest + Vector2(6,0), crest + Vector2(0,5)]), ink)
+			for side in [-1, 1]:
+				var x: float = rim.position.x if side == 1 else rim.end.x
+				for edge in [1, -1]:
+					var p := Vector2(x, rim.position.y if edge == 1 else rim.end.y)
+					host.draw_polyline(PackedVector2Array([p + Vector2(side*20,edge*3), p + Vector2(side*8,edge*3), p + Vector2(side*3,edge*8), p + Vector2(side*3,edge*12)]), ink, 1.3, true)
+				host.draw_line(crest + Vector2(side*9, -3), crest + Vector2(side*32, -3), ink, 1.0)
 		)
 		host.child_order_changed.connect(host.queue_redraw)
 	if not host.has_meta("skill_available") or host.get_meta("skill_available") != available:
