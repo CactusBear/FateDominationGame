@@ -2,7 +2,8 @@ extends RefCounted
 
 const Mode = preload("res://scripts/system/match_mode_definition.gd")
 const MapDefinition = preload("res://scripts/system/map_definition.gd")
-const KINDS := {"maps": "地图"}
+const Rules = preload("res://scripts/system/global/initial_match_resources.gd")
+const KINDS := {"maps": "地图", "rulesets": "规则集"}
 var entries := {}
 
 func scan(root: String, problems: PackedStringArray) -> void:
@@ -22,14 +23,22 @@ func scan(root: String, problems: PackedStringArray) -> void:
 				problems.append(path)
 				continue
 			var issue := Mode.declaration_error(relative, parser.data)
-			if issue.is_empty() and folder == "maps":
-				issue = MapDefinition.validate(parser.data, relative).get("error", "")
+			var progress := {}
+			if issue.is_empty():
+				match folder:
+					"maps": issue = MapDefinition.validate(parser.data, relative).get("error", "")
+					"rulesets":
+						var prepared := Rules.validate_definition(parser.data, relative)
+						if prepared.ok:
+							progress = prepared.resources.progress_rules
+						else:
+							issue = prepared.error
 			if not issue.is_empty():
 				problems.append(issue)
 				continue
 			var data: Dictionary = parser.data
 			entries[relative] = {"kind": KINDS[folder], "title": data.name, "internal": data.id,
-				"path": path, "data": data, "raw": raw}
+				"path": path, "data": data, "raw": raw, "progress": progress}
 
 func groups(kind: String, query: String) -> Array:
 	var result := {}
