@@ -12,9 +12,7 @@ const RuleDiagramOverlay = preload("res://scripts/game_scene/tutorial/rule_diagr
 const TutorialDiagrams = preload("res://scripts/game_scene/tutorial/tutorial_diagrams.gd")
 const Lessons = preload("res://scripts/game_scene/tutorial/match_lessons.gd")
 
-const OBSTRUCTIONS := ["HoverDesc", "LogBrowser", "CardBrowser", "CardModificationHistory", "ModalLayer/OpponentDrawer", "ModalLayer/PauseMenu", "ModalLayer/EffectResult"]
-const COMPLETABLE := ["deploy", "move", "cards", "tactical_confirm", "pending_location", "pending_active", "pending_player", "pending_card", "pending", "broadcast", "end"]
-
+const OBSTRUCTIONS := ["HoverDesc", "LogBrowser", "CardBrowser", "CardModificationHistory", "ModalLayer/OpponentDrawer", "PauseLayer/PauseMenu", "ModalLayer/EffectResult"]
 var board: Control
 var source
 var guide_panel: Control
@@ -23,7 +21,7 @@ var _diagram: Control
 var _diagram_button: Button
 var _face := preload("res://scripts/game_scene/tutorial/card_face_guide.gd").new()
 var _step_id := "idle"
-var _last_step_id := ""
+var _operation_before: Dictionary = {}
 var _read_card := false
 var _saw_hand_face := false
 var _help_open := false
@@ -148,6 +146,7 @@ func _refresh() -> void:
 		_overlay.clear_step()
 		_last_blocking = false
 		return
+	_track_operation(view)
 	var digest := board.get_node_or_null("OpeningDigest") as Control
 	if digest != null and digest.visible:
 		var round_num := int(view.get("round", 1))
@@ -214,7 +213,7 @@ func _handle_turn_actions(view: Dictionary, zoom_kind: String) -> void:
 		if not hand_rects.is_empty():
 			var pass_intro := Targets.with_browse_controls(board, _overlay, hand_rects)
 			var lit_intro: Array = []
-			var title := "把鼠标停在下方一张牌上，或按住 Alt 划过"
+			var title := "把鼠标停在下方一张牌上，或按住 {zoom_key} 划过"
 			var text := "先看这张牌要花多少魔力，再看它能提供多少威力。放大后，图上会标出这两处。"
 			if not zoom_kind.is_empty():
 				var slot := board.get("_hover_zoom_source") as Control
@@ -224,7 +223,7 @@ func _handle_turn_actions(view: Dictionary, zoom_kind: String) -> void:
 				pass_intro.append(zoom_rect)
 				title = "《%s》 · 绿阵看费用，剑徽看基本威力" % slot.get_meta("zoom_title")
 				text = TutorialDiagrams.SKILL if zoom_kind == "skill" else "左上角是属性。对照局势和事件，看这张牌能否获得威力加成。"
-				text += "\n松开 Alt，右键点大图看说明。移开鼠标后去部署。"
+				text += "\n松开 {zoom_key}，右键点大图看说明。移开鼠标后去部署。"
 			_commit_step("intro_cards", {
 				"badge": "前哨 · 先看牌", "title": title, "body": text,
 				"focus_rects": hand_rects, "lit_rects": lit_intro, "pass_rects": pass_intro,
@@ -237,14 +236,17 @@ func _handle_turn_actions(view: Dictionary, zoom_kind: String) -> void:
 	var effects: Array = actions.get("effects", [])
 	for eff in effects:
 		if eff is Dictionary and bool(eff.get("required", false)):
-			var eff_rects := Targets.effect_source_rects(board, _overlay, [int(eff.get("id", -1))])
+			var required := Targets.activation_targets(board, _overlay, view, [eff])
+			if required.rects.is_empty():
+				_commit_step("wait", {}, false)
+				return
 			_commit_step("required_effect", {
 				"badge": "必须处理",
 				"title": "先发动「%s」" % str(eff.get("label", "当前能力")),
-				"body": "本阶段要求先完成此能力，点击高亮来源触发选择。",
-				"focus_rects": eff_rects, "pass_rects": eff_rects,
-				"dim": not eff_rects.is_empty(), "show_help": false, "help_active": _help_open, "anchor": "auto",
-			}, not eff_rects.is_empty())
+				"body": "\n".join(required.instructions),
+				"focus_rects": required.rects, "pass_rects": required.rects,
+				"dim": true, "show_help": false, "help_active": _help_open, "anchor": "auto",
+			}, true)
 			return
 
 	if not deploy.is_empty():
@@ -255,49 +257,71 @@ func _handle_turn_actions(view: Dictionary, zoom_kind: String) -> void:
 	var preview_data: Dictionary = group.get("preview", {})
 	var selected_cards: Array = group.get("cards", [])
 	var candidates: Array = preview_data.get("candidates", [])
-	var valid_candidates := candidates.filter(func(item): return item is Dictionary and int(item.get("id", -1)) >= 0)
-	var action_cards: Array = actions.get("cards", [])
+	var valid_candidates := candidates.filter(func(item): return item is Dictionary and not item.get("modes", []).is_empty())
+	var action_cards: Array = []
+	if preview_data.is_empty() and not group.get("waiting", false) and not group.get("submitted", false):
+		action_cards = actions.get("cards", [])
 	var move_costs: Dictionary = actions.get("move_costs", {})
 	var move_targets: Array = actions.get("move_areas", []).filter(func(id): return move_costs.has(str(id)))
 
 	if phase == "action" and (not selected_cards.is_empty() or not valid_candidates.is_empty() or not action_cards.is_empty()):
-		_apply_built(Steps.build_cards(board, _overlay, view, actions, group, preview_data, selected_cards, valid_candidates, action_cards, move_targets, move_costs, effects, turn, _help_open))
+		var cards_step := Steps.build_cards(board, _overlay, view, actions, group, preview_data, selected_cards, valid_candidates, action_cards, move_targets, move_costs, effects, turn, _help_open)
+		if not cards_step.is_empty():
+			_apply_built(cards_step)
+			return
+
+	var end_button := board.get_node_or_null("Ops/EndButton") as Button
+	var can_end := end_button != null and not end_button.disabled and end_button.is_visible_in_tree() and bool(actions.get("can_end", false))
+	var activation := Targets.activation_targets(board, _overlay, view, effects)
+	if not activation.rects.is_empty():
+		var pass_list: Array = activation.rects.duplicate()
+		var instructions := "\n".join(activation.instructions)
+		if activation.spells:
+			instructions += "\n" + Lessons.SPELL_RULE
+		if can_end:
+			pass_list.append(_overlay.rect_in_overlay(end_button, 0.0))
+			instructions += "\n也可以保留令咒，点「结束阶段」。" if activation.spells else "\n也可以直接点「结束阶段」。"
+		_commit_step("activate", {
+			"badge": "第 %d 回合 · %s" % [turn, board.PHASE_NAMES.get(phase, "")],
+			"title": "要用令咒吗？" if activation.spells and activation.instructions.size() == 1 else "现在可以发动能力",
+			"body": instructions,
+			"focus_rects": activation.rects, "pass_rects": pass_list,
+			"dim": false, "show_help": false, "help_active": _help_open, "anchor": "auto", "top_safe": 236.0,
+		}, false)
 		return
 
 	if not move_targets.is_empty():
 		var move_info := Targets.strip_rects_for_ids(board, _overlay, move_targets)
-		var end_btn := board.get_node_or_null("Ops/EndButton") as Button
 		var pass_list: Array = move_info.pass_rects.duplicate()
-		if end_btn != null and end_btn.is_visible_in_tree() and not end_btn.disabled:
-			pass_list.append(_overlay.rect_in_overlay(end_btn, 6.0))
+		if can_end:
+			pass_list.append(_overlay.rect_in_overlay(end_button, 6.0))
 		_commit_step("move", {
 			"badge": "第 %d 回合 · 移动" % turn,
-			"title": "点卷轴移动，或点「结束阶段」留在原地",
+			"title": "点卷轴移动，或点「结束阶段」留在原地" if can_end else "点卷轴查看移动选项",
 			"body": "括号里是移动所需的魔力。%s。移动后不获得新席位的地利。" % First.destinations(view, move_targets, move_costs),
 			"focus_rects": move_info.focus, "pass_rects": Targets.with_browse_controls(board, _overlay, pass_list),
 			"dim": false, "show_help": false, "help_active": _help_open, "anchor": "bottom",
 		}, false)
 		return
 
-	var end_button := board.get_node_or_null("Ops/EndButton") as Button
-	if end_button != null and end_button.is_visible_in_tree() and not end_button.disabled and bool(actions.get("can_end", false)):
+	if can_end:
 		var end_rect := _overlay.rect_in_overlay(end_button, 8.0)
 		var allowed: Array = [end_rect]
-		var lit := Targets.effect_source_rects(board, _overlay, Targets.all_effect_ids(effects))
+		var focus: Array = [end_rect]
+		var lit: Array = []
 		var tip := Lessons.phase_end(view, effects)
-		if phase in ["action", "battle"]:
-			lit.append_array(Targets.all_hand_rects(board, _overlay))
-			for group_node in board._play_group_nodes():
-				if group_node.is_visible_in_tree():
-					lit.append(_overlay.rect_in_overlay(group_node, 4.0))
 		if phase == "prepare":
-			for path in ["SituationRail", "Situation", "Top/Center"]:
-				var node := board.get_node_or_null(path) as Control
-				if node != null and node.is_visible_in_tree(): lit.append(_overlay.rect_in_overlay(node))
+			var situation := Targets.visible_rect(board.get_node_or_null("Situation/SituCard") as Control, _overlay)
+			if not situation.has_area():
+				situation = Targets.visible_rect(board.get_node_or_null("SituationRail") as Control, _overlay)
+			if situation.has_area():
+				focus = [situation]
+				allowed.append(situation)
+				lit.append(end_rect)
 		allowed.append_array(lit)
 		_commit_step("end", {
 			"badge": "第 %d 回合 · %s" % [turn, board.PHASE_NAMES.get(phase, "")], "title": tip[0], "body": tip[1], "lit_rects": lit,
-			"focus_rects": [end_rect], "pass_rects": Targets.with_browse_controls(board, _overlay, allowed),
+			"focus_rects": focus, "pass_rects": Targets.with_browse_controls(board, _overlay, allowed),
 			"dim": turn == 1 and phase not in ["action", "battle"], "show_help": false, "help_active": _help_open, "anchor": "auto", "top_safe": 236.0,
 		}, turn == 1)
 		return
@@ -308,32 +332,33 @@ func _apply_built(spec: Dictionary) -> void:
 	_commit_step(str(spec.get("id", "idle")), spec.get("payload", {}), bool(spec.get("strict_lock", false)))
 
 func _commit_step(id: String, payload: Dictionary, strict_lock: bool) -> void:
-	var previous := _last_step_id
 	_step_id = id
 	_last_blocking = strict_lock
-	if previous != id and previous in COMPLETABLE and not _is_mid_transition(previous, id):
-		_overlay.show_feedback("✓ " + _step_done_text(previous))
-	_last_step_id = id
 	if payload.is_empty():
 		_overlay.clear_step()
 	else:
 		_overlay.configure_step(payload)
 
-func _is_mid_transition(previous: String, next: String) -> bool:
-	return (previous in ["deploy", "move"] and next == "tactical_confirm") \
-		or (previous == "tactical_confirm" and next in ["deploy", "move"]) \
-		or (previous == "broadcast" and next == "broadcast_wait")
-
-func _step_done_text(id: String) -> String:
-	match id:
-		"deploy": return "部署完成"
-		"move": return "移动完成"
-		"cards": return "出牌已提交"
-		"tactical_confirm": return "命令已确认"
-		"pending", "pending_location", "pending_active", "pending_player", "pending_card": return "效果选择完成"
-		"broadcast": return "战报已确认"
-		"end": return "阶段已推进"
-	return "进入下一步"
+func _track_operation(view: Dictionary) -> void:
+	if not source.read_pending().is_empty():
+		return
+	var me := Targets.my_player(view)
+	var turn := [view.get("round"), view.get("phase"), view.get("current_player"), view.get("observer")]
+	var location := int(me.get("location", 0))
+	var played: Array = me.get("played_cards", []).map(func(card): return card.get("id", 0))
+	if _operation_before.get("turn") == turn:
+		var prior_step: String = _operation_before.step
+		if prior_step in ["deploy", "move"] and location > 0 and location != _operation_before.location:
+			_overlay.show_feedback("✓ 部署完成" if prior_step == "deploy" else "✓ 移动完成")
+		elif prior_step == "cards" and not _operation_before.selected.is_empty():
+			var previous_cards: Array = _operation_before.played
+			if _operation_before.selected.all(func(id): return played.has(id) and not previous_cards.has(id)):
+				_overlay.show_feedback("✓ 已打出所选卡牌")
+	var watched_step := _step_id
+	if _step_id == "tactical_confirm" and _operation_before.get("turn") == turn:
+		watched_step = _operation_before.step
+	var selected: Array = source.read_group_preview([], []).get("cards", []) if watched_step == "cards" else []
+	_operation_before = {"turn": turn, "step": watched_step, "location": location, "played": played, "selected": selected.duplicate()}
 
 func _input(event: InputEvent) -> void:
 	handle_input(event)

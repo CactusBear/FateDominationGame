@@ -7,7 +7,7 @@ const Validators = preload("res://scripts/match/view_mirror_validators.gd")
 var error: String = ""
 var _view: Dictionary = {}
 var _observer: int = -1
-const ROOT := ["v", "seq", "observer", "round", "phase", "current_player", "game_over", "players", "areas", "map_images", "situation", "public_log", "event_discard", "event_discard_by_source", "situation_discard", "battle_result", "state", "notifications", "battle_broadcast"]
+const ROOT := ["v", "seq", "observer", "round", "phase", "current_player", "game_over", "players", "areas", "map_images", "situation", "situation_magic", "public_log", "event_discard", "event_discard_by_source", "situation_discard", "battle_result", "state", "notifications", "battle_broadcast"]
 const PLAYER := ["id", "controller", "player_name", "avatar", "own", "magic", "magic_limit", "score", "lives", "power", "power_breakdown", "total_power", "order", "command_spell_count", "command_spells", "special_command_spells", "is_out", "is_battle", "is_victory", "master", "servant", "servant_present", "servant_class", "servant_released", "servant_release_active", "deck_count", "hand_count", "hand_cards", "discard", "buffs", "out_of_game_cards", "zone_hand_entries", "played_cards", "residue_cards", "master_skills", "servant_skills", "held_cards", "location"]
 const IDENTITY_FIELDS := ["name", "image", "visible", "concealed", "zoom_kind", "description", "id", "back_image"]
 const ROOT_TYPES := {"v": TYPE_INT, "seq": TYPE_INT, "observer": TYPE_INT, "round": TYPE_INT, "phase": TYPE_STRING, "current_player": TYPE_INT, "game_over": TYPE_BOOL, "players": TYPE_ARRAY, "areas": TYPE_ARRAY, "situation": TYPE_DICTIONARY}
@@ -191,6 +191,9 @@ func accept(view: Dictionary) -> bool:
 					return reject("位置占据者无效")
 	if not _card(view.get("situation")):
 		return reject("局势视图无效")
+	if view.has("situation_magic"):
+		if not view.situation.get("visible", false) or view.situation.get("concealed", true) or typeof(view.situation_magic) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(view.situation_magic)):
+			return reject("公开局势魔力无效")
 	if view.has("event_discard_by_source") and (not view.event_discard_by_source is Dictionary or not _source_discard(view.event_discard_by_source)):
 		return reject("事件弃牌来源无效")
 	if view.has("battle_result") and (not view.battle_result is Dictionary or not _battle_result(view.battle_result)):

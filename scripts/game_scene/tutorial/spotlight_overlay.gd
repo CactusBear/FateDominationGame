@@ -2,13 +2,15 @@ extends Control
 
 ## 教程通用聚光遮罩与浮动引导层：
 ## - 区分三类矩形：
-##   * focus_rects：需要画脉冲金框与指向箭头的「主要可点目标」
-##   * lit_rects：仅从暗幕中挖洞留亮、不画金框也不被箭头指向的「辅助阅读区」（如立绘、确认框全文、顺位标题）
+##   * focus_rects：以青蓝色边框和箭头指向的主要操作目标
+##   * lit_rects：从暗幕中留亮的辅助阅读区（如立绘、确认框全文、顺位标题）
 ##   * pass_rects：允许鼠标点击穿透的区域（默认包含 focus_rects）
 ## - 支持安全避让顶栏与自定义位置，避免 Toast、引导卡、箭头互相打架。
 
 const DIM := Color(0.012, 0.018, 0.032, 0.72)
+const DisplayText = preload("res://scripts/game_scene/tutorial/display_text.gd")
 const GOLD := Color("f3d594")
+const FOCUS := Color("79e6ff")
 const SUCCESS := Color("a8efbd")
 const CARD_BG := Color(0.04, 0.06, 0.11, 0.95)
 const SUBTEXT := Color("e6e2d8")
@@ -234,10 +236,10 @@ func _sync_card(anchor_mode: String, top_safe: float, max_width: float = 680.0) 
 	if sig != _card_layout_sig:
 		_card_layout_sig = sig
 		_badge.visible = not _badge_text.is_empty()
-		_badge.text = _badge_text
+		_badge.text = DisplayText.format(_badge_text)
 		_title_lbl.visible = not _hint_title.is_empty()
-		_title_lbl.text = _hint_title
-		_body_lbl.text = _hint_body
+		_title_lbl.text = DisplayText.format(_hint_title)
+		_body_lbl.text = DisplayText.format(_hint_body)
 		_body_lbl.visible = not _hint_body.is_empty()
 		_skip_btn.visible = _show_skip
 		_help_btn.visible = _show_help
@@ -344,7 +346,7 @@ func _draw() -> void:
 	var wave := 0.5 + 0.5 * sin(_pulse)
 	if _dim_enabled:
 		_draw_dim_cutouts()
-	var glow_color := Color(1.0, 0.88, 0.45, 0.55 + 0.45 * wave)
+	var glow_color := Color(FOCUS, 0.55 + 0.45 * wave)
 	if _blocked_flash > 0.0:
 		glow_color = Color(1.0, 0.55, 0.35, 0.95)
 	for rect in _focus_rects:
@@ -422,16 +424,16 @@ func _draw_pointer_arrow(wave: float) -> void:
 	var tip: Vector2
 	var dir: Vector2
 	if _card_rect.end.y <= target.position.y:
-		tip = Vector2(clampf(_card_rect.get_center().x, target.position.x + 20.0, target.end.x - 20.0), target.position.y - 6.0 - bounce)
+		tip = Vector2(target.get_center().x, target.position.y - 6.0 - bounce)
 		dir = Vector2(0, 1)
 	elif _card_rect.position.y >= target.end.y:
-		tip = Vector2(clampf(_card_rect.get_center().x, target.position.x + 20.0, target.end.x - 20.0), target.end.y + 6.0 + bounce)
+		tip = Vector2(target.get_center().x, target.end.y + 6.0 + bounce)
 		dir = Vector2(0, -1)
 	elif _card_rect.end.x <= target.position.x:
-		tip = Vector2(target.position.x - 6.0 - bounce, clampf(_card_rect.get_center().y, target.position.y + 20.0, target.end.y - 20.0))
+		tip = Vector2(target.position.x - 6.0 - bounce, target.get_center().y)
 		dir = Vector2(1, 0)
 	else:
-		tip = Vector2(target.end.x + 6.0 + bounce, clampf(_card_rect.get_center().y, target.position.y + 20.0, target.end.y - 20.0))
+		tip = Vector2(target.end.x + 6.0 + bounce, target.get_center().y)
 		dir = Vector2(-1, 0)
 	var perp := Vector2(-dir.y, dir.x)
 	var pts := PackedVector2Array([
@@ -440,7 +442,7 @@ func _draw_pointer_arrow(wave: float) -> void:
 		tip - dir * 12.0,
 		tip - dir * 16.0 - perp * 11.0,
 	])
-	draw_colored_polygon(pts, Color(GOLD.r, GOLD.g, GOLD.b, 0.78 + 0.22 * wave))
+	draw_colored_polygon(pts, Color(FOCUS, 0.78 + 0.22 * wave))
 
 static func _panel_style(border: Color, bg: Color, width: int, radius: int) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -466,7 +468,7 @@ static func _pill_tag_style(bg: Color) -> StyleBoxFlat:
 
 static func _outline_style(border: Color, width: int, radius: int) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(1.0, 0.88, 0.45, 0.035)
+	style.bg_color = Color(FOCUS, 0.035)
 	style.border_color = border
 	style.set_border_width_all(width)
 	style.set_corner_radius_all(radius)

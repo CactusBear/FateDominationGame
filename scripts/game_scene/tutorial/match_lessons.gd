@@ -3,7 +3,8 @@ extends RefCounted
 const First = preload("res://scripts/game_scene/tutorial/first_round.gd")
 const Diagrams = preload("res://scripts/game_scene/tutorial/tutorial_diagrams.gd")
 const Targets = preload("res://scripts/game_scene/tutorial/battle_target_resolver.gd")
-const SPELL := ["行动阶段 · 令咒", "每枚普通令咒只能用一次。可补 4 魔力、从战场移走，或让合计威力 +2 并在获胜时额外得 2 战果。"]
+const SPELL_RULE := "每枚令咒只能用一次，同一阶段还可继续使用其他可用令咒。无须点「出牌」。"
+const SPELL := ["行动阶段 · 令咒", "直接点令咒，按需选效果或目标。" + SPELL_RULE + "普通令咒可补 4 点魔力、移动，或让合计威力 +2 且获胜时额外得 2 战果。特殊令咒以牌面为准。"]
 const SKILL := ["技能区 · 门槛和费用", Diagrams.SKILL]
 const ORDER := ["触发后，谁先结算？", "被动效果满足条件会自动处理。可选效果先决定是否发动、支付费用。同批通常按顺位询问，结算时优先级数值小的先处理，同级再看顺位。"]
 const POWER := ["威力  /  先看单牌", "从基本威力开始算单牌修正，再计地利并合计，最后处理合计威力修正与指定值。例如两张牌威力 3 和 4，地利 1，无其他变化时合计 8。"]
@@ -24,9 +25,8 @@ const REFERENCE := [
 
 ## 练习次序只决定阅读内容，实际胜负与淘汰均以视图标记为准。
 const PRACTICE := {
-	2: ["试试比较两个战场", "按住 Alt 查看公开事件。对照右上「战果榜」，想想这回合值得花多少魔力抢地利。"],
+	2: ["试试比较两个战场", "按住 {zoom_key} 查看公开事件。对照右上「战果榜」，想想这回合值得花多少魔力抢地利。"],
 	3: SKILL, 4: SPELL, 5: ORDER, 6: POWER,
-	7: ["准备迎接淘汰", "点右上「战果榜」，比较你和仍在场第 4 名的战果。下回合结束时通常会第一次淘汰。"],
 }
 
 static func my_area(view: Dictionary) -> Dictionary:
@@ -36,52 +36,78 @@ static func my_area(view: Dictionary) -> Dictionary:
 			if seat.id == location: return area
 	return {}
 
-static func stakes(view: Dictionary) -> String:
-	var turn := int(view.get("round", 0))
-	if turn == view.get("state", {}).get("total_rounds", 11):
-		return "最后一回合，通常由在场战果最高者夺杯。" + Diagrams.TIE
-	# 标准教学局的提示，不据此判定实际出局者。
-	if turn == 7: return "下回合末首次淘汰。先看战果榜，比较你和在场第 4 名的战果。"
-	if turn in [8, 9, 10]:
-		return "本回合末，战果低于在场第 %d 名通常会被淘汰，同分保留。" % {8: 4, 9: 3, 10: 2}[turn]
+static func workshop_seats(area: Dictionary) -> String:
+	var amounts := PackedStringArray()
+	var seats: Array = area.get("locations", [])
+	for index in range(seats.size()):
+		var seat: Dictionary = seats[index]
+		if seat.has("magic"):
+			amounts.append("第 %d 席 %s 点" % [index + 1, BaseNumber.display_text(seat.magic)])
+	if amounts.is_empty():
+		return "部署时立即按所选席位标示的数值回复魔力。"
+	return "部署时立即回复魔力，席位标示为%s。回复以个人上限为止。" % "、".join(amounts)
+
+static func magic_status(player: Dictionary) -> String:
+	if player.has_all(["magic", "magic_limit"]):
+		return "当前魔力 %s / %s。" % [BaseNumber.display_text(player.magic), BaseNumber.display_text(player.magic_limit)]
 	return ""
 
-static func phase_end(view: Dictionary, effects: Array) -> Array:
+static func shinto_revealed(view: Dictionary) -> String:
+	for area in view.get("areas", []):
+		if area.get("area_key") != "shinto":
+			continue
+		for event in area.get("events", []):
+			if event.get("visible", false) and not event.get("concealed", true) and not str(event.get("name", "")).is_empty():
+				return "新都准备阶段暗置的事件已翻开，可查看《%s》的战果和效果。" % event.name
+	return ""
+
+static func stakes(view: Dictionary) -> String:
+	var turn := int(view.get("round", 0))
+	var state: Dictionary = view.get("state", {})
+	if turn > 0 and turn == state.get("total_rounds", -1):
+		return "最后一回合，通常由在场战果最高者夺杯。" + Diagrams.TIE
+	if turn in state.get("climax_rounds", []):
+		return "本回合有高潮局势。查看局势牌和战果榜，留意本局规则是否要求按战果淘汰。"
+	return ""
+
+static func phase_end(view: Dictionary, _effects: Array) -> Array:
 	var me := Targets.my_player(view)
 	var area := my_area(view)
 	var title := "点「结束阶段」交给下一位玩家"
 	var tip := "先确认没有要发动的能力。"
 	match view.get("phase"):
 		"prepare":
-			var name := str(view.get("situation", {}).get("name", ""))
+			var situation: Dictionary = view.get("situation", {})
+			var revealed := bool(situation.get("visible", false)) and not bool(situation.get("concealed", true))
+			var name := str(situation.get("name", "")) if revealed else ""
 			title = "查看左侧局势，读完点「结束阶段」" if name.is_empty() else "查看《%s》，读完点「结束阶段」" % name
-			tip = "手牌通常补到 3 张。局势牌右上绿阵是全员回复量，正文会改变本回合规则。"
-			if me.has_all(["magic", "magic_limit"]):
-				tip += "\n你的魔力为 %s / %s，超出上限的部分不保留。" % [BaseNumber.display_text(me.magic), BaseNumber.display_text(me.magic_limit)]
-			if not stakes(view).is_empty(): tip = stakes(view)
+			tip = "手牌通常补到 3 张。"
+			if revealed and view.has("situation_magic"):
+				tip += "本回合局势标示每人回复 %s 点魔力。" % BaseNumber.display_text(view.situation_magic)
+			else:
+				tip += "翻开局势牌后，右上绿阵会标示每人回复的魔力量。"
+			tip += "回复受个人上限与效果影响。正文写着本回合生效的规则。"
+			tip += "\n" + magic_status(me) + "新都事件在准备阶段暗置，行动阶段开始翻开。"
+			if not stakes(view).is_empty():
+				tip += "\n" + stakes(view)
 		"outpost":
 			title = "已部署到%s，点「结束阶段」" % area.get("name", "所选地点")
 			if area.has("score"):
 				tip = "当前地利为 %s。只有直接部署才能取得席位地利，移动离开就会失去。" % BaseNumber.display_text(me.get("power_breakdown", {}).get("location_benefit", 0))
 			elif area.get("name") == "魔术工房":
-				tip = "工房在部署时补魔力。留在这里不参加战斗，想争战果可在行动阶段出牌前移动。"
+				tip = "部署时已处理工房回复。"
+				for seat in area.get("locations", []):
+					if seat.get("id") == me.get("location") and seat.has("magic"):
+						tip = "本席标示回复 %s 点魔力，部署时立即处理。" % BaseNumber.display_text(seat.magic)
+						break
+				tip += magic_status(me) + "留在工房不参加战斗。想争战果，可在行动阶段出牌前按路线付费移动。"
 		"action":
 			tip = "普通攻击牌回合末通常进弃牌堆，技能牌明置回到技能区。"
-			if me.get("command_spell_count", 0) > 0:
-				title = "要用令咒吗？不用就点「结束阶段」"
-				tip = SPELL[1]
 		"battle":
-			title = "检查战斗阶段能力，再点「结束阶段」"
 			if area.has("score"):
 				tip = "合计威力 %s，已含地利。同战场未败北者中，威力最高者胜。" % BaseNumber.display_text(me.get("total_power", 0))
 			elif area.get("name") == "侦察": tip = "侦察不比威力，战斗结算时通常获得 2 战果。"
 			elif area.get("name") == "魔术工房": tip = "工房不比威力，也不发战场奖励战果。可以在战报里查看其他战场。"
-	for effect in effects:
-		if not effect is Dictionary: continue
-		var label := str(effect.get("label", "")).split("\n")[0]
-		if label.is_empty() or label == "令咒": continue
-		tip += "\n可查看「%s」的发动条件。" % label.left(24)
-		break
 	return [title, tip]
 
 static func hint(view: Dictionary, actions: Dictionary, pending: Dictionary, group: Dictionary) -> Array:

@@ -9,6 +9,7 @@ const Layouts = preload("res://scripts/game_scene/tutorial/rule_diagram_layouts.
 const BG_DIM := Color(0.012, 0.018, 0.032, 0.86)
 const PANEL_BG := Color(0.042, 0.058, 0.105, 0.97)
 const GOLD := Color("f3d594")
+const DisplayText = preload("res://scripts/game_scene/tutorial/display_text.gd")
 const TEXT_SUB := Color("b8c0cf")
 const FONT_CN := preload("res://assets/fonts/JiangChengJianRenHei.ttf")
 const FONT_LATIN := preload("res://assets/fonts/Cinzel-Bold.ttf")
@@ -196,10 +197,10 @@ func _rebuild_slide() -> void:
 	var slide: Dictionary = _slides[_index]
 	_badge.text = str(slide.get("badge", "规则图解"))
 	_counter.text = "%d / %d" % [_index + 1, _slides.size()]
-	_title.text = str(slide.get("title", ""))
-	_subtitle.text = str(slide.get("subtitle", ""))
+	_title.text = DisplayText.format(str(slide.get("title", "")))
+	_subtitle.text = DisplayText.format(str(slide.get("subtitle", "")))
 	_subtitle.visible = not _subtitle.text.is_empty()
-	_footer.text = str(slide.get("footer_note", ""))
+	_footer.text = DisplayText.format(str(slide.get("footer_note", "")))
 	_footer.visible = not _footer.text.is_empty()
 	_skip_btn.visible = _allow_skip
 	_prev_btn.disabled = _index == 0

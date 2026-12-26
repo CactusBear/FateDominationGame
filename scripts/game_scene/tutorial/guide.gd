@@ -1,10 +1,11 @@
 extends PanelContainer
 
 const First = preload("res://scripts/game_scene/tutorial/first_round.gd")
+const DisplayText = preload("res://scripts/game_scene/tutorial/display_text.gd")
 const Lessons = preload("res://scripts/game_scene/tutorial/match_lessons.gd")
 const GOLD := Color("f3d594")
 const INK := Color("09101eef")
-const OBSTRUCTIONS := ["HoverZoom", "HoverDesc", "LogBrowser", "CardBrowser", "ModalLayer/OpponentDrawer", "ModalLayer/PauseMenu"]
+const OBSTRUCTIONS := ["HoverZoom", "HoverDesc", "LogBrowser", "CardBrowser", "ModalLayer/OpponentDrawer", "PauseLayer/PauseMenu"]
 const BASICS := [
 	["你与六名电脑争夺圣杯", "战斗比合计威力，夺杯看累计战果。准备补牌，前哨部署，行动出牌，战斗结算。每个阶段轮流行动。"],
 	First.LOOK,
@@ -144,10 +145,10 @@ func _browse(step: int) -> void:
 
 func _render() -> void:
 	var item: Array = _live if _page < 0 else BASICS[_page]
-	_title.text = ("◆  " if _page < 0 else "%02d/%02d  " % [_page + 1, BASICS.size()]) + str(item[0]).replace("\n", " ")
+	_title.text = DisplayText.format(("◆  " if _page < 0 else "%02d/%02d  " % [_page + 1, BASICS.size()]) + str(item[0]).replace("\n", " "))
 	tooltip_text = item[0]
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_body.text = item[1]
+	_body.text = DisplayText.format(item[1])
 	_previous.visible = _page > 0
 	_next.text = "翻阅教程" if _page < 0 else "下一页"
 	_next.visible = _page < BASICS.size() - 1
@@ -182,7 +183,8 @@ func _refresh() -> void:
 		hide()
 		return
 	for path in OBSTRUCTIONS:
-		if _board.get_node(path).is_visible_in_tree():
+		var obstruction := _board.get_node_or_null(path) as Control
+		if obstruction != null and obstruction.is_visible_in_tree():
 			hide()
 			return
 	show()

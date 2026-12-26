@@ -136,12 +136,8 @@ static func build_pending(board: Control, overlay, pending: Dictionary, help_ope
 				var r: Rect2 = overlay.rect_in_overlay(panel, 8.0)
 				focus.append(r)
 				pass_list.append(r)
-		_:
-			var modal_layer := board.get_node_or_null("ModalLayer") as Control
-			if modal_layer != null and modal_layer.is_visible_in_tree():
-				var r4: Rect2 = overlay.rect_in_overlay(modal_layer, 0.0)
-				focus.append(r4)
-				pass_list.append(r4)
+	if focus.is_empty():
+		return _step("wait", false, {})
 	return _step(step, not focus.is_empty(), {
 		"badge": "效果结算 · 轮到你选择", "title": str(info[0]),
 		"body": info[1],
@@ -165,7 +161,7 @@ static func build_deploy(board: Control, overlay, view: Dictionary, deploy: Arra
 		body = "事件牌右上桂冠是战果。交战获胜通常另得 %s 战果。直接部署到地利席还能增加威力。" % BaseNumber.display_text(area.score)
 		body += "\n新都的暗置事件要到行动阶段才揭晓。" if area.name == "新都" else "\n可切到魔术工房补魔力，或去新都争战果。"
 	elif main_deployable and area.get("name") == "魔术工房":
-		body = "工房不战斗，部署时通常首席补 2 魔力，其余补 1。想争战果，可选深山町或新都抢地利。"
+		body = Lessons.workshop_seats(area) + "留在工房不参加战斗。想争战果，可选能部署的战场抢地利。"
 	else:
 		body += "工房补魔力，战场争战果。"
 	return _step("deploy", turn == 1, {
@@ -178,11 +174,14 @@ static func build_cards(board: Control, overlay, view: Dictionary, actions: Dict
 	var card_rects := Targets.card_target_rects(board, overlay, action_cards, valid_candidates, selected_cards)
 	var play_btn := board.get_node_or_null("Ops/PlayButton") as Button
 	var can_submit := play_btn != null and play_btn.is_visible_in_tree() and not play_btn.disabled and bool(preview_data.get("can_submit", false))
+	if card_rects.is_empty() and not can_submit and not group.get("waiting", false) and not group.get("submitted", false):
+		return {}
 	var focus: Array = []
 	var pass_list: Array = card_rects.duplicate()
 	if not move_targets.is_empty():
 		pass_list.append_array(Targets.strip_rects_for_ids(board, overlay, move_targets).pass_rects)
-	pass_list.append_array(Targets.effect_source_rects(board, overlay, Targets.all_effect_ids(effects)))
+	var activation := Targets.activation_targets(board, overlay, view, effects)
+	pass_list.append_array(activation.rects)
 	var title := ""
 	var body := ""
 	if group.get("waiting", false) or group.get("submitted", false):
@@ -197,7 +196,7 @@ static func build_cards(board: Control, overlay, view: Dictionary, actions: Dict
 			if bool(h):
 				hidden_cnt += 1
 		title = "已选 %d 张，暗置 %d 张 · 点「出牌」提交" % [selected_cards.size(), hidden_cnt]
-		body = "整组消耗 %s 魔力，剩余 %s。" % [BaseNumber.display_text(preview_data.mana_cost), BaseNumber.display_text(preview_data.remaining_magic)]
+		body = "整组一次支付 %s 点魔力，提交后剩 %s 点魔力。" % [BaseNumber.display_text(preview_data.mana_cost), BaseNumber.display_text(preview_data.remaining_magic)]
 		var total = preview_data.get("power_breakdown", {}).get("total")
 		if total != null: body += "预计合计威力 %s，战斗阶段还可能变化。" % BaseNumber.display_text(total)
 		body += "\n想换牌，再点已选的牌。"
@@ -212,15 +211,23 @@ static func build_cards(board: Control, overlay, view: Dictionary, actions: Dict
 	else:
 		focus = card_rects.duplicate()
 		title = "左键选牌，通常同时打出 2 张"
-		body = Diagrams.SKILL
+		body = Diagrams.SKILL + "\n" + Diagrams.FACE if Lessons.my_area(view).has("score") else Diagrams.SKILL
+		var event_tip := Lessons.shinto_revealed(view)
+		if not event_tip.is_empty():
+			body += "\n" + event_tip
 		if not move_targets.is_empty():
 			body += "\n出牌前可点卷轴移动，括号内是魔力费用。" + First.destinations(view, move_targets, move_costs) + "。"
 		elif Lessons.my_area(view).has("score"):
 			body += "\n交战时通常不能靠常规移动离开。留意事件牌对属性的限制。"
 	var end_btn := board.get_node_or_null("Ops/EndButton") as Button
-	if end_btn != null and end_btn.is_visible_in_tree() and bool(actions.get("can_end", false)):
+	if end_btn != null and end_btn.is_visible_in_tree() and not end_btn.disabled and bool(actions.get("can_end", false)):
 		pass_list.append(overlay.rect_in_overlay(end_btn, 6.0))
 	var lit_cards: Array = card_rects.duplicate() if can_submit else []
+	focus.append_array(activation.rects)
+	if not activation.instructions.is_empty():
+		body += "\n" + "\n".join(activation.instructions)
+		if activation.spells:
+			body += "\n" + Lessons.SPELL_RULE
 	var hover_zoom := board.get_node_or_null("HoverZoom") as Control
 	if hover_zoom != null and hover_zoom.is_visible_in_tree():
 		var hr: Rect2 = overlay.rect_in_overlay(hover_zoom, 4.0)

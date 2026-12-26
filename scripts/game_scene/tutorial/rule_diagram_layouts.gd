@@ -5,6 +5,7 @@ extends RefCounted
 
 const BOX_BG := Color(0.068, 0.092, 0.155, 0.94)
 const GOLD := Color("f3d594")
+const DisplayText = preload("res://scripts/game_scene/tutorial/display_text.gd")
 const TEXT_MAIN := Color("f0ece2")
 const FONT_CN := preload("res://assets/fonts/JiangChengJianRenHei.ttf")
 const FONT_LATIN := preload("res://assets/fonts/Cinzel-Bold.ttf")
@@ -83,7 +84,7 @@ static func render_card_anatomy(canvas: Control, line_layer: Control, canvas_siz
 		canvas.add_child(img)
 
 		var caption := Label.new()
-		caption.text = str(spec.get("caption", ""))
+		caption.text = DisplayText.format(str(spec.get("caption", "")))
 		caption.position = Vector2(card_x - 20.0, card_rect.end.y + 6.0)
 		caption.size = Vector2(card_w + 40.0, 24.0)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -161,7 +162,7 @@ static func _make_callout_box(co: Dictionary, width: float) -> PanelContainer:
 	num.add_theme_stylebox_override("normal", pill_style(color))
 	hdr.add_child(num)
 	var t := Label.new()
-	t.text = str(co.get("title", ""))
+	t.text = DisplayText.format(str(co.get("title", "")))
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	t.add_theme_font_override("font", FONT_CN)
@@ -169,7 +170,7 @@ static func _make_callout_box(co: Dictionary, width: float) -> PanelContainer:
 	t.add_theme_color_override("font_color", color)
 	hdr.add_child(t)
 	var body := Label.new()
-	body.text = str(co.get("text", ""))
+	body.text = DisplayText.format(str(co.get("text", "")))
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.custom_minimum_size.x = maxf(120.0, width - 26.0)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -337,7 +338,7 @@ static func _info_card(color: Color, min_sz: Vector2, pad_x: int, pad_y: int) ->
 
 static func _pill_label(text: String, color: Color, font: Font, font_size: int) -> Label:
 	var lbl := Label.new()
-	lbl.text = text
+	lbl.text = DisplayText.format(text)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.add_theme_font_override("font", font)
 	lbl.add_theme_font_size_override("font_size", font_size)
@@ -347,7 +348,7 @@ static func _pill_label(text: String, color: Color, font: Font, font_size: int) 
 
 static func _label(text: String, color: Color, font_size: int, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var lbl := Label.new()
-	lbl.text = text
+	lbl.text = DisplayText.format(text)
 	lbl.horizontal_alignment = align
 	lbl.add_theme_font_override("font", FONT_CN)
 	lbl.add_theme_font_size_override("font_size", font_size)
