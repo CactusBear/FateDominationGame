@@ -21,7 +21,7 @@ static func describe(result:Dictionary) -> String:
 		"material_request": lines.append("需要更多资料。请检查上方补充提示词后复制。")
 		"clarification": lines.append("需求待澄清 · " + JSON.stringify(result.draft.content))
 		"capability_gap": lines.append("当前规则无法表达 · " + JSON.stringify(result.draft.content))
-		_: lines.append("可应用到积木区，尚未发布" if result.ok else result.message)
+		_: lines.append("校验通过，可审阅差异，尚未发布" if result.ok else result.message)
 	for item in result.diagnostics:
 		lines.append("%s · %s %s\n预期 %s，实际 %s。%s" % [item.severity, item.code, JSON.stringify(item.path), str(item.expected), str(item.actual), item.suggestion])
 	for change in result.preview.get("changes", []):

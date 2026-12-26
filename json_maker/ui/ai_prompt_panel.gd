@@ -18,6 +18,7 @@ var _before := {}
 var _applied = null
 var _mode := OptionButton.new()
 var _kind := OptionButton.new()
+var _source := OptionButton.new()
 var _request := TextEdit.new()
 var _prompt := TextEdit.new()
 var _response := TextEdit.new()
@@ -38,7 +39,7 @@ static func attach(editor) -> Window:
 	var recovery := Review.Transaction.new().recover()
 	var toggle := Button.new()
 	toggle.text = "AI 提示词制卡"
-	toggle.tooltip_text = "复制上下文、导入 AI 草稿并预览到积木编辑区"
+	toggle.tooltip_text = "用 AI 制作卡牌、地图、规则集或对局模式"
 	editor.get_node("%TutorialButton").get_parent().add_child(toggle)
 	var dialog := Window.new()
 	dialog.name = "AiPromptHost"
@@ -80,20 +81,24 @@ func setup(editor, dialog:Window) -> void:
 	add_theme_constant_override("separation", 8)
 	var bar := HFlowContainer.new()
 	add_child(bar)
-	for label in ["新建", "修改当前卡", "另存当前卡"]: _mode.add_item(label)
+	for label in ["新建", "修改", "另存"]: _mode.add_item(label)
 	bar.add_child(_mode)
 	bar.add_child(_kind)
+	_source.name = "DefinitionSource"
+	_source.fit_to_longest_item = false
+	_source.custom_minimum_size.x = 240
+	bar.add_child(_source)
 	_id.placeholder_text = "草稿标识"
 	_id.custom_minimum_size.x = 190
 	bar.add_child(_id)
 	_button(bar, "新草稿", _new_draft)
 	_button(bar, "恢复草稿", _resume)
-	_add_text(_request, "卡面需求", "描述要实现的效果。修改时先在制卡器打开目标卡，进入需要修改的子牌。", 74)
+	_add_text(_request, "制作需求", "修改或另存时，请从下拉框选择地图、规则集或模式。卡牌沿用编辑器当前打开的卡或子牌。", 74)
 	var actions := HFlowContainer.new()
 	add_child(actions)
 	_button(actions, "生成提示词", _generate)
 	_button(actions, "复制提示词", func(): DisplayServer.clipboard_set(_prompt.text))
-	_button(actions, "刷新规则与原卡", _refresh)
+	_button(actions, "刷新资料与原件", _refresh)
 	_add_text(_prompt, "给网页 AI 的资料 · 复制前请检查内容", "这里显示模板、规则和必要示例。", 118, false)
 	_add_text(_response, "AI 返回的草稿 JSON", "粘贴完整草稿。导入只保存到草稿区，可修正后再次导入。", 125)
 	var buttons := HFlowContainer.new()
@@ -112,9 +117,31 @@ func setup(editor, dialog:Window) -> void:
 	_response.text_changed.connect(_invalidate)
 	_request.text_changed.connect(_invalidate)
 	_id.text_changed.connect(func(_value): _invalidate())
-	_kind.item_selected.connect(func(_i): _invalidate())
-	_mode.item_selected.connect(func(_i): _invalidate())
+	_kind.item_selected.connect(func(_i): _target_changed())
+	_mode.item_selected.connect(func(_i): _target_changed(_selected_base().get("id", "")))
+	_source.item_selected.connect(func(_i): _invalidate(); _prompt.clear())
 	_new_draft()
+
+func _is_definition() -> bool:
+	return _kind.selected >= 0 and Authoring.Catalog.Definitions.KINDS.has(_kind.get_selected_metadata())
+
+func _selected_base() -> Dictionary:
+	if not _source.visible or _source.selected <= 0: return {}
+	return _source.get_selected_metadata()
+
+func _target_changed(source_id := "") -> void:
+	_invalidate()
+	_prompt.clear()
+	_source.clear()
+	_source.visible = _is_definition() and _mode.selected > 0
+	_apply_button.visible = not _is_definition()
+	_undo_button.visible = _apply_button.visible
+	if not _source.visible: return
+	_source.add_item("选择原件")
+	for row in _api.patch.list_cards(_kind.get_selected_metadata()):
+		_source.add_item(row.name)
+		_source.set_item_metadata(_source.item_count - 1, {"id":row.id, "version":row.version, "path":[]})
+		if row.id == source_id: _source.select(_source.item_count - 1)
 
 func _add_text(box:TextEdit, title:String, hint:String, height:int, editable := true) -> void:
 	var label := Label.new()
@@ -164,16 +191,18 @@ func _new_draft() -> void:
 	_refresh()
 
 func _refresh() -> void:
+	var previous_kind: String = _kind.get_selected_metadata() if _is_definition() else ""
+	var previous_id: String = _selected_base().get("id", "")
 	_invalidate()
 	_api = Authoring.new()
 	_builder = PromptContext.new(_api)
 	_base.clear()
 	_source_path = _editor.path
 	_kind.clear()
-	for root in _api.catalog.maker.file_kinds():
+	for root in _api.catalog.file_kinds():
 		_kind.add_item(root.shown)
 		_kind.set_item_metadata(_kind.item_count - 1, root.id)
-		if root.id == _editor.card_kind: _kind.select(_kind.item_count - 1)
+		if root.id == (_editor.card_kind if previous_kind.is_empty() else previous_kind): _kind.select(_kind.item_count - 1)
 	for root in _api.catalog.maker.file_kinds():
 		for child in _api.catalog.slots(root.id):
 			_kind.add_item(str(root.shown) + " · " + str(_api.catalog.maker.kind_spec(child).shown))
@@ -185,7 +214,8 @@ func _refresh() -> void:
 				if snapshot.paths[row.id] == _editor.path:
 					_base = {"id":row.id,"version":row.version,"path":_editor.focus_path.duplicate()}
 					break
-	_mode.select(0 if _base.is_empty() else 1)
+	if not _is_definition(): _mode.select(0 if _base.is_empty() else 1)
+	_target_changed(previous_id)
 	_kind.disabled = false
 	_prompt.text = ""
 	if _editor.dirty: _report.text = "当前编辑尚未保存。修改提示词使用磁盘版，应用前请先处理手工改动。"
@@ -198,12 +228,19 @@ func _input_template() -> Dictionary:
 	var mode:String = ["create", "modify", "save_as"][_mode.selected]
 	var kind:String = _kind.get_item_metadata(_kind.selected)
 	var input := {"draft_id":_id.text.strip_edges(), "card_kind":kind, "host":"", "mode":mode, "request":_request.text}
+	if _is_definition():
+		if mode != "create":
+			input.base = _selected_base()
+			if input.base.is_empty():
+				_report.text = "请先选择原件。"
+				return {}
+		return input
 	if mode == "create" and kind.contains("/"):
 		input.host = kind.get_slice("/", 0)
 		input.card_kind = kind.get_slice("/", 1)
 	if mode != "create":
 		if _base.is_empty() or _editor.path == "" or _editor.path != _source_path or not JsonCodecEncoder.same(_editor.focus_path, _base.path):
-			_report.text = "请先打开目标文件和子牌，再刷新规则与原卡。"
+			_report.text = "请先打开目标文件和子牌，再刷新资料与原件。"
 			return {}
 		input.base = _base.duplicate(true)
 		input.card_kind = _editor.card_kind
@@ -241,7 +278,7 @@ func _resume() -> void:
 		_report.text = saved.message
 		return
 	var meta:Dictionary = saved.draft.metadata
-	if meta.mode != "create":
+	if meta.mode != "create" and not Authoring.Catalog.Definitions.KINDS.has(meta.card_kind):
 		var snapshot := _api.patch.library_snapshot()
 		if not snapshot.ok or snapshot.paths.get(meta.base.id) != _editor.path or not JsonCodecEncoder.same(meta.base.path, _editor.focus_path):
 			_report.text = "请先打开草稿对应的原卡和子牌，再恢复。"
@@ -254,6 +291,7 @@ func _resume() -> void:
 	_mode.select(["create", "modify", "save_as"].find(meta.mode))
 	for i in _kind.item_count:
 		if _kind.get_item_metadata(i) == (meta.card_kind if meta.host == "" else meta.host + "/" + meta.card_kind): _kind.select(i)
+	_target_changed("" if meta.mode == "create" else meta.base.id)
 	_present(_api.evaluate(saved.draft))
 
 func _present(result:Dictionary) -> void:
@@ -268,10 +306,15 @@ func _begin_review(publish := false) -> void:
 	if publish and not _publish_button.visible: return
 	if _review_button.disabled or not _dialog.visible or not _same_target(): return
 	_invalidate_review()
-	if publish and (_editor.dirty or _editor.tutorial_practice):
+	if publish and (_has_unsaved_target() or _editor.tutorial_practice):
 		_report.text = "请先处理未保存的编辑或退出教程，再发布。"
 		return
 	_start_review(null, "", _result.draft.duplicate(true), publish)
+
+func _has_unsaved_target() -> bool:
+	if not _is_definition(): return _editor.dirty
+	var page = _editor.get_node({"map":"MapEditor", "ruleset":"RulesetEditor", "game_mode":"ModeEditor"}[_kind.get_selected_metadata()])
+	return page.dirty and page.data.get("id") == _result.preview.card.get("id")
 
 func _respond_review(accepted:bool) -> void:
 	if _review_busy or _review == null or _review_request_id.is_empty(): return
@@ -319,7 +362,7 @@ func _finish_review(session:Review, result:Dictionary, publish:bool) -> void:
 		_editor.files = _editor.maker.list_files(_editor.kind_id)
 		_editor.widgets.fill_file_list()
 		_refresh()
-		_report.text = "发布成功。请重新打开目标卡查看磁盘版本。请求号 " + result.request_id
+		_report.text = "发布成功。请重新打开目标文件查看磁盘版本。请求号 " + result.request_id
 		return
 	if _discard_review or not is_inside_tree() or not _dialog.visible or not _same_target(): return
 	_report.text = result.get("message", "审阅失败，请重试。")
@@ -327,13 +370,15 @@ func _finish_review(session:Review, result:Dictionary, publish:bool) -> void:
 	if session != null and result.get("ok", false):
 		_review = session
 		_review_request_id = result.request_id
-		if publish: _accept_button.text = "同意并写入卡库"
+		if publish: _accept_button.text = "同意并写入内容库"
 		_accept_button.disabled = false
 		_decline_button.disabled = false
 
 func _same_target() -> bool:
 	var meta:Dictionary = _result.draft.metadata
-	if meta.mode == "create" or (_editor.path == _source_path and JsonCodecEncoder.same(_editor.focus_path, meta.base.path)): return true
+	if meta.mode == "create": return true
+	if _is_definition(): return JsonCodecEncoder.same(_selected_base(), meta.base)
+	if _editor.path == _source_path and JsonCodecEncoder.same(_editor.focus_path, meta.base.path): return true
 	_invalidate()
 	_report.text = "目标已切换，请重新选择原卡和子牌。"
 	return false
