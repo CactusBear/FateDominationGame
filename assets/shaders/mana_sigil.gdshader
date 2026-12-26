@@ -11,6 +11,12 @@ uniform float wipe_softness : hint_range(0.005, 0.25) = 0.08;
 uniform float sweep_strength : hint_range(0.0, 2.0) = 0.0;
 uniform vec4 sweep_color : source_color = vec4(1.0, 0.96, 0.78, 1.0);
 
+varying float layer_alpha;
+
+void vertex() {
+	layer_alpha = COLOR.a;
+}
+
 void fragment() {
 	vec4 ink = texture(TEXTURE, UV);
 	float glow = 1.0;
@@ -28,16 +34,13 @@ void fragment() {
 		float span = max(0.001, 0.5 * (abs(dir.x) + abs(dir.y)));
 		float u = clamp(dot(UV - vec2(0.5), dir) / (2.0 * span) + 0.5, 0.0, 1.0);
 		float edge = mix(-wipe_softness, 1.0 + wipe_softness, wipe_progress);
-		if (wipe_mode == 1) {
-			wipe_mask = 1.0 - smoothstep(edge - wipe_softness, edge + wipe_softness, u);
-			float active = smoothstep(0.0, 0.06, wipe_progress) * (1.0 - smoothstep(0.94, 1.0, wipe_progress));
-			float band = 1.0 - smoothstep(0.0, wipe_softness * 1.8, abs(u - edge));
-			sweep_glow = band * sweep_strength * active;
-		} else {
-			wipe_mask = smoothstep(edge - wipe_softness * 1.4, edge + wipe_softness * 0.6, u);
-		}
+		float outgoing = smoothstep(edge - wipe_softness, edge + wipe_softness, u);
+		wipe_mask = wipe_mode == 1 ? 1.0 - outgoing : outgoing;
+		float active = smoothstep(0.0, 0.06, wipe_progress) * (1.0 - smoothstep(0.94, 1.0, wipe_progress));
+		float band = 1.0 - smoothstep(wipe_softness * 0.35, wipe_softness * 1.65, abs(u - edge));
+		sweep_glow = band * sweep_strength * active;
 	}
 	vec3 final_rgb = mix(tint.rgb, sweep_color.rgb, clamp(sweep_glow, 0.0, 1.0));
-	float final_alpha = clamp(ink.a * (glow * wipe_mask + sweep_glow * 0.45), 0.0, 1.0) * COLOR.a;
+	float final_alpha = clamp(ink.a * (glow * wipe_mask + sweep_glow * 0.65), 0.0, 1.0) * layer_alpha;
 	COLOR = vec4(final_rgb, final_alpha);
 }

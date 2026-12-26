@@ -20,6 +20,7 @@ var _tween: Tween
 var _hue := 0.0
 var _saturation := 0.0
 var _brightness := 1.0
+var _shown_value := 0
 
 func _ensure_local_materials() -> void:
 	# 玩家卡由模板 duplicate，两个图层的着色参数必须在首次写入前独立。
@@ -66,11 +67,19 @@ func _resize_number() -> void:
 	label.add_theme_color_override("font_color", negative_number_color if value < 0 else Color.from_hsv(wrapf(_hue, 0.0, 1.0), _saturation, _brightness).lightened(0.65))
 
 func set_value(amount: int, _limit: int) -> void:
-	var old_value := value
-	var old_band := band
-	var unchanged := band >= 0 and old_value == amount
+	if band >= 0 and value == amount:
+		return
 	value = amount
 	tooltip_text = str(amount)
+	if is_wiping():
+		_resize_number()
+		return
+	_show_value()
+
+
+func _show_value() -> void:
+	var amount := value
+	var old_band := band
 	var next_band := -1
 	for i in thresholds.size():
 		if amount >= thresholds[i]:
@@ -80,20 +89,16 @@ func set_value(amount: int, _limit: int) -> void:
 	if next_band < 0 or next_band >= textures.size() or next_band >= colors.size():
 		_resize_number()
 		return
-	if unchanged:
-		_resize_number()
-		return
 	var image := get_node("Image") as TextureRect
 	var previous := get_node("Previous") as TextureRect
 	var label := get_node("Number") as Label
-	if _tween != null:
-		_tween.kill()
-		_tween = null
 	var old_tint := Color.from_hsv(wrapf(_hue, 0.0, 1.0), _saturation, _brightness)
 	var old_texture := image.texture
 	var first := old_band < 0
 	if first:
 		_ensure_local_materials()
+	var increasing := amount > _shown_value
+	_shown_value = amount
 	band = next_band
 	var target := color_for_value(amount)
 	_hue = target.h
@@ -105,12 +110,11 @@ func set_value(amount: int, _limit: int) -> void:
 		_apply_static_state(target, next_band)
 		return
 	# 魔力变化时触发方向性划像转场：Previous 保留旧图旧色从划像切线退场，Image 携带扫光划入。
-	var delta := amount - old_value
-	var dir := Vector2(0.45, -0.89) if delta > 0 else Vector2(-0.45, 0.89)
-	var sweep_col := (Color(0.86, 0.98, 1.0, 1.0) if amount < 0 else target.lightened(0.65)) if delta > 0 else Color(1.0, 0.36, 0.36, 1.0)
+	var dir := Vector2(0.45, -0.89) if increasing else Vector2(-0.45, 0.89)
+	var sweep_col := Color(0.74, 0.98, 1.0) if increasing else Color(1.0, 0.42, 0.36)
 	previous.texture = old_texture if old_texture != null else textures[clampi(old_band, 0, textures.size() - 1)]
 	previous.modulate.a = 1.0
-	_configure_wipe_material(previous.material as ShaderMaterial, old_tint, glow_bands.has(old_band), 2, 0.0, dir, 0.0, sweep_col)
+	_configure_wipe_material(previous.material as ShaderMaterial, old_tint, glow_bands.has(old_band), 2, 0.0, dir, wipe_sweep_strength * 0.6, sweep_col)
 	image.texture = textures[next_band]
 	image.modulate.a = 1.0
 	_configure_wipe_material(image.material as ShaderMaterial, target, glow_bands.has(next_band), 1, 0.0, dir, wipe_sweep_strength, sweep_col)
@@ -118,12 +122,12 @@ func set_value(amount: int, _limit: int) -> void:
 	label.pivot_offset = label.size * 0.5
 	scale = Vector2.ONE
 	label.scale = Vector2.ONE
-	var peak_scale := Vector2(1.16, 1.16) if delta > 0 else Vector2(0.90, 0.90)
-	var num_peak := Vector2(1.24, 1.24) if delta > 0 else Vector2(0.86, 0.86)
+	var peak_scale := Vector2(1.16, 1.16) if increasing else Vector2(0.90, 0.90)
+	var num_peak := Vector2(1.24, 1.24) if increasing else Vector2(0.86, 0.86)
 	var up_sec := transition_seconds * 0.34
 	var down_sec := transition_seconds * 0.66
 	_tween = create_tween().set_parallel(true)
-	_tween.tween_method(_step_wipe, 0.0, 1.0, transition_seconds).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_method(_step_wipe, 0.0, 1.0, transition_seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tween.tween_property(self, "scale", peak_scale, up_sec).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_tween.tween_property(self, "scale", Vector2.ONE, down_sec).set_delay(up_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tween.tween_property(label, "scale", num_peak, up_sec).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -169,6 +173,9 @@ func _finish_wipe() -> void:
 	_tween = null
 	var tint := Color.from_hsv(wrapf(_hue, 0.0, 1.0), _saturation, _brightness)
 	_apply_static_state(tint, band)
+	# 将划像期间的多次刷新合并为最后一个值，再从当前完整图案过渡。
+	if value != _shown_value:
+		_show_value()
 
 ## 配色锚点独立于素材档位，正魔力在彩色锚点之间连续插值。
 func color_for_value(amount: float) -> Color:

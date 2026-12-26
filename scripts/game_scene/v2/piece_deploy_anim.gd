@@ -17,17 +17,18 @@ var _layer: Control = null
 var _observer_id: int = -2
 var _initialized: bool = false
 var _last_state: Dictionary = {}   # pid -> {"area_id": int, "loc_id": int, "center": Vector2}
-var _active_count: int = 0
+var _flights: Dictionary = {}  # pid -> 当前飞行记录
 
 
 func is_busy() -> bool:
-	return _active_count > 0
+	return not _flights.is_empty()
 
 
 func reset() -> void:
 	_initialized = false
 	_last_state.clear()
-	_active_count = 0
+	for pid in _flights.keys():
+		_cancel_flight(pid)
 	if _layer != null and is_instance_valid(_layer):
 		for child in _layer.get_children():
 			child.queue_free()
@@ -49,6 +50,8 @@ func sync_view(board: Control, view: Dictionary) -> void:
 		_initialized = true
 		return
 	if bool(view.get("game_over", false)):
+		for pid in _flights.keys():
+			_cancel_flight(pid)
 		_last_state = current_map
 		return
 
@@ -73,6 +76,15 @@ func sync_view(board: Control, view: Dictionary) -> void:
 		})
 
 	_last_state = current_map
+	for pid in _flights.keys():
+		var flight: Dictionary = _flights[pid]
+		var destination: Dictionary = current_map.get(pid, {})
+		if destination.get("area_id") != flight.area_id or destination.get("loc_id") != flight.loc_id:
+			_cancel_flight(pid)
+		else:
+			_restore_flight_target(flight)
+	for flight in _flights.values():
+		_bind_flight_target(board, flight)
 	if transitions.is_empty():
 		return
 	_ensure_layer(board)
@@ -175,32 +187,60 @@ func _origin_center(board: Control, tr: Dictionary) -> Vector2:
 	return Vector2(board.size.x * 0.5, 110.0)
 
 
+func _restore_flight_target(flight: Dictionary) -> void:
+	var avatar := instance_from_id(int(flight.get("target_id", 0))) as Control
+	if is_instance_valid(avatar):
+		avatar.modulate.a = flight.target_alpha
+	flight.target_id = 0
+
+
+func _bind_flight_target(board: Control, flight: Dictionary) -> void:
+	var avatar := _find_seat_avatar(board, flight.area_id, flight.pid)
+	var target_id := avatar.get_instance_id() if avatar != null else 0
+	if target_id == flight.get("target_id", 0):
+		return
+	_restore_flight_target(flight)
+	if avatar != null:
+		flight.target_id = target_id
+		flight.target_alpha = avatar.modulate.a
+		avatar.modulate.a = 0.0
+
+
+func _cancel_flight(pid: int) -> void:
+	var flight: Dictionary = _flights[pid]
+	_restore_flight_target(flight)
+	var token := instance_from_id(int(flight.get("token_id", 0))) as Control
+	if is_instance_valid(token):
+		token.hide()
+		token.queue_free()
+	_flights.erase(pid)
+
+
 func _launch_transition(board: Control, tr: Dictionary, delay: float) -> void:
-	_active_count += 1
 	var pid: int = int(tr.get("pid", -1))
 	var area_id: int = int(tr.get("area_id", 0))
 	var is_deploy: bool = bool(tr.get("is_deploy", true))
 	var player: Dictionary = tr.get("player", {})
 	var start_center := _origin_center(board, tr)
 	var board_id := board.get_instance_id()
+	tr.target_id = 0
+	_flights[pid] = tr
+	# 刷新席位后立刻隐藏目标，布局完成后再读取坐标。
+	_bind_flight_target(board, tr)
 
 	# 等待本帧布局/卷轴坐标更新稳定再读目标席位中心。
 	await board.get_tree().process_frame
-	if not is_instance_valid(instance_from_id(board_id)) or _layer == null or not is_instance_valid(_layer):
-		_active_count = maxi(0, _active_count - 1)
+	if not is_same(_flights.get(pid), tr):
+		return
+	if not is_instance_valid(instance_from_id(board_id)) or not is_instance_valid(_layer):
+		_cancel_flight(pid)
 		return
 
-	var target_av := _find_seat_avatar(board, area_id, pid)
-	var target_id := target_av.get_instance_id() if target_av != null else 0
+	_bind_flight_target(board, tr)
+	var target_av := instance_from_id(int(tr.target_id)) as Control
 	var end_center := target_av.get_global_rect().get_center() if target_av != null else _strip_center(board, area_id)
 	var is_self := pid == int(board._local_player_id)
 
-	# 飞行期间先隐去真实席位棋子，防止出现原地闪现与空中棋子重影。
-	# 同时为同席位连播/中途刷新保留一个代际标记，只有最后一次动画结束时才显形回弹。
-	var anim_seq := int(target_av.get_meta("piece_anim_seq", 0)) + 1 if target_av != null else 0
-	if target_av != null:
-		target_av.set_meta("piece_anim_seq", anim_seq)
-		target_av.modulate.a = 0.0
 	if _last_state.has(pid):
 		_last_state[pid]["center"] = end_center
 
@@ -217,20 +257,17 @@ func _launch_transition(board: Control, tr: Dictionary, delay: float) -> void:
 	var duration := DEPLOY_FLY_SECONDS if is_deploy else MOVE_FLY_SECONDS
 	var arc_h := ARC_HEIGHT_DEPLOY if is_deploy else ARC_HEIGHT_MOVE
 	var token_id := token.get_instance_id()
+	tr.token_id = token_id
 	# 顺便把刚落子的玩家高亮一瞬：若玩家在当前未展开竖条中，同时在其竖条位置激发定位脉冲。
 	var tw := token.create_tween()
 	if delay > 0.0:
 		tw.tween_interval(delay)
-	if is_deploy:
-		tw.set_parallel(true)
-		tw.tween_property(token, "modulate:a", 1.0, 0.09)
-		tw.set_parallel(false)
 	tw.tween_method(func(t: float) -> void:
 		var tk := instance_from_id(token_id) as Control
 		var bd := instance_from_id(board_id) as Control
 		if not is_instance_valid(tk) or not is_instance_valid(bd):
 			return
-		var live_target := instance_from_id(target_id) as Control
+		var live_target := instance_from_id(int(tr.target_id)) as Control
 		var dest := live_target.get_global_rect().get_center() if is_instance_valid(live_target) else end_center
 		var dest_sz := live_target.get_global_rect().size if (is_instance_valid(live_target) and live_target.get_global_rect().size.x >= 16.0) else end_size
 		var eased := 1.0 - pow(1.0 - t, 3.0)
@@ -240,33 +277,39 @@ func _launch_transition(board: Control, tr: Dictionary, delay: float) -> void:
 		tk.size = sz
 		tk.pivot_offset = sz * 0.5
 		tk.global_position = pos - sz * 0.5
-		var lift_scale := 1.0 + sin(t * PI) * (0.28 if is_deploy else 0.20)
+		var launch_scale := 0.45 if is_deploy else 0.95
+		var lift_scale := lerpf(launch_scale, 1.0, smoothstep(0.0, 0.22, t)) + sin(t * PI) * (0.28 if is_deploy else 0.20)
 		tk.scale = Vector2.ONE * lift_scale
 	, 0.0, 1.0, duration)
-	await tw.finished
+	if is_deploy:
+		tw.parallel().tween_property(token, "modulate:a", 1.0, 0.09)
+	tw.finished.connect(_finish_flight.bind(tr, board_id, end_center, is_self))
+
+
+func _finish_flight(tr: Dictionary, board_id: int, end_center: Vector2, is_self: bool) -> void:
+	var pid: int = tr.pid
+	if not is_same(_flights.get(pid), tr):
+		return
 
 	var final_center := end_center
-	var live_end := instance_from_id(target_id) as Control
+	var live_end := instance_from_id(int(tr.target_id)) as Control
+	_cancel_flight(pid)
 	if is_instance_valid(live_end):
 		final_center = live_end.get_global_rect().get_center()
 		if _last_state.has(pid):
 			_last_state[pid]["center"] = final_center
-		if int(live_end.get_meta("piece_anim_seq", 0)) == anim_seq:
-			live_end.modulate.a = 1.0
-			# 落子回弹反馈
-			live_end.pivot_offset = live_end.size * 0.5
-			live_end.scale = Vector2(1.24, 0.84)
-			var bounce := live_end.create_tween()
-			bounce.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			bounce.tween_property(live_end, "scale", Vector2.ONE, 0.24)
-	if is_instance_valid(token):
-		token.queue_free()
+		# 落子回弹反馈
+		live_end.pivot_offset = live_end.size * 0.5
+		live_end.scale = Vector2(1.24, 0.84)
+		var bounce := live_end.create_tween()
+		bounce.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		bounce.tween_property(live_end, "scale", Vector2.ONE, 0.24)
+	var is_deploy: bool = tr.is_deploy
 	if _layer != null and is_instance_valid(_layer):
 		_spawn_landing_ripple(final_center, is_self, is_deploy)
 	var live_board := instance_from_id(board_id) as Control
 	if is_instance_valid(live_board):
 		_emit_landing_sfx(live_board, SfxIds.PIECE_DEPLOY if is_deploy else SfxIds.PIECE_MOVE)
-	_active_count = maxi(0, _active_count - 1)
 
 
 func _emit_landing_sfx(board: Control, sfx_id: String) -> void:
