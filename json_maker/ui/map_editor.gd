@@ -135,6 +135,7 @@ func _blank() -> void:
 func _load(value: Dictionary, file: String, format: Dictionary) -> void:
 	data = value
 	path = file
+	form.remember(file)
 	style = format
 	dirty = false
 	ui.widgets.clear(map_info)
@@ -200,6 +201,10 @@ func save_to(file: String) -> void:
 	if file.get_file() != data.id + ".json":
 		_message("请将文件命名为 %s.json，方便对局模式按标识引用。" % data.id,true)
 		return
+	var issue := form.save_error(file)
+	if not issue.is_empty():
+		_message(issue,true)
+		return
 	var prepared := images_page.prepare(file)
 	if not prepared.ok:
 		_message(prepared.error,true)
@@ -209,6 +214,7 @@ func save_to(file: String) -> void:
 		_message(result.error,true)
 		return
 	path = file
+	form.remember(file)
 	data.merge(prepared.data,true)
 	images_page.reset()
 	dirty = false

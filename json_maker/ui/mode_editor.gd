@@ -145,6 +145,7 @@ func _blank() -> void:
 
 
 func _load(value: Dictionary, file: String, format: Dictionary) -> void:
+	form.remember(file)
 	data = value
 	path = file
 	style = format
@@ -222,12 +223,17 @@ func save_to(file: String) -> void:
 	if file.get_file() != str(data.get("id", "")) + ".json":
 		_message("请将文件命名为 %s.json，方便大厅与专服按标识引用。" % str(data.get("id", "")), true)
 		return
+	var issue := form.save_error(file)
+	if not issue.is_empty():
+		_message(issue, true)
+		return
 	var result: Dictionary = ui.maker.save_file(file, data, "game_mode", style)
 	if not result.ok:
 		_message(result.error, true)
 		return
 	path = file
 	dirty = false
+	form.remember(file)
 	_update_heading()
 	_message("已保存  " + path)
 

@@ -74,7 +74,18 @@ func _texture(file: String) -> Texture2D:
 	if image.load(ProjectSettings.globalize_path(file)) != OK: return null
 	return ImageTexture.create_from_image(image)
 
+func _image_error(file: String) -> String:
+	var handle := FileAccess.open(file, FileAccess.READ)
+	if not handle or handle.get_length() == 0: return "图片不存在或无法读取，请重新选择。"
+	var limit := MatchContentCache.new().max_file_bytes
+	if handle.get_length() > limit: return "图片超过联机同步上限（%d MiB），请压缩后重试。" % (limit >> 20)
+	return ""
+
 func _choose(file: String) -> void:
+	var issue := _image_error(file)
+	if not issue.is_empty():
+		editor._message(issue, true)
+		return
 	var texture := _texture(file)
 	if not texture or not Images.valid_path("images/" + file.get_file()):
 		editor._message("无法使用该图片，请检查格式和文件名。", true)
@@ -94,8 +105,8 @@ func prepare(target: String) -> Dictionary:
 		if pending.has(key): source = pending[key].file
 		elif folder != original and not relative.is_empty(): source = Images.resolve_from(original, relative)
 		else: continue
-		if source.is_empty() or not FileAccess.file_exists(source):
-			return {"ok":false, "error":LAYERS[key] + "已丢失，请重新选择或清除。"}
+		var issue := _image_error(source)
+		if not issue.is_empty(): return {"ok":false, "error":LAYERS[key] + " · " + issue}
 		if source.begins_with(folder + "/") and not Images.resolve_from(folder, source.trim_prefix(folder + "/")).is_empty():
 			payload[key] = source.trim_prefix(folder + "/")
 			continue

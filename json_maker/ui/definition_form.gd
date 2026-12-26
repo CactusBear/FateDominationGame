@@ -2,6 +2,24 @@ extends RefCounted
 
 # 定义编辑共用控件。由各页决定字段语义，避免将节点引用写进 JSON。
 var widgets: JsonMakerUiWidgets
+var _source := ""
+var _digest := ""
+
+func remember(file: String) -> void:
+	_source = ProjectSettings.globalize_path(file).simplify_path() if not file.is_empty() else ""
+	_digest = FileAccess.get_sha256(file) if not file.is_empty() else ""
+
+func matches(file: String) -> bool:
+	if _source.is_empty(): return false
+	var target := ProjectSettings.globalize_path(file).simplify_path()
+	return _source.nocasecmp_to(target) == 0 if OS.get_name() == "Windows" else _source == target
+
+func save_error(file: String) -> String:
+	if file.get_file() in MatchSaveContent.GENERATED_FILES:
+		return "该文件名由游戏保留，请更换标识。"
+	if matches(file) and (_digest.is_empty() or not FileAccess.file_exists(file) or FileAccess.get_sha256(file) != _digest):
+		return "磁盘上的原件已变化。请另存编辑内容或重新打开原件。"
+	return ""
 
 func _init(source: JsonMakerUiWidgets) -> void:
 	widgets = source

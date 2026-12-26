@@ -33,6 +33,7 @@ var _decline_button:Button
 var _review_request_id := ""
 var _review_busy := false
 var _discard_review := false
+var _published_page
 
 static func attach(editor) -> Window:
 	Authoring.Catalog.configure_library(editor.maker)
@@ -306,15 +307,17 @@ func _begin_review(publish := false) -> void:
 	if publish and not _publish_button.visible: return
 	if _review_button.disabled or not _dialog.visible or not _same_target(): return
 	_invalidate_review()
-	if publish and (_has_unsaved_target() or _editor.tutorial_practice):
+	_published_page = _target_page() if publish else null
+	if publish and ((_published_page != null and _published_page.dirty) or _editor.tutorial_practice):
 		_report.text = "请先处理未保存的编辑或退出教程，再发布。"
 		return
 	_start_review(null, "", _result.draft.duplicate(true), publish)
 
-func _has_unsaved_target() -> bool:
-	if not _is_definition(): return _editor.dirty
+func _target_page():
+	if not _is_definition(): return _editor
 	var page = _editor.get_node({"map":"MapEditor", "ruleset":"RulesetEditor", "game_mode":"ModeEditor"}[_kind.get_selected_metadata()])
-	return page.dirty and page.data.get("id") == _result.preview.card.get("id")
+	var file := Authoring.Catalog.Definitions.target(Authoring.Catalog.data_root(), _kind.get_selected_metadata(), _result.preview.card.id)
+	return page if page.form.matches(file) else null
 
 func _respond_review(accepted:bool) -> void:
 	if _review_busy or _review == null or _review_request_id.is_empty(): return
@@ -359,10 +362,14 @@ func _finish_review(session:Review, result:Dictionary, publish:bool) -> void:
 	_review_busy = false
 	_update_review_buttons()
 	if result.get("code") == "published" and is_inside_tree():
+		var message := "发布成功。请重新打开目标文件查看磁盘版本。"
+		if _published_page != null and _published_page != _editor and not _published_page.dirty:
+			_published_page.open_path(_published_page.path)
+			message = "发布成功，已刷新对应编辑页。"
 		_editor.files = _editor.maker.list_files(_editor.kind_id)
 		_editor.widgets.fill_file_list()
 		_refresh()
-		_report.text = "发布成功。请重新打开目标文件查看磁盘版本。请求号 " + result.request_id
+		_report.text = message + "请求号 " + result.request_id
 		return
 	if _discard_review or not is_inside_tree() or not _dialog.visible or not _same_target(): return
 	_report.text = result.get("message", "审阅失败，请重试。")
