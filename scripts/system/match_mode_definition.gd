@@ -30,6 +30,16 @@ static func local_choices(root: String) -> Array:
 	return choices
 
 
+static func map_choice_label(entry: Dictionary, choices: Array) -> String:
+	var name: String = entry.map.get("name", entry.mode.map)
+	for other in choices:
+		if other.ok and other.mode.id != entry.mode.id and other.mode.map == entry.mode.map and other.mode.selection == entry.mode.selection:
+			var suffix: String = entry.rules.get("name", entry.mode.ruleset)
+			if other.mode.ruleset == entry.mode.ruleset:
+				return "%s · %s" % [name, entry.mode.name]
+			return "%s · %s" % [name, suffix]
+	return name
+
 static func roster(selected: Dictionary, role: String, templates: Array) -> Array:
 	if not selected.get("ok", false): return []
 	if selected.mode.card_pool == "all": return templates.duplicate()

@@ -11,14 +11,25 @@ static func base_dir() -> String:
 
 static func install(resources:String, user_root:String) -> String:
 	var target := user_root.path_join("data")
-	if DirAccess.dir_exists_absolute(target): return user_root
-	var stage := user_root.path_join(".cards-" + Crypto.new().generate_random_bytes(12).hex_encode())
-	if _copy_tree(resources.path_join("data"), stage):
-		if DirAccess.rename_absolute(stage, target) == OK: return user_root
-	_discard(stage)
-	if DirAccess.dir_exists_absolute(target): return user_root
+	var source := resources.path_join("data")
+	if not DirAccess.dir_exists_absolute(target) and _publish(source, target): return user_root
+	# 旧版本没有模式目录。只发布缺失的整组定义，保留玩家已有的内容。
+	if DirAccess.dir_exists_absolute(target):
+		var root := DirAccess.open(user_root)
+		if root == null or root.is_link("data"): return user_root
+		for folder in preload("res://scripts/system/match_mode_definition.gd").DEFINITION_DIRS:
+			var dest := target.path_join(folder)
+			if DirAccess.dir_exists_absolute(dest) or not DirAccess.dir_exists_absolute(source.path_join(folder)): continue
+			if not _publish(source.path_join(folder), dest): push_warning("无法安装模式数据 " + folder)
+		return user_root
 	push_warning("无法初始化个人卡牌目录，暂时读取应用内置数据")
 	return resources
+
+static func _publish(source:String, target:String) -> bool:
+	var stage := target.get_base_dir().path_join(".cards-" + Crypto.new().generate_random_bytes(12).hex_encode())
+	if _copy_tree(source, stage) and DirAccess.rename_absolute(stage, target) == OK: return true
+	_discard(stage)
+	return DirAccess.dir_exists_absolute(target)
 
 static func _copy_tree(source:String, dest:String) -> bool:
 	var dir := DirAccess.open(source)

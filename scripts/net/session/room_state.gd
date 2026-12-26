@@ -1,6 +1,8 @@
 class_name MatchRoomState
 extends RefCounted
 
+const ModeDefinition = preload("res://scripts/system/match_mode_definition.gd")
+
 ## 权威端房间状态。actor 必须由认证后的连接映射产生，不能取自客机声明。
 var owner: int = 0
 var phase: String = "lobby"
@@ -29,6 +31,10 @@ func register_modes(choices: Array) -> bool:
 		var mode: Dictionary = choice.mode
 		if catalog.has(mode.id): return _reject("对局模式标识重复")
 		catalog[mode.id] = {"id":mode.id,"name":mode.name,"selection":mode.selection,"players":mode.players.duplicate()}
+		if choice.has("map"):
+			catalog[mode.id].map_label = ModeDefinition.map_choice_label(choice, choices)
+		if choice.get("selection") is Dictionary:
+			catalog[mode.id].selection_label = choice.selection.get("name", mode.selection)
 	var id: String = settings.get("game_mode", "standard")
 	if not catalog.has(id) or catalog[id].selection != settings.selection_mode: return _reject("当前对局模式与选人声明不匹配")
 	if not configure_rules({"minimum":int(catalog[id].players.min),"capacity":int(catalog[id].players.max)}): return false

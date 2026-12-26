@@ -6,38 +6,53 @@ const Selection = preload("res://scripts/selection/selection_catalog.gd")
 var choices: Array = []
 var picker: OptionButton
 var room_picker: OptionButton
+var room_mode_picker: OptionButton
 var registered_room
 var active_id := ""
 var catalog: Array = []
+var active_selection := ""
 
 func setup(s) -> void:
 	var declared := Selection.local_modes()
 	if declared.ok:
 		s.modes = declared.config.modes
-		for entry in s.modes: s.mode.add_item(entry.name)
+		for entry in s.modes:
+			s.mode.add_item(entry.name)
+			if entry.id == declared.config.get("default_mode"): s.mode.select(s.mode.item_count - 1)
 	else:
 		s.status.text = declared.error
 	picker = s.get_node("%Settings/GameMode")
 	picker.item_selected.connect(func(_i): refresh_capacity(s))
+	s.mode.item_selected.connect(func(_i):
+		_refresh_creation_maps(s)
+		refresh_capacity(s))
 	room_picker = s.get_node("%RoomGameMode")
 	room_picker.item_selected.connect(func(index): _change(s, index))
+	room_mode_picker = s.get_node("%RoomSelectionMode")
+	room_mode_picker.item_selected.connect(func(index): _change_selection(s, index))
 
 func show_creation(s, server: bool) -> void:
 	if not s.session.view.is_empty(): return
 	if not server and choices.is_empty():
 		choices = Definition.local_choices(LoadHelper.get_data_dir())
-		for entry in choices:
-			picker.add_item(entry.get("label", "不可用"))
-			if entry.ok and entry.mode.id == "standard": picker.select(picker.item_count - 1)
-	s.mode.visible = server
+		_refresh_creation_maps(s)
 	s.mode.disabled = server
-	if server:
-		s.mode.clear()
-		s.mode.add_item("入房后由房主选择")
-		s.mode.select(0)
+	s.mode.visible = not server
+	s.get_node("%Settings/ModeLabel").visible = not server
+	s.get_node("%Settings/MapLabel").visible = not server
 	picker.visible = not server
-	s.get_node("%Settings/ModeLabel").text = "对局模式"
 	refresh_capacity(s)
+
+func _refresh_creation_maps(s) -> void:
+	picker.clear()
+	if s.mode.selected < 0: return
+	var selection: String = s.modes[s.mode.selected].id
+	for index in choices.size():
+		var entry: Dictionary = choices[index]
+		if not entry.ok or entry.mode.selection != selection: continue
+		picker.add_item(Definition.map_choice_label(entry, choices))
+		picker.set_item_metadata(picker.item_count - 1, index)
+		if entry.mode.id == "standard": picker.select(picker.item_count - 1)
 
 func refresh_capacity(s) -> void:
 	var settings := creation_settings(s)
@@ -50,17 +65,17 @@ func creation_settings(s) -> Dictionary:
 	var servants: Array = GameStart.get_servants_can_use()
 	var settings := {"minimum": 1, "ai_count": int(s.ai.value)}
 	if picker.visible:
-		if picker.selected >= 0: selected = choices[picker.selected]
+		if picker.selected >= 0: selected = choices[picker.get_selected_metadata()]
 		if not selected.get("ok", false):
-			s.status.text = selected.get("error", "没有可用的对局模式")
+			s.status.text = "当前对局模式没有可用地图"
 			return {}
 		config = selected.selection
 		masters = Definition.roster(selected, "master", masters)
 		servants = Definition.roster(selected, "servant", servants)
 		settings.game_mode = selected.mode.id
 		settings.minimum = int(selected.mode.players.min)
-	elif not s.modes.is_empty():
-		config = s.modes[0]
+	elif s.mode.selected >= 0:
+		config = s.modes[s.mode.selected]
 	var script = Selection.registered_script(config.get("script"))
 	var capacity: int = script.new().capacity(masters, servants, config) if script != null else 0
 	if not selected.is_empty(): capacity = mini(capacity, int(selected.mode.players.max))
@@ -89,40 +104,71 @@ func refresh(s) -> void:
 			registered_room = session.room
 			s._local_data_root = LoadHelper.get_data_dir()
 		modes = session.room.game_modes.values()
-	elif editable:
+	else:
 		modes = session.server_data.get("modes", [])
 	if not active_id.is_empty() and active_id != id:
 		var panel = s.get_node("RoomDataPanel")
 		panel.cancel()
 		panel.hide()
 	active_id = id
-	if modes != catalog:
+	var selection: String = settings.get("selection_mode", "")
+	if modes != catalog or selection != active_selection:
 		catalog = modes.duplicate(true)
+		active_selection = selection
 		room_picker.clear()
+		room_mode_picker.clear()
+		var seen := {}
 		for entry in catalog:
 			if not entry.has("selection"): continue
-			room_picker.add_item(entry.name)
+			if not seen.has(entry.selection):
+				seen[entry.selection] = true
+				room_mode_picker.add_item(entry.get("selection_label", _selection_label(s, entry.selection)))
+				room_mode_picker.set_item_metadata(room_mode_picker.item_count - 1, entry.selection)
+			if entry.selection != selection: continue
+			room_picker.add_item(entry.get("map_label", entry.name))
 			room_picker.set_item_metadata(room_picker.item_count - 1, entry.id)
-	var current := _index(id)
+	var current := _index(room_picker, id)
 	room_picker.visible = editable and current >= 0
 	room_picker.select(current)
+	var selection_index := _index(room_mode_picker, selection)
+	room_mode_picker.visible = editable and current >= 0 and selection_index >= 0
+	room_mode_picker.select(selection_index)
 	var label: Label = s.get_node("%RoomModeText")
-	label.visible = not room_picker.visible
-	label.text = id if not id.is_empty() else str(settings.get("selection_mode", ""))
+	label.visible = not room_mode_picker.visible
+	label.text = _selection_label(s, selection)
 	for entry in catalog:
-		if entry.id == (id if entry.has("selection") else settings.get("selection_mode")):
-			label.text = entry.name
+		if entry.id == id:
+			label.text = "%s · %s" % [entry.get("selection_label", label.text), entry.get("map_label", entry.name)]
+			break
 
-func _index(id: String) -> int:
-	for index in room_picker.item_count:
-		if room_picker.get_item_metadata(index) == id: return index
+func _selection_label(s, id: String) -> String:
+	for entry in s.modes:
+		if entry.id == id: return entry.name
+	return id
+
+func _index(options: OptionButton, id: String) -> int:
+	for index in options.item_count:
+		if options.get_item_metadata(index) == id: return index
 	return -1
 
 func _change(s, index: int) -> void:
 	if not room_picker.visible or not s._owner or s.session.view.get("phase") != "lobby": return
 	var id: String = room_picker.get_item_metadata(index)
 	# 只展示权威快照中的值，拒绝或等待回执时保留上一次选择。
-	room_picker.select(_index(active_id))
+	room_picker.select(_index(room_picker, active_id))
+	_request_change(s, id)
+
+func _change_selection(s, index: int) -> void:
+	if not room_mode_picker.visible or not s._owner or s.session.view.get("phase") != "lobby": return
+	var selection: String = room_mode_picker.get_item_metadata(index)
+	room_mode_picker.select(_index(room_mode_picker, active_selection))
+	if selection == active_selection: return
+	for entry in catalog:
+		if entry.get("selection") == selection:
+			_request_change(s, entry.id)
+			return
+
+func _request_change(s, id: String) -> void:
 	if id != active_id and s.session.request("settings", {"changes":{"game_mode":id}}) != OK:
 		s.status.text = "无法发送对局模式变更"
 

@@ -16,6 +16,7 @@ const TutorialPreset = preload("res://scripts/selection/tutorial/tutorial_preset
 const RuleRandom = preload("res://scripts/match/rule_random.gd")
 
 @onready var mode_picker: OptionButton = %Mode
+@onready var map_picker: OptionButton = %MapChoice
 @onready var player_count: SpinBox = %Players
 @onready var status: Label = %Status
 @onready var begin_button: Button = %Begin
@@ -50,20 +51,44 @@ func _ready() -> void:
 		$SetupLayer/Card/Content/Header/Title.text = "新手教程 · 七人单机"
 		$SetupLayer/Card/Content/Header/Subtitle.text = "战斗比威力　夺杯看累计战果"
 		mode_picker.disabled = true
+		map_picker.disabled = true
 		player_count.editable = false
 		begin_button.text = "开始教程 · 掷骰定顺位"
 	%Back.pressed.connect(_back)
 	%BackMenu.pressed.connect(_back)
 	%RestartSetup.pressed.connect(_return_to_setup)
 	begin_button.pressed.connect(begin_selection)
-	mode_picker.item_selected.connect(_mode_changed)
+	mode_picker.item_selected.connect(func(_index): _refresh_map_choices())
+	map_picker.item_selected.connect(func(_index):
+		_mode_changed(_map_index())
+		_refresh_roster())
 	modes = Modes.local_choices(LoadHelper.get_data_dir())
-	for mode in modes:
-		mode_picker.add_item(mode.get("label", "内容读取失败"))
-		if mode.ok and mode.mode.id == "standard":
-			mode_picker.select(mode_picker.item_count - 1)
-	_mode_changed(mode_picker.selected)
+	var declared := preload("res://scripts/selection/selection_catalog.gd").local_modes()
+	if declared.ok:
+		for entry in declared.config.modes:
+			mode_picker.add_item(entry.name)
+			var index := mode_picker.item_count - 1
+			mode_picker.set_item_metadata(index, entry.id)
+			if entry.id == declared.config.get("default_mode"):
+				mode_picker.select(index)
+	_refresh_map_choices()
 	player_count.value = player_count.max_value
+	_refresh_roster()
+
+func _map_index() -> int:
+	return -1 if map_picker.selected < 0 else int(map_picker.get_selected_metadata())
+
+func _refresh_map_choices() -> void:
+	map_picker.clear()
+	var selection = mode_picker.get_selected_metadata() if mode_picker.selected >= 0 else null
+	for index in modes.size():
+		var entry: Dictionary = modes[index]
+		if not entry.ok or entry.mode.selection != selection: continue
+		if tutorial and entry.mode.id != "standard": continue
+		map_picker.add_item(Modes.map_choice_label(entry, modes))
+		map_picker.set_item_metadata(map_picker.item_count - 1, index)
+		if entry.mode.id == "standard": map_picker.select(map_picker.item_count - 1)
+	_mode_changed(_map_index())
 	_refresh_roster()
 
 func _process(delta: float) -> void:
@@ -75,8 +100,8 @@ func _process(delta: float) -> void:
 		_refresh_roster()
 
 func _refresh_roster() -> void:
-	if mode_picker.selected < 0: return
-	var selected: Dictionary = modes[mode_picker.selected]
+	if _map_index() < 0: return
+	var selected: Dictionary = modes[_map_index()]
 	LoadGame.refresh_roster()
 	_update_card_problems()
 	var signature: Array = []
@@ -92,14 +117,14 @@ func _refresh_roster() -> void:
 		var had_session: bool = session != null
 		_roster_signature = signature
 		roster.text = "御主候选：%s\n从者候选：%s" % ["、".join(master_names), "、".join(servant_names)]
-		_mode_changed(mode_picker.selected)
+		_mode_changed(_map_index())
 		if had_session:
 			status.text = "角色名单已更新，请重新开始选人。" + status.text
 	if not LoadGame.roster_catalog.error.is_empty():
 		status.text = LoadGame.roster_catalog.error
 		begin_button.disabled = true
-	elif begin_button.disabled and mode_picker.selected >= 0:
-		_mode_changed(mode_picker.selected)
+	elif begin_button.disabled:
+		_mode_changed(_map_index())
 
 # 卡牌问题只列出来，不禁用开始；挡开局的仍是 roster_catalog.error。
 func _update_card_problems() -> void:
@@ -116,7 +141,7 @@ func _update_card_problems() -> void:
 func _mode_changed(index: int) -> void:
 	session = null
 	if index < 0 or index >= modes.size():
-		status.text = "没有可用对局模式"
+		status.text = "当前对局模式没有可用地图"
 		begin_button.disabled = true
 		return
 	var selected: Dictionary = modes[index]
@@ -145,13 +170,13 @@ func _mode_changed(index: int) -> void:
 	begin_button.disabled = maximum < selected.mode.players.min
 	player_count.min_value = selected.mode.players.min
 	player_count.max_value = maxi(1, maximum)
-	status.text = candidate.error if maximum <= 0 else "选择模式与参战人数后进入御主选取。当前最大容量：%d 人" % maximum
+	status.text = candidate.error if maximum <= 0 else "选择模式、地图与人数后进入御主选取。当前最大容量：%d 人" % maximum
 
 func begin_selection() -> bool:
 	_refresh_roster()
-	if begin_button.disabled or mode_picker.selected < 0:
+	if begin_button.disabled or _map_index() < 0:
 		return false
-	var selected: Dictionary = modes[mode_picker.selected]
+	var selected: Dictionary = modes[_map_index()]
 	var config: Dictionary = selected.selection
 	var script = preload("res://scripts/selection/selection_catalog.gd").registered_script(config.get("script"))
 	if script == null: return false
@@ -230,7 +255,7 @@ func _enter_ritual_master_select() -> void:
 	var view = MASTER_SELECT_SCENE.instantiate()
 	_mount_view(view)
 	var current_id: int = int(_pick_order[_next_player])
-	var entries := _build_master_entries(Modes.roster(modes[mode_picker.selected], "master", GameStart.get_masters_can_use()))
+	var entries := _build_master_entries(Modes.roster(modes[_map_index()], "master", GameStart.get_masters_can_use()))
 	var available_names: Dictionary = {}
 	for m in session.available_masters(current_id):
 		available_names[m._name] = true
@@ -339,7 +364,7 @@ func enter_battle() -> void:
 	if tutorial:
 		RuleRandom.start_seed(TutorialPreset.MATCH_SEED)
 	var room = LocalRoom.new()
-	var mode: Dictionary = modes[mode_picker.selected].mode
+	var mode: Dictionary = modes[_map_index()].mode
 	var local_session = room.open(session, GameData.player_id, _local_player_label(GameData.player_id), {"selection_mode":mode.selection, "game_mode":mode.id})
 	if local_session == null:
 		if is_instance_valid(overlay): overlay.queue_free()

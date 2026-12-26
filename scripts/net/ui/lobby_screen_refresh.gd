@@ -64,7 +64,7 @@ func refresh(s) -> void:
 	s.get_node("%Ready").disabled = not local_can_ready or view.get("phase") not in ["lobby", "restoring"] or (not s._ready_state and not s._local_content_ready())
 	s.get_node("%Ready").tooltip_text = s._start_block_reason() if not s._local_content_ready() else ""
 	s.get_node("%Ready").text = "取消准备" if s._ready_state else "准备"
-	s.mode.disabled = s.mode.visible or not view.is_empty()
+	s.mode.disabled = not view.is_empty()
 	s.ai.editable = view.is_empty() or (s._owner and view.get("phase") == "lobby")
 	if not view.is_empty(): s.ai.set_value_no_signal(count)
 	s._refresh_guard_config(view)
