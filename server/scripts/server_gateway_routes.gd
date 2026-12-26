@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Dissolution = preload("res://server/scripts/lobby_room_dissolution.gd")
 
 static func service_existing_route_native(gw) -> bool:
 	var captured:Array[Dictionary] = []
@@ -57,6 +58,7 @@ static func public_room_request(source: Dictionary) -> Dictionary:
 			"archive_inspect": allowed_args = ["id"]
 			"archive_restore": allowed_args = ["id", "bindings", "revision"]
 			"room_password": allowed_args = ["password"]
+			"room_nickname": allowed_args = ["name"]
 			"identity_ack": allowed_args = ["token"]
 			"catalog": allowed_args = ["entries"]
 			"data_ack": allowed_args = ["revision"]
@@ -76,7 +78,7 @@ static func public_room_request(source: Dictionary) -> Dictionary:
 			"transfer", "kick": allowed_args = ["target"]
 			"server_data_prepare": allowed_args = ["catalog_revision", "selected"]
 			"server_data_commit", "server_data_cancel": allowed_args = ["request_id"]
-			"identity_candidates", "server_data_catalog", "begin_match", "start", "summon_ready": pass
+			"identity_candidates", "server_data_catalog", "begin_match", "start", "summon_ready", "room_dissolve": pass
 			_: return {}
 		result["args"] = {}
 		for field in allowed_args:
@@ -125,6 +127,9 @@ static func route_is_current(gw, peer:int, route:Dictionary) -> bool:
 
 static func room_response(gw, peer:int, route:Dictionary, sender:int, message:Dictionary) -> void:
 	if sender != 1 or not route_is_current(gw, peer, route): return
+	if message.get("kind") == "room_dissolved":
+		Dissolution.forward(gw, route)
+		return
 	var creator:Dictionary = gw._creators.get(route.room, {})
 	if message.get("kind") == "room" and creator.get("peer") == peer and gw.manager.binding_matches(creator, true) and not message.get("state", {}).get("members", []).is_empty():
 		gw._creators.erase(route.room)
@@ -236,6 +241,7 @@ static func build_public_room_list(manager) -> Array:
 	var ownership = preload("res://server/scripts/server_room_process_ownership.gd")
 	var visible:Array = []
 	for room in manager.rooms.values():
+		if Dissolution.recorded(room.directory): continue
 		var summary:Dictionary = ownership.read_room_summary(manager, room)
 		visible.append({
 			"id": room.id,

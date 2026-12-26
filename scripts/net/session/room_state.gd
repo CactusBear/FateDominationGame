@@ -70,6 +70,17 @@ func join(id: int, name: String, spectator: bool = false) -> bool:
 	_invalidate_ready()
 	return true
 
+func set_nickname(actor: int, value: Variant) -> bool:
+	if phase != "lobby" or not _connected(actor):
+		return _reject("当前不能修改房间昵称")
+	if not value is String or value.strip_edges().is_empty() or value.length() > 32 or value != value.strip_escapes():
+		return _reject("昵称须为 1 至 32 个可显示字符")
+	var nickname: String = value.strip_edges()
+	if members[actor].name != nickname:
+		members[actor].name = nickname
+		revision += 1
+	return true
+
 func set_settings(actor: int, changes: Dictionary) -> bool:
 	if not _is_owner(actor) or phase != "lobby":
 		return _reject("无权修改或设置已冻结")
@@ -88,7 +99,7 @@ func set_settings(actor: int, changes: Dictionary) -> bool:
 			candidate.minimum = int(mode.players.min)
 	for key in changes:
 		if key == "game_mode": continue
-		if key not in ["ai_count", "selection_mode", "spectator_limit", "runtime_guard", "random_sim_enabled", "random_sim_budget_sec"]:
+		if key not in ["ai_count", "selection_mode", "spectator_limit", "runtime_guard", "random_sim_enabled", "random_sim_budget_sec", "phase_seconds"]:
 			return _reject("此字段须通过主机规则配置更新")
 		candidate[key] = changes[key]
 	if not _valid_settings(candidate, _humans()) or int(candidate.get("spectator_limit", 0)) < _spectators():
@@ -200,6 +211,13 @@ static func decode_json_settings(value:Dictionary) -> Dictionary:
 		if typeof(number) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(number)) or number < 0 or number > 2147483647 or floor(float(number)) != number:
 			return {"ok":false,"error":"房间数值配置无效"}
 		settings[key] = int(number)
+	if settings.has("phase_seconds"):
+		if not settings.phase_seconds is Dictionary: return {"ok":false,"error":"操作限时配置无效"}
+		for phase in settings.phase_seconds:
+			var seconds = settings.phase_seconds[phase]
+			if typeof(seconds) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(seconds)) or seconds < 1 or seconds > 3600 or floor(float(seconds)) != seconds:
+				return {"ok":false,"error":"操作限时配置无效"}
+			settings.phase_seconds[phase] = int(seconds)
 	if settings.has("runtime_guard"):
 		if not settings.runtime_guard is Dictionary: return {"ok":false,"error":"规则执行预算编码无效"}
 		var budget:Dictionary = preload("res://scripts/match/rule_budget.gd").decode_json_config(settings.runtime_guard)
@@ -221,6 +239,8 @@ func _valid_settings(value: Dictionary, humans: int) -> bool:
 	if value.has("spectator_limit") and (not value.spectator_limit is int or value.spectator_limit < 0):
 		return _reject("观战席配置无效")
 	if not valid_simulation_settings(value): return _reject("随机模拟开关和时间声明无效")
+	if value.has("phase_seconds") and not preload("res://scripts/net/authority/phase_clock.gd").valid(value.phase_seconds):
+		return _reject("操作限时配置无效")
 	if value.has("runtime_guard"):
 		if not value.runtime_guard is Dictionary or not preload("res://scripts/match/rule_budget.gd").new().configure(value.runtime_guard):
 			return _reject("规则执行预算无效")

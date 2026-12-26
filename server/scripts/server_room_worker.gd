@@ -273,7 +273,7 @@ func _process(delta: float) -> void:
 			return
 	if session.transport.is_connected_to_host():
 		session.poll(delta)
-		_data_approval.poll()
+		if session.room.phase != "dissolved": _data_approval.poll()
 	if now - _summary_publish_msec >= 1000:
 		_summary_publish_msec = now
 		_publish_room_summary(false)
@@ -286,12 +286,15 @@ func _process(delta: float) -> void:
 		_control_poll_msec = now
 		_control.poll()
 		if _lan_identity_bridge != null: _lan_identity_bridge.poll()
+	preload("res://server/scripts/lobby_room_dissolution.gd").poll_worker(self, now)
 	if not _recovery_attempted and session.room.phase == "restoring" and not session.match_authority.started:
 		_try_restore_match()
 
 func _release_startup_pins() -> void:
 	for key in _startup_pins: session.blobs.cache.unpin(key)
 	_startup_pins.clear()
+
+var _dissolution_deadline: int = 0
 
 func _publish_room_summary(force:bool = false) -> void:
 	if _directory.is_empty() or session == null or session.room == null:

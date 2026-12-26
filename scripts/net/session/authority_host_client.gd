@@ -33,20 +33,6 @@ func _init() -> void:
 	gateway.lan_restore_loss_handler = _restore_route_lost
 	gateway.accepting_rooms = false
 
-func notify_lobby_departure() -> Array:
-	var session = _session.get_ref() if _session != null else null
-	if session == null or session.view.get("phase") != "lobby": return []
-	var binding:Dictionary = gateway.manager.instance_binding(room_id)
-	var instance:String = binding.get("instance_id", "")
-	if instance.is_empty(): return []
-	var sent:Array = []
-	for peer in gateway.routes:
-		var route:Dictionary = gateway.routes[peer]
-		if route.get("attached") != true or route.get("room") != room_id or route.get("instance_id") != instance: continue
-		if gateway.transport.send(peer, {"kind":"host_lobby_closed", "room":room_id, "instance_id":instance}, 0) == OK:
-			sent.append(peer)
-	return sent
-
 func _peer_disconnected(peer:int) -> void:
 	_pending_joins.erase(peer)
 	lan_identity.forget(peer)
@@ -215,6 +201,11 @@ func recover_worker() -> bool:
 	return true
 
 func _receive(connection:int, message:Dictionary) -> void:
+	if message.get("kind") in ["lan_identity_begin", "join"]:
+		var target: Dictionary = gateway.manager.rooms.get(room_id, {})
+		if not target.is_empty() and preload("res://server/scripts/lobby_room_dissolution.gd").recorded(target.directory):
+			gateway._fail(connection, "房间已经解散")
+			return
 	if not _restore_refusal.binding.is_empty():
 		_restore_refusal.receive(connection, message)
 		return

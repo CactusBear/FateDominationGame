@@ -3,6 +3,7 @@ extends Control
 const Session = preload("res://scripts/net/session/lobby_session.gd")
 const Forms = preload("res://scripts/net/ui/lobby_screen_forms.gd")
 const SelectionFlow = preload("res://scripts/net/ui/lobby_selection_flow.gd")
+const Refresh = preload("res://scripts/net/ui/lobby_screen_refresh.gd")
 var _ext = preload("res://scripts/net/ui/lobby_screen_extensions.gd").new()
 var session = Session.new()
 var _selection_flow: Control
@@ -26,7 +27,6 @@ var _invite_target: int = 0
 var _shown_guard_config: Dictionary = {}
 var _shown_simulation_config:Dictionary = {}
 var _selected_archive:String = ""
-var _auto_sync_revision:int = -1
 var _server_archives
 var identity_key_path:String = "user://net_identity/private.pem"
 var identity_profile_path:String = "user://net_identity/profile.json"
@@ -48,7 +48,7 @@ func _notification(what:int) -> void:
 
 func _ready() -> void:
 	CloseGuard.acquire(get_tree(), self)
-	session.lobby_dissolved.connect(func(): _service_picker.reset_room(); _reset_data_sync(); status.text = "房主已解散房间，你已返回联机大厅")
+	session.lobby_dissolved.connect(Forms.room_dissolved.bind(self))
 	Forms.load_identity_preferences(self)
 	Forms.bind_identity_inputs(self)
 	%ServerAdmin/Send.pressed.connect(func(): session.request("server_admin_command",{"command":%ServerAdmin/Command.text}))
@@ -69,7 +69,7 @@ func _ready() -> void:
 	%Connection/Join.pressed.connect(_join)
 	%Reconnect.pressed.connect(_reconnect)
 	%Ready.pressed.connect(_ready_clicked)
-	%Leave.pressed.connect(_leave)
+	%Leave.pressed.connect(Forms.room_exit_clicked.bind(self))
 	%BackToMainMenu.pressed.connect(_back_to_main_menu)
 	%ClearCache.pressed.connect(_clear_cache)
 	%Sync.pressed.connect(_sync_data)
@@ -139,21 +139,7 @@ func _process(delta: float) -> void:
 			%P2P/Output.text = code
 		elif not _p2p.error.is_empty():
 			status.text = _p2p.error
-	if not session._host and session.view.get("phase") == "restoring" and approved_revision() > 0 and _auto_sync_revision != session.data_revision and not _data_sync.running:
-		_auto_sync_revision = session.data_revision
-		_sync_data()
-	if _data_sync.running:
-		_data_sync.poll()
-		status.text = "正在同步房间数据：%d / %d" % [_data_sync.completed_files, session.room_files.size()]
-		if not _data_sync.running:
-			if _data_sync.complete and _data_sync.install_and_confirm():
-				_synced_revision = _sync_revision
-				status.text = "房间数据同步完成"
-			else:
-				if _data_sync.error.is_empty():
-					_data_sync.error = session.error if not session.error.is_empty() else "内容安装未完成或房间版本已改变，请重新下载"
-				status.text = _data_sync.error
-			_refresh()
+	Refresh.poll_content_sync(self)
 	_refresh_signal_status()
 	var background:String = $RoomDataPanel.background_status()
 	if not background.is_empty() and not $RoomDataPanel.visible: status.text = background
@@ -485,9 +471,10 @@ func _ai_changed(value: float) -> void:
 
 func _refresh() -> void:
 	_ext.refresh(self)
+	if _owner and session.view.get("phase") != "lobby": %LeaveHeader.text = "离开房间"
 
 func _can_enter_match() -> bool:
-	return session.match_connection_live() and not session.read_match().is_empty()
+	return session.match_connection_live() and Refresh.match_content_ready(self) and not session.read_match().is_empty()
 
 func _enter_match() -> void:
 	if not is_inside_tree() or not _can_enter_match():
@@ -496,7 +483,7 @@ func _enter_match() -> void:
 	var tree := get_tree()
 	var overlay = preload("res://scripts/selection/visual/battle_loading_overlay.gd").present(tree, "正在进入联机战局", "正在同步房间战局数据…")
 	var scene: PackedScene = await overlay.load_scene_threaded("res://assets/scenes/game_scene/battle_board_v2.tscn", "正在加载战板场景…", 0.25, 0.88) if is_instance_valid(overlay) else load("res://assets/scenes/game_scene/battle_board_v2.tscn") as PackedScene
-	if not is_inside_tree() or not _can_enter_match():
+	if not is_inside_tree():
 		if is_instance_valid(overlay): overlay.queue_free()
 		_entering_match = false
 		return
@@ -508,6 +495,10 @@ func _enter_match() -> void:
 	if is_instance_valid(overlay):
 		overlay.set_status("正在展开战场界面…", 0.94)
 		await overlay.ensure_rendered()
+	if not is_inside_tree() or not _can_enter_match():
+		if is_instance_valid(overlay): overlay.queue_free()
+		_entering_match = false
+		return
 	var board = scene.instantiate()
 	board.network_session = session
 	_session_transferred = true
@@ -563,12 +554,6 @@ func _leave() -> void:
 	if _leaving: return
 	_leaving = true
 	var departing_host = session.authority_host
-	if session.authority_host != null and session.view.get("phase") == "lobby":
-		var host = session.authority_host
-		var pending:Array = host.notify_lobby_departure()
-		var deadline := Time.get_ticks_msec() + 1800
-		while Time.get_ticks_msec() < deadline and pending.any(func(peer): return host.gateway.transport._connected_peers.has(peer)):
-			await get_tree().process_frame
 	_service_picker.reset_room()
 	_reset_data_sync()
 	session.close()
@@ -603,7 +588,6 @@ func _reset_data_sync() -> void:
 	$RoomDataPanel.reset_selection()
 	$RoomDataPanel.hide()
 	_data_sync.cancel()
-	_auto_sync_revision = -1
 	_sync_revision = 0
 	_synced_revision = 0
 	room_data_directory = ""

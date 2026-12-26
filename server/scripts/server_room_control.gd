@@ -103,7 +103,7 @@ func prepare_close(normal:bool = true) -> Dictionary:
 	if session.match_authority.started:
 		result = save()
 		if not result.ok: return result
-	elif not session._persist_recovery_state():
+	elif session.room.phase != "dissolved" and not session._persist_recovery_state():
 		return {"ok":false,"error":"房间状态写入失败，未关闭"}
 	else:
 		result = {"ok":true,"result":{"saved":false,"room_state_saved":true}}

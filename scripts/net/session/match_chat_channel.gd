@@ -25,10 +25,11 @@ static func forward_on_authority(s, sender: int, args: Variant) -> Dictionary:
 	if s.room.phase == "playing" and s.match_authority != null and s.match_authority.started:
 		var seat: int = s.match_authority.observer_for(sender)
 		if seat >= 0:
-			var view_state: Dictionary = s.match_authority.state_for(sender)
+			# 只读已发布视图，聊天不能重新签发或作废玩家正在使用的对局序号。
+			var view_state: Dictionary = s.read_match()
 			for p in view_state.get("players", []):
 				if int(p.get("id", -1)) == seat:
-					master_name = str(p.get("master_name", "")).strip_edges()
+					master_name = str(p.get("master", {}).get("name", "")).strip_edges()
 					break
 	var entry := {
 		"sender": sender,
@@ -41,9 +42,11 @@ static func forward_on_authority(s, sender: int, args: Variant) -> Dictionary:
 	var packet := {"kind": "room_chat", "entry": entry}
 	# 若房主在本进程（单机或 P2P 内存主），写入本地历史；远端成员通过可靠通道广播。
 	s._accept_chat_entry(entry)
+	var failed := false
 	for id in s._peers:
-		if s.room.members.has(id) and id != 1:
-			s._send(id, packet, 1)
+		if s.room.members.has(id) and id != 1 and s.room.members[id].connected:
+			if s._send(id, packet, 1) != OK: failed = true
+	if failed: return {"ok":false, "reason":"部分在线成员未收到消息"}
 	return {"ok": true, "entry": entry}
 
 static func append_client_entry(history: Array, message: Dictionary) -> bool:

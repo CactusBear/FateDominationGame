@@ -12,6 +12,7 @@ var _scroll: ScrollContainer
 var _msg_list: VBoxContainer
 var _input: LineEdit
 var _local_fallback_log: Array[Dictionary] = []
+var _sending := {}
 
 
 func attach(board: Control, session) -> void:
@@ -24,14 +25,18 @@ func attach(board: Control, session) -> void:
 	board.add_child(self)
 	_build_top_button()
 	_build_chat_panel()
-	if _session != null and _session.has_signal("chat_message_received"):
-		if not _session.chat_message_received.is_connected(_on_session_chat):
-			_session.chat_message_received.connect(_on_session_chat)
-		for entry in _session.chat_messages:
+	if _session != null and _session.has_signal("chat_received"):
+		_session.request_completed.connect(_on_receipt)
+		_session.request_associations_invalidated.connect(_on_reset)
+		if not _session.chat_received.is_connected(_on_session_chat):
+			_session.chat_received.connect(_on_session_chat)
+		for entry in _session.chat_history:
 			if entry is Dictionary:
-				_append_entry(entry, false)
+				var history_item: Dictionary = entry.duplicate()
+				history_item["self"] = entry.get("sender", -1) == session.peer_id()
+				_append_entry(history_item, false)
 	if _msg_list.get_child_count() == 0:
-		_append_system_tip("房间聊天已连接")
+		_append_system_tip("仅本机可见" if session == null or session.local_solo else "消息将发给房间内所有成员")
 
 
 func _build_top_button() -> void:
@@ -169,32 +174,40 @@ func send_text(raw: String) -> void:
 		return
 	if _input != null:
 		_input.clear()
-	if _session != null and not _session.local_solo and _session.has_method("send_match_chat"):
-		var err: Error = _session.send_match_chat(clean)
+	if _session != null and not _session.local_solo:
+		var registered := [0]
+		var err: Error = _session.request("match_chat", {"text": clean}, func(seq):
+			registered[0] = seq
+			_sending[seq] = true)
 		if err == OK:
 			return
-	var sender_name := "我方"
-	if _board != null and _board._source != null:
-		var view: Dictionary = _board._source.read_view()
-		var me: Dictionary = _board._view_player_in(view, int(view.get("observer", -1)))
-		var mname := str(me.get("master", {}).get("name", ""))
-		var pname := str(me.get("player_name", ""))
-		if not mname.is_empty():
-			sender_name = "%s (%s)" % [pname if not pname.is_empty() else "我方", mname]
-	var entry := {"sender_name": sender_name, "text": clean, "self": true}
+		_sending.erase(registered[0])
+		_append_system_tip("发送失败：" + (str(_session.error) if not str(_session.error).is_empty() else "未能送达"))
+		return
+	var entry := {"sender_name": "我方", "text": clean, "self": true}
 	_local_fallback_log.append(entry)
-	_append_entry(entry, true)
+	_append_entry(entry, false)
 
+
+func _on_receipt(seq: int, ok: bool, reason: String) -> void:
+	if _sending.erase(seq) and not ok:
+		_append_system_tip("发送失败：" + reason)
+		set_panel_open(true)
+
+func _on_reset(_generation: int, _reason: String) -> void:
+	if _sending.is_empty(): return
+	_sending.clear()
+	_append_system_tip("连接中断，消息是否送达未知。")
 
 func push_demo_message(sender_name: String, text: String, is_self: bool = false) -> void:
 	_append_entry({"sender_name": sender_name, "text": text, "self": is_self}, false)
 
 
 func _on_session_chat(entry: Dictionary) -> void:
-	var is_mine := _session != null and int(entry.get("sender_id", -1)) == int(_session.peer_id())
+	var is_mine := _session != null and int(entry.get("sender", -1)) == int(_session.peer_id())
 	var copy := entry.duplicate()
 	copy["self"] = is_mine
-	_append_entry(copy, true)
+	_append_entry(copy, not is_mine)
 
 
 func _append_system_tip(text: String) -> void:
@@ -212,7 +225,8 @@ func _append_entry(entry: Dictionary, count_unread: bool) -> void:
 	row.fit_content = true
 	row.scroll_active = false
 	row.selection_enabled = true
-	var sender := str(entry.get("sender_name", "玩家"))
+	var sender := str(entry.get("sender_name", entry.get("name", "玩家")))
+	if sender.is_empty(): sender = "玩家"
 	var body := str(entry.get("text", ""))
 	var is_self := bool(entry.get("self", false))
 	row.text = "%s：%s" % [sender, body]

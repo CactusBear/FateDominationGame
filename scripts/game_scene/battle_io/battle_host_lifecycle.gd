@@ -102,17 +102,20 @@ func _on_completed(sequence: int, ok: bool, reason: String) -> void:
 	changed.emit()
 	_schedule_transfer()
 
-func _on_invalidated(_session_generation: int, _reason: String) -> void:
+func _on_invalidated(_session_generation: int, reason: String) -> void:
 	if _closed or _retired or _transferred:
 		return
-	_retired = true # 先永久失效，再断信号/通知；不得同号复用。
+	# 重连更换请求世代，但仍由当前战板轮询同一会话。
+	_retired = reason != MatchLobbySession.RECONNECT_RESET
 	_generation += 1
-	_unknown = pending()
+	var interrupted := pending()
+	_unknown = _unknown or interrupted
 	_attempt = {}
 	_queued = false
-	_detach()
-	_clear_queries()
-	if _unknown:
+	if _retired:
+		_detach()
+		_clear_queries()
+	if interrupted:
 		notice.emit("返回大厅执行结果未知；请先确认权威状态，不自动重发")
 	changed.emit()
 

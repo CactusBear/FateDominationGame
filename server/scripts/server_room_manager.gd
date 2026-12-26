@@ -212,6 +212,8 @@ func poll() -> void:
 	_poll_heartbeat(normal_due)
 	for room in rooms.values():
 		ProcessOwnership.poll_room_supervision(self, room)
+		if authority_host_mode == "dedicated" and room.pid == -1 and str(room.get("process_token", "")).is_empty() and not room.get("close_supervision", false):
+			if preload("res://server/scripts/lobby_room_dissolution.gd").recorded(room.directory): rooms.erase(room.id)
 	if normal_due and preload('res://scripts/feedback/authority_feedback.gd').enabled():
 		_feedback_supervisor.poll(rooms)
 

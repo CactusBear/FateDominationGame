@@ -35,6 +35,49 @@ static func bind_identity_inputs(screen) -> void:
 	nickname_box.text_changed.connect(func(v:String):
 		if not v.strip_edges().is_empty(): remember_identity_inputs(screen)
 	)
+	var proxy := screen.get_node("%NicknameProxy") as LineEdit
+	proxy.focus_exited.connect(func(): commit_room_nickname(screen, proxy.text))
+	proxy.text_submitted.connect(func(value: String): commit_room_nickname(screen, value))
+	screen.get_node("%IdentityClose").pressed.connect(func(): commit_room_nickname(screen, proxy.text))
+
+static func commit_room_nickname(screen, value: String) -> void:
+	remember_identity_inputs(screen)
+	var session = screen.session
+	if session.view.get("phase") != "lobby": return
+	for member in session.view.get("members", []):
+		if member.id != session.peer_id(): continue
+		if member.name != value.strip_edges() and session.request("room_nickname", {"name":value}) != OK:
+			screen.status.text = "房间昵称更新发送失败"
+		return
+
+static func room_exit_clicked(screen) -> void:
+	var session = screen.session
+	if session.view.get("phase") != "lobby" or session.view.get("owner") != session.peer_id():
+		screen._leave()
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "解散房间"
+	dialog.dialog_text = "解散后，所有成员将返回联机大厅。已有存档会保留。"
+	dialog.ok_button_text = "解散房间"
+	dialog.cancel_button_text = "取消"
+	screen.add_child(dialog)
+	var generation: int = session._request_generation
+	dialog.confirmed.connect(func():
+		if generation == session._request_generation and session.request("room_dissolve", {}) != OK:
+			screen.status.text = "解散请求发送失败"
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+static func room_dissolved(screen) -> void:
+	screen._service_picker.reset_room()
+	screen._reset_data_sync()
+	screen._signal.close()
+	screen._p2p.close()
+	screen._invite_target = 0
+	screen.get_node("%P2P/Output").clear()
+	screen.status.text = "房主已解散房间，你已返回联机大厅"
 
 static func persist_authenticated_identity(screen) -> void:
 	if not screen.session.identity_authenticated: return

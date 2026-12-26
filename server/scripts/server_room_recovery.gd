@@ -61,6 +61,7 @@ static func discover_rooms(manager) -> Dictionary:
 			result.errors[id] = "房间目录名称或路径无效；原目录保留"
 			continue
 		var recovery:String = directory.path_join("recovery.json")
+		if preload("res://server/scripts/lobby_room_dissolution.gd").recorded(directory): continue
 		if not FileAccess.file_exists(recovery): continue
 		if not RecoveryPaths.checked(directory, recovery) or not RecoveryPaths.checked(directory, directory.path_join("config.json")):
 			result.errors[id] = "恢复文件或配置为链接；原目录保留"
@@ -142,6 +143,9 @@ static func recover_room(manager, id:String, expected_pid:int = -2, expected_ins
 		manager.error = "房间不存在"
 		return false
 	var room:Dictionary = manager.rooms[id]
+	if preload("res://server/scripts/lobby_room_dissolution.gd").recorded(room.directory):
+		manager.error = "房间已经解散"
+		return false
 	if room.get("close_supervision",false):
 		manager.error = "房间安全关闭仍受监督，禁止替换进程实例"
 		return false

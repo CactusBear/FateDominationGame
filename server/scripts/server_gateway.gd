@@ -135,6 +135,7 @@ func poll() -> void:
 		_detach_route(callback.peer,callback.route)
 
 func _report_route_loss(peer:int, route:Dictionary, reason:String) -> void:
+	if route.get("dissolution_delivered", false): return
 	if lan_restore_loss_handler.is_valid() and lan_restore_loss_handler.call(peer, route): return
 	if not route.attached:
 		_fail(peer, reason)
@@ -230,7 +231,7 @@ func _receive(peer: int, message: Dictionary) -> void:
 			_fail(peer,"服务端正在关闭，不再接受加入")
 			return
 		manager.poll()
-		if not args.get("room") is String or not manager.rooms.has(args.room):
+		if not manager.rooms.has(args.room) or Routes.Dissolution.recorded(manager.rooms[args.room].directory):
 			_fail(peer, "所选房间不存在或尚未就绪")
 			return
 		if _creators.has(args.room) and not manager.binding_matches(_creators[args.room]):

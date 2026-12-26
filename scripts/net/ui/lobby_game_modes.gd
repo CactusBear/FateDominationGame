@@ -11,6 +11,7 @@ var registered_room
 var active_id := ""
 var catalog: Array = []
 var active_selection := ""
+var clock_options = preload("res://scripts/net/ui/phase_time_options.gd").new()
 
 func setup(s) -> void:
 	var declared := Selection.local_modes()
@@ -27,6 +28,7 @@ func setup(s) -> void:
 		_refresh_creation_maps(s)
 		refresh_capacity(s))
 	room_picker = s.get_node("%RoomGameMode")
+	clock_options.attach(s, room_picker.get_parent())
 	room_picker.item_selected.connect(func(index): _change(s, index))
 	room_mode_picker = s.get_node("%RoomSelectionMode")
 	room_mode_picker.item_selected.connect(func(index): _change_selection(s, index))
@@ -91,6 +93,7 @@ func refresh(s) -> void:
 	var settings: Dictionary = view.get("settings", {})
 	var id: String = settings.get("game_mode", "")
 	var editable: bool = s._owner and view.get("phase") == "lobby"
+	clock_options.refresh(settings, editable, view.get("phase") == "lobby")
 	var modes: Array = []
 	if view.is_empty():
 		registered_room = null

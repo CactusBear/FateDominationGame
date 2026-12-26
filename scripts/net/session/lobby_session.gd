@@ -3,6 +3,7 @@ extends RefCounted
 
 const Transport = preload("res://scripts/net/transport/enet_transport.gd")
 const Room = preload("res://scripts/net/session/room_state.gd")
+const Dissolution = preload("res://server/scripts/lobby_room_dissolution.gd")
 const HostIdentityRequestCodec = preload("res://scripts/net/identity/host_identity_request_codec.gd")
 const ContentEnvironmentScope = preload("res://scripts/system/global/content_environment.gd")
 const RestoreOps = preload("res://scripts/net/session/lobby_session_restore_ops.gd")
@@ -14,7 +15,8 @@ const MatchChatChannel = preload("res://scripts/net/session/match_chat_channel.g
 const RECOVERY_SCHEMA_VERSION:int = 2
 const APPROVED_DATA_SNAPSHOT_VERSION:int = 1
 const MATCH_COMMAND_RESULT_VERSION:int = 1
-const MATCH_RECEIPT_REQUEST_KINDS = ["match_command", "broadcast_confirm_absent", "match_finished_lobby", "match_owner_force_exit", "match_exit_start", "match_save_start", "local_leave_unsaved", "match_discard_start", "match_exit_answer", "match_exit_cancel"]
+const RECONNECT_RESET := "prepare_reconnect"
+const MATCH_RECEIPT_REQUEST_KINDS = ["match_command", "match_chat", "broadcast_confirm_absent", "match_finished_lobby", "match_owner_force_exit", "match_exit_start", "match_save_start", "local_leave_unsaved", "match_discard_start", "match_exit_answer", "match_exit_cancel"]
 const RESTORE_COMMAND_REFUSAL := "对局正在切换，本次未执行"
 var match_exit = preload("res://scripts/net/session/match_exit_coordinator.gd").new()
 signal changed
@@ -98,6 +100,7 @@ var room = Room.new()
 var selection = preload("res://scripts/net/authority/selection_authority.gd").new()
 var selection_view: Dictionary = {}
 var match_authority = preload("res://scripts/net/authority/match_authority.gd").new()
+var phase_clock = preload("res://scripts/net/authority/phase_clock.gd").new()
 ## 实际消费端显式声明；普通 headless host 与旧夹具默认无能力。
 var _broadcast_confirmation_capable: bool = false
 
@@ -354,7 +357,7 @@ func fail_reconnect(reason:String) -> void:
 
 func _prepare_reconnect() -> void:
 	if _request_reset_in_progress: return
-	_begin_request_reset("prepare_reconnect")
+	_begin_request_reset(RECONNECT_RESET)
 	lan_restore_result = ""
 	identity_is_admin = false
 	identity_authenticated = false
@@ -669,6 +672,8 @@ func poll(delta: float = 0.0) -> void:
 		_publish_match()
 	if _host and room.phase == "playing" and not match_exit.blocked() and not management_paused and _disconnected_players().is_empty() and match_authority.step(delta):
 		_publish_match()
+	if _host and room.phase == "playing" and not local_solo and phase_clock.poll(self, delta):
+		_publish_match()
 	if _host and room.phase == "restoring" and match_authority.started and data_ready() and _recovery_barrier_ready():
 		room.phase = "playing"
 		room.revision += 1
@@ -760,6 +765,7 @@ func close() -> void:
 	selection_view.clear()
 	chat_history.clear()
 	match_authority = preload("res://scripts/net/authority/match_authority.gd").new()
+	phase_clock.reset()
 	_match_inbox.reset()
 	_selection_config.clear()
 	_approved_roster.clear()
@@ -867,7 +873,11 @@ func _receive(sender: int, message: Dictionary) -> void:
 			transport.disconnect_peer(connection)
 			return
 		if lan_gate.call(connection,message): return
-	if _host: sender = int(_member_by_peer.get(connection,connection))
+	if _host:
+		if room.phase == "dissolved":
+			if kind == "join": transport.send(connection, {"kind":"error", "reason":"房间已经解散"})
+			return
+		sender = int(_member_by_peer.get(connection,connection))
 	if kind in ["feedback_request", "feedback_result"]:
 		_feedback.receive(self,connection,sender,message)
 		return
@@ -887,11 +897,8 @@ func _receive(sender: int, message: Dictionary) -> void:
 	if not _host:
 		if sender != 1:
 			return
-		if kind == "host_lobby_closed":
-			if authority_host != null or not _server_request.is_empty() or not identity_authenticated or view.get("phase") != "lobby": return
-			if not message.get("room") is String or not message.get("instance_id") is String or message.room.is_empty() or message.instance_id.is_empty(): return
-			if message.room != _lan_identity_context.get("room") or message.instance_id != _lan_identity_context.get("instance"): return
-			_finish_lobby_departure.call_deferred(_request_generation)
+		if kind == "room_dissolved":
+			Dissolution.accept(self, message)
 			return
 		if kind == "lan_restore_refused":
 			if authority_host != null or not _server_request.is_empty() or not identity_authenticated or view.get("authority_host_mode") != "lan": return
@@ -945,6 +952,9 @@ func _receive(sender: int, message: Dictionary) -> void:
 				rejected.emit(error)
 			return
 		if _match_inbox.receive(message):
+			return
+		if kind == "phase_clock":
+			phase_clock.receive(message)
 			return
 		if message.get("kind") == "room_chat":
 			if MatchChatChannel.append_client_entry(chat_history, message):
@@ -1041,10 +1051,15 @@ func _receive(sender: int, message: Dictionary) -> void:
 		return
 	if message.kind == "match_chat":
 		var chat_res: Dictionary = MatchChatChannel.forward_on_authority(self, sender, args)
-		if not chat_res.ok:
-			_fail(sender, str(chat_res.reason), _request_sequence(message))
+		_deliver_match_result(connection, message.seq, chat_res.ok, chat_res.get("reason", ""))
 		return
-	# 全局授权顺序仍在上方；模块只收到已认证且在线的稳定成员编号。
+	if kind == "room_dissolve":
+		Dissolution.request(self, sender, message.seq)
+		return
+	if message.kind == "room_nickname":
+		if room.set_nickname(sender, args.get("name")): _publish()
+		else: _fail(sender, room.error, message.seq)
+		return
 	if _host_room_inbox.handles(message.kind):
 		var mode_revision: int = room.mode_revision
 		ok = _host_room_inbox.receive(room,sender,message.kind,args,member_data_ready(sender),not content_approved(),_selection_config,selection_modes,_masters,_servants,_host_room_selection_rules,configure_selection)
@@ -1301,7 +1316,7 @@ func _receive(sender: int, message: Dictionary) -> void:
 	_publish()
 
 func _publish(persist_recovery:bool = true) -> void:
-	if _restore_failed_closed or _restore_in_progress or _begin_in_progress: return
+	if _restore_failed_closed or _restore_in_progress or _begin_in_progress or room.phase == "dissolved": return
 	if match_exit.synchronize(self) and room.phase == "playing": _publish_match()
 	var state: Dictionary = room.snapshot()
 	state.password_required = not room_password.verifier.is_empty()
@@ -1309,17 +1324,7 @@ func _publish(persist_recovery:bool = true) -> void:
 	state.data_ready = data_ready()
 	state.content_approved = content_approved()
 	state.data_revision = data_revision
-	state.dedicated = dedicated
-	state.authority_host_mode = authority_host_mode
-	if not feedback_instance.is_empty(): state.feedback_instance = feedback_instance
-	# 协议字典键只允许字符串，成员列表用显式 id 字段而不是整数键。
-	var members: Array = []
-	for id in state.members:
-		var member: Dictionary = state.members[id].duplicate(true)
-		member.data_synced = member_data_ready(id)
-		member.id = id
-		members.append(member)
-	state.members = members
+	preload("res://scripts/net/session/lobby_room_projection.gd").add_members(self, state)
 	view = state.duplicate(true)
 	if persist_recovery: _persist_recovery_state()
 
