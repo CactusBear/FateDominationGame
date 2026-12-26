@@ -11,7 +11,8 @@ const DEFINITION_GUIDE := """请只返回一个草稿 JSON 对象。保留标识
 修改或另存保留 base，base.path 为空数组。content.changes 只列改动，如 [{"path":["name"],"value":"新名称"}]。路径相对整份定义，数组从 0 开始。增删列表项时替换对应列表，保留无关内容。
 kind 使用 editable_draft。缺资料时用 material_request，需求不清用 clarification，无法表达用 capability_gap，在 content 中说明问题。assumptions 和 scenarios 分别列出假设和待验证场景。"""
 const DEFINITION_HINTS := {
-	"map":"地图的 areas 定义战区及 locations 席位，edges 是有向路线，from 和 to 引用战区 id。background_img 是全屏背景，board_img 是版图，分别可省略或用空字符串恢复默认。可直接补写旧地图缺少的图片字段。只引用 references.images 中相对 maps/ 的已有路径，不要提供本机路径。"
+	"map":"地图的 areas 定义战区及 locations 席位，edges 是有向路线，from 和 to 引用战区 id。background_img 是全屏背景，board_img 是版图，分别可省略或用空字符串恢复默认。可直接补写旧地图缺少的图片字段。只引用 references.images 中相对 maps/ 的已有路径，不要提供本机路径。",
+	"ruleset":"phases 定义阶段，时点取自 references.time_points。phase_flow.entry 指向 nodes 的入口，stage.phase 引用阶段名，各分支须指向已有节点。流程操作的 func_name 和 target 分别取自 references.operations 和 references.targets，循环次数遵守 references.max_loop_iterations。按目标地图核对 references.areas 中的战区，高潮局势牌取自 references.climax。"
 }
 
 static func definition_guide(kind:String) -> String:
