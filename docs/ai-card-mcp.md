@@ -59,6 +59,8 @@
 
 规则集传 `{"kind":"ruleset"}`。`phases` 定义阶段，`phase_flow.entry` 指向 `phase_flow.nodes` 中的入口。按 `references.operations` 和 `references.targets` 选择流程操作与目标，核对 `references.time_points`、`references.climax` 和对应地图的 `references.areas`。例如 `{"changes":[{"path":["route_max_steps"],"value":4}]}` 只调整路线步数上限。
 
+对局模式传 `{"kind":"game_mode"}`。`map`、`ruleset`、`selection`、`card_pool` 分别填写 `references.maps`、`references.rulesets`、`references.selections`、`references.card_pools` 中的 id。核对所选地图的 `references.areas`、规则集和 `area_roles`，确保战区引用有效。新建的地图或规则集需先发布，再查询模式资料。
+
 沿用上面的草稿协议，`card_kind` 填定义类型，`host` 填空字符串，`resources` 填空数组。新建用 `create`，省略 `base`，将完整定义放入 `content.card`。修改或另存先按类型调用 `list_cards`，再用 `read_card` 获取原件。`base.id` 使用返回的文件标识，`base.version` 使用原件版本，`base.path` 填 `[]`。定义内的 `card.id` 用于内容引用，和文件标识用途不同。
 
 `modify` 保持定义 id，`save_as` 必须改成新 id。例如另存地图时可用下面的 `content`，保留所有其他字段。提交、预览、拒绝及确认发布与卡牌使用相同的工具。发布后再次调用 `capabilities`，用新版本制作下一份草稿。
