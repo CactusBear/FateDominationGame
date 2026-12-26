@@ -1,5 +1,8 @@
 extends RefCounted
 
+const Definitions = preload("res://scripts/main_menu/database/definitions.gd")
+var definitions := Definitions.new()
+
 ## 只读取定义。对局加载器会创建效果、更新全局模板并写缓存，不在这里调用。
 const ROOTS := {
 	"masters": "御主", "servants": "从者", "attacks": "攻击牌",
@@ -34,6 +37,7 @@ func scan(root: String) -> void:
 	_characters.clear()
 	for folder in ROOTS:
 		_scan_folder(root.path_join(folder), ROOTS[folder])
+	definitions.scan(root, problems)
 
 func _scan_folder(path: String, kind: String) -> void:
 	var folder := DirAccess.open(path)
@@ -189,7 +193,7 @@ func groups(kind: String, query: String) -> Array:
 		if not matches.has(key):
 			matches[key] = {"character": character, "cards": [], "kind": card.kind}
 		matches[key].cards.append(card)
-	return matches.values()
+	return matches.values() + definitions.groups(kind, query)
 
 # 共用牌仅为角色页面生成带张数的视图，不改变原始条目及其来源。
 func deck(character: Dictionary) -> Dictionary:

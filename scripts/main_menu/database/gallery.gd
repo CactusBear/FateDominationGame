@@ -51,10 +51,10 @@ func _ready() -> void:
 	_search.add_theme_color_override("font_placeholder_color", Color("a8b7ce"))
 	_search.text_changed.connect(_refresh)
 	var group := ButtonGroup.new()
-	for kind in TABS:
+	for kind in TABS + Catalog.Definitions.KINDS.values():
 		var tab := Button.new()
 		tab.text = kind
-		tab.custom_minimum_size.x = 120
+		tab.custom_minimum_size.x = 100
 		tab.toggle_mode = true
 		tab.button_group = group
 		tab.button_pressed = kind == _kind
@@ -104,13 +104,16 @@ func _refresh(text: String) -> void:
 		var character: Dictionary = group.character
 		var columns := 8
 		var title: String = "公共牌  /  " + group.kind
-		if not character.is_empty():
+		if group.kind in Catalog.Definitions.KINDS.values():
+			title = group.kind
+			columns = 4
+		elif not character.is_empty():
 			title = character.kind + "  /  " + character.title
 			columns = 4
 		_sections.append({"title": title, "cards": group.cards, "columns": columns, "character": character})
 		_total += group.cards.size()
 	_page = 0
-	$Count.text = "共 %d 张" % _total
+	$Count.text = "共 %d 项" % _total
 	$Count.tooltip_text = ""
 	if not _catalog.problems.is_empty():
 		$Count.text += "  ·  %d 项异常" % _catalog.problems.size()
@@ -179,7 +182,7 @@ func _turn_page(direction: int) -> void:
 
 func _section(parent: Container, title: String, entries: Array, columns: int, character := {}) -> void:
 	var section := VBoxContainer.new()
-	section.custom_minimum_size.x = 856 if columns == 4 else 1760
+	section.custom_minimum_size.x = 856 if not character.is_empty() else 1760
 	section.add_theme_constant_override("separation", 10)
 	parent.add_child(section)
 	var heading := HBoxContainer.new()
@@ -207,7 +210,17 @@ func _section(parent: Container, title: String, entries: Array, columns: int, ch
 	grid.add_theme_constant_override("v_separation", 16)
 	section.add_child(grid)
 	for card in entries:
-		_add_tile(grid, card)
+		if card.has("raw"):
+			var button := Button.new()
+			button.custom_minimum_size = Vector2(424, 86)
+			button.text = card.title
+			button.clip_text = true
+			button.tooltip_text = card.title + " · " + card.internal
+			style_button(button)
+			button.pressed.connect(_open.bind(card, null))
+			grid.add_child(button)
+		else:
+			_add_tile(grid, card)
 
 func _show_deck(character: Dictionary) -> void:
 	_list_scroll = $Scroll.scroll_vertical
@@ -362,12 +375,13 @@ func _open(card: Dictionary, tile_art: TextureRect) -> void:
 	_set_gallery_focus(false)
 	_preview_card = card
 	_preview_tile = tile_art
-	_update_preview_art(card)
+	if tile_art != null:
+		_update_preview_art(card)
 	_preview.display(card)
 	$Preview/Close.grab_focus()
 
 func _close() -> void:
-	_preview.hide()
+	_preview.dismiss()
 	$Preview/Art.texture = null
 	_preview_card = {}
 	_preview_tile = null

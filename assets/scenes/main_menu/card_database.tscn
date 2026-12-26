@@ -37,10 +37,10 @@ offset_left = 80.0
 offset_top = 35.0
 theme_override_font_sizes/font_size = 46
 theme_override_colors/font_color = Color(1, 0.97, 0.89, 1)
-text = "卡牌数据库"
+text = "数据库"
 
 [node name="English" type="Label" parent="."]
-offset_left = 335.0
+offset_left = 245.0
 offset_top = 60.0
 theme_override_fonts/font = ExtResource("4")
 theme_override_font_sizes/font_size = 24
@@ -52,7 +52,7 @@ offset_left = 1010.0
 offset_top = 40.0
 offset_right = 1595.0
 offset_bottom = 99.0
-placeholder_text = "搜索牌名、效果或所属角色"
+placeholder_text = "搜索名称、标识、效果或战区"
 clear_button_enabled = true
 max_length = 120
 
@@ -75,7 +75,7 @@ offset_left = 80.0
 offset_top = 124.0
 offset_right = 1500.0
 offset_bottom = 191.0
-theme_override_constants/separation = 14
+theme_override_constants/separation = 6
 
 [node name="Count" type="Label" parent="."]
 mouse_filter = 0
@@ -131,7 +131,7 @@ offset_right = 1820.0
 offset_bottom = 619.0
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 26
-text = "没有找到卡牌，请更换分类或搜索内容"
+text = "没有找到条目，请更换分类或搜索内容"
 
 [node name="Preview" type="ColorRect" parent="."]
 script = ExtResource("6")
@@ -139,6 +139,13 @@ visible = false
 anchor_right = 1.0
 anchor_bottom = 1.0
 color = Color(0.022, 0.041, 0.086, 0.99)
+
+[node name="Diagram" type="ScrollContainer" parent="Preview"]
+visible = false
+offset_left = 65.0
+offset_top = 55.0
+offset_right = 905.0
+offset_bottom = 1025.0
 
 [node name="Art" type="TextureRect" parent="Preview"]
 offset_left = 100.0
