@@ -1,4 +1,4 @@
-# 用本地 MCP 制作卡牌草稿
+# 用本地 MCP 制作卡牌与定义草稿
 
 服务使用 stdio。Python 负责协议和时间限制，每次引擎检查或提交均使用独立的 Godot 进程。草稿保存在本机，游戏继续读取原生 JSON。普通客户端将发布请求转交制卡器。只有本人独占的 Inspector Web 会话可按下文显式启用人工发布。网页 AI 用户可直接参阅[制卡指南](ai-card-authoring.md)。
 
@@ -52,6 +52,18 @@
 
 4. 将上面的对象作为 `submit_draft` 的参数。更新时在 `input` 同级附 `expected_revision`，值取最近读到的 `draft.revision`。`validation_failed` 可能已经保存了待修稿，先读回版本。保留原始需求、无关字段和效果数字下标。按 `diagnostics` 中的路径、预期值和建议修复，再用 `validate_draft` 和 `preview_draft` 传 `{"draft_id":"skill-edit-001"}`。查看 `preview.changes`、`preview.images` 和 `stages`，`not_run` 表示尚未执行，`unknown` 仍需核实。
 5. 收到 `repair: stop` 时交还草稿和诊断。遇到待澄清或能力缺口，分别使用 `clarification` 或 `capability_gap`，不要删去无法表达的部分。正式写入必须经人工审阅。
+
+## 独立定义
+
+`query_rules` 传 `{"kind":"map"}` 可获取地图的 `guide`、`template`、子项样例 `items` 和可引用内容 `references`。有向路线的 `from` 和 `to` 填战区 id。可选的 `background_img` 和 `board_img` 分别控制全屏背景和版图，填 `references.images` 中相对于 `maps/` 的路径，空串恢复该层默认图。旧地图可直接补写这两个字段。
+
+沿用上面的草稿协议，`card_kind` 填定义类型，`host` 填空字符串，`resources` 填空数组。新建用 `create`，省略 `base`，将完整定义放入 `content.card`。修改或另存先按类型调用 `list_cards`，再用 `read_card` 获取原件。`base.id` 使用返回的文件标识，`base.version` 使用原件版本，`base.path` 填 `[]`。定义内的 `card.id` 用于内容引用，和文件标识用途不同。
+
+`modify` 保持定义 id，`save_as` 必须改成新 id。例如另存地图时可用下面的 `content`，保留所有其他字段。提交、预览、拒绝及确认发布与卡牌使用相同的工具。发布后再次调用 `capabilities`，用新版本制作下一份草稿。
+
+```json
+{"changes":[{"path":["id"],"value":"harbor_copy"},{"path":["name"],"value":"港湾副本"}]}
+```
 
 ## 人工审阅草稿
 

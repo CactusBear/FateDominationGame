@@ -32,17 +32,17 @@ def tool(name, description, properties, *required):
 
 
 TOOLS = [
-    tool('capabilities', '先查询当前版本、草稿格式、卡种和确认能力。', {}),
-    tool('query_rules', '查询卡种和宿主规则。operation 精确匹配并附历史示例，操作分页。',
+    tool('capabilities', '先查询当前版本、草稿格式、内容类型和确认能力。', {}),
+    tool('query_rules', '查询定义的 template、references 和 guide，或查询卡牌宿主和操作签名。卡牌 operation 精确匹配，操作分页。',
          {'kind': STRING, 'host': STRING, 'position': STRING, 'nested': {'type': 'boolean'},
           'operation': STRING, **PAGE}, 'kind'),
-    tool('list_cards', '按独立卡种和名称片段搜索卡牌。按 next_offset 继续。',
+    tool('list_cards', '按内容类型和名称片段搜索卡牌或定义。按 next_offset 继续。',
          {'kind': STRING, 'query': STRING, **PAGE}),
-    tool('read_card', '从 list_cards 取得 id，读取原卡和基准版本。', {'id': STRING}, 'id'),
+    tool('read_card', '从 list_cards 取得 id，读取原件和基准版本。', {'id': STRING}, 'id'),
     tool('submit_draft', '保存并检查完整草稿。更新须提供当前 revision，校验失败时检查返回的 draft。',
          {'input': {'type': 'object'}, 'expected_revision': {'type': 'integer', 'minimum': 0}}, 'input'),
     tool('validate_draft', '重新检查已保存的草稿，返回可修复内容和诊断。', DRAFT, 'draft_id'),
-    tool('preview_draft', '重新检查草稿，预览编译后的原生卡和差异，不发布。', DRAFT, 'draft_id'),
+    tool('preview_draft', '重新检查草稿，预览原生内容和差异，不发布。', DRAFT, 'draft_id'),
     tool('request_review', '请求用户审阅本次变更，仅验证一次性授权，不发布。', DRAFT, 'draft_id'),
     tool('request_publish', '请求本人审阅并发布已保存草稿。', DRAFT, 'draft_id'),
     tool('publish_result', '按发布请求号查询已保存的结果，不重复提交。', {'request_id': STRING}, 'request_id'),

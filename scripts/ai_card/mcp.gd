@@ -2,6 +2,7 @@ extends Node
 
 const Authoring = preload("res://scripts/ai_card/authoring.gd")
 const Store = preload("res://scripts/ai_card/draft_store.gd")
+const Prompt = preload("res://scripts/ai_card/prompt_context.gd")
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -44,6 +45,8 @@ func _call(core: Authoring, name: String, args: Dictionary) -> Dictionary:
 			var info := core.catalog.query(args.kind, args.get("host", ""), args.get("position", "funcs"),
 				args.get("nested", false), args.get("operation", ""))
 			info.ok = true
+			var guide := Prompt.definition_guide(args.kind)
+			if guide != "": info.guide = guide
 			if info.has("operations"):
 				info.operations = _page(info.operations.values(), args)
 			return info
