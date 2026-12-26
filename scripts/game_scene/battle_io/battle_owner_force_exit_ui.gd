@@ -82,8 +82,8 @@ func _send_owner_force_exit() -> void:
 	if s == null:
 		return
 	_inflight = true
-	if board != null and is_instance_valid(board.get_node_or_null("ModalLayer/PauseMenu")):
-		board.get_node("ModalLayer/PauseMenu").hide()
+	if board != null and is_instance_valid(board.get_node_or_null("PauseLayer/PauseMenu")):
+		board.get_node("PauseLayer/PauseMenu").hide()
 	var err: Error = s.request("match_owner_force_exit", {})
 	if err != OK:
 		_inflight = false

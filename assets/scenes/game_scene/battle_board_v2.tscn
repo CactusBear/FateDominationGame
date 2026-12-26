@@ -20,6 +20,7 @@
 [ext_resource type="PackedScene" path="res://assets/scenes/game_scene/network_choice_panel.tscn" id="17_network_choice"]
 [ext_resource type="PackedScene" path="res://assets/scenes/debug/debug_console.tscn" id="18_debug_console"]
 [ext_resource type="PackedScene" path="res://assets/scenes/main_menu/identity_inheritance_panel.tscn" id="19_identity_inheritance"]
+[ext_resource type="Script" path="res://scripts/game_scene/v2/pause_menu_layer.gd" id="pause_layer"]
 
 [sub_resource type="StyleBoxFlat" id="SB_AvBlood"]
 bg_color = Color(0.0235, 0.0314, 0.051, 1)
@@ -788,13 +789,6 @@ shader_parameter/fade_dir = Vector2(1, 0)
 shader_parameter/fade_start = 0.0
 shader_parameter/fade_end = 0.5
 shader_parameter/softness = 0.015
-
-[sub_resource type="FontVariation" id="CnR5"]
-base_font = SubResource("CnSys")
-variation_opentype = {
-2003265652: 400
-}
-spacing_glyph = 5
 
 [sub_resource type="Gradient" id="DustGradient"]
 colors = PackedColorArray(1, 0.85, 0.6, 0.6, 1, 0.85, 0.6, 0)
@@ -2434,7 +2428,7 @@ offset_right = 294.0
 offset_bottom = 68.0
 focus_mode = 0
 theme_type_variation = &"GhostButton"
-theme_override_fonts/font = SubResource("CnR5")
+theme_override_fonts/font = SubResource("CnR2")
 theme_override_font_sizes/font_size = 17
 text = "结束阶段"
 
@@ -2662,6 +2656,8 @@ horizontal_alignment = 1
 
 [node name="Board" type="Panel" parent="." unique_id=1695016299]
 visible = false
+top_level = true
+z_index = 160
 layout_mode = 0
 offset_left = 1460.0
 offset_top = 58.0
@@ -3501,17 +3497,26 @@ theme_override_fonts/font = SubResource("CnR2")
 theme_override_font_sizes/font_size = 18
 text = "取消"
 
-[node name="PauseMenu" type="Panel" parent="ModalLayer" unique_id=665294929]
+[node name="PauseLayer" type="CanvasLayer" parent="."]
+layer = 110
+script = ExtResource("pause_layer")
+
+[node name="InputShield" type="Control" parent="PauseLayer"]
 visible = false
-z_index = 90
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="PauseMenu" type="Panel" parent="PauseLayer" unique_id=665294929]
+visible = false
 layout_mode = 0
 offset_left = 760.0
 offset_top = 360.0
 offset_right = 1160.0
 offset_bottom = 600.0
+theme = SubResource("Theme")
 theme_type_variation = &"GoldPanel"
 
-[node name="Box" type="VBoxContainer" parent="ModalLayer/PauseMenu" unique_id=160728172]
+[node name="Box" type="VBoxContainer" parent="PauseLayer/PauseMenu" unique_id=160728172]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -3524,7 +3529,7 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/separation = 12
 
-[node name="Title" type="Label" parent="ModalLayer/PauseMenu/Box" unique_id=1909445684]
+[node name="Title" type="Label" parent="PauseLayer/PauseMenu/Box" unique_id=1909445684]
 layout_mode = 2
 theme_type_variation = &"Gold"
 theme_override_fonts/font = SubResource("CnR2")
@@ -3532,7 +3537,7 @@ theme_override_font_sizes/font_size = 22
 text = "暂停"
 horizontal_alignment = 1
 
-[node name="Hint" type="Label" parent="ModalLayer/PauseMenu/Box" unique_id=1641416402]
+[node name="Hint" type="Label" parent="PauseLayer/PauseMenu/Box" unique_id=1641416402]
 layout_mode = 2
 theme_type_variation = &"Gold2"
 theme_override_fonts/font = SubResource("CnR2")
@@ -3541,7 +3546,7 @@ text = "返回主菜单会作废本局全部进度"
 horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="BtnResume" type="Button" parent="ModalLayer/PauseMenu/Box" unique_id=459518980]
+[node name="BtnResume" type="Button" parent="PauseLayer/PauseMenu/Box" unique_id=459518980]
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_type_variation = &"GoldButtonV"
@@ -3549,7 +3554,7 @@ theme_override_fonts/font = SubResource("CnR2")
 theme_override_font_sizes/font_size = 18
 text = "继续"
 
-[node name="BtnMainMenu" type="Button" parent="ModalLayer/PauseMenu/Box" unique_id=134029911]
+[node name="BtnMainMenu" type="Button" parent="PauseLayer/PauseMenu/Box" unique_id=134029911]
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_type_variation = &"GhostButton"
@@ -3557,7 +3562,7 @@ theme_override_fonts/font = SubResource("CnR2")
 theme_override_font_sizes/font_size = 18
 text = "返回主菜单"
 
-[node name="BtnQuit" type="Button" parent="ModalLayer/PauseMenu/Box" unique_id=1817592829]
+[node name="BtnQuit" type="Button" parent="PauseLayer/PauseMenu/Box" unique_id=1817592829]
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_type_variation = &"GhostButton"
@@ -5842,12 +5847,16 @@ stretch_mode = 6
 [node name="Name" type="Label" parent="Templates/BoardRow" unique_id=1921627847]
 layout_mode = 0
 offset_left = 68.0
-offset_top = 8.0
 offset_right = 218.0
-offset_bottom = 28.0
+offset_bottom = 38.0
 theme_type_variation = &"Text"
+theme_override_constants/line_spacing = -3
 theme_override_fonts/font = SubResource("CnR1")
 theme_override_font_sizes/font_size = 14
+vertical_alignment = 1
+autowrap_mode = 3
+text_overrun_behavior = 3
+max_lines_visible = 2
 
 [node name="Class" type="Label" parent="Templates/BoardRow" unique_id=599884439]
 layout_mode = 0

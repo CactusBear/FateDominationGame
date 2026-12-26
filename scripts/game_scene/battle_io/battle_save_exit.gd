@@ -388,7 +388,7 @@ func _process(delta:float) -> void:
 	_discard.disabled = _waiting_for_vote or not vote.get("can_discard", false)
 	var discard_error:String = str(vote.get("discard_error", "")) if _discard.visible else ""
 	_menu_hint.text = SAVE_HINT if discard_error.is_empty() else "作废不可用：" + discard_error
-	for path in ["ModalLayer/PauseMenu/Box/BtnMainMenu", "ModalLayer/PauseMenu/Box/BtnQuit"]:
+	for path in ["PauseLayer/PauseMenu/Box/BtnMainMenu", "PauseLayer/PauseMenu/Box/BtnQuit"]:
 		(board.get_node(path) as Button).disabled = active or _close_started
 	_yes.visible = vote.get("can_answer", false)
 	_no.visible = _yes.visible

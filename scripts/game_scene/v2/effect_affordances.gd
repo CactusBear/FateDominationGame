@@ -1,0 +1,143 @@
+extends RefCounted
+## 御主与局势的发动入口共用现有的效果按钮和命令路由。
+
+const CardStyles = preload("res://scripts/game_scene/v2/master_skill_tags.gd")
+
+var _announced_situations: Dictionary = {}
+
+
+static func matches_source(card: Dictionary, effect: Dictionary) -> bool:
+	var card_id: int = int(card.get("id", 0))
+	return card_id > 0 and bool(card.get("visible", false)) and not bool(card.get("concealed", true)) \
+		and effect.get("source_card", 0) == card_id
+
+
+static func source_cards(view: Dictionary, observer: int) -> Array[Dictionary]:
+	var cards: Array[Dictionary] = [{}, view.get("situation", {})]
+	for player in view.get("players", []):
+		if int(player.get("id", -1)) == observer and observer >= 0:
+			cards[0] = player.get("master", {})
+			break
+	return cards
+
+
+static func activation_ids(view: Dictionary, actions: Dictionary, observer: int) -> Array:
+	return _source_effects(source_cards(view, observer), actions).keys()
+
+
+static func _source_effects(cards: Array[Dictionary], actions: Dictionary) -> Dictionary:
+	var effects: Dictionary = {}
+	for effect: Dictionary in actions.get("effects", []):
+		var id: Variant = effect.get("id", 0)
+		if not (id is int or id is float) or id <= 0 or id != int(id) or effects.has(int(id)):
+			continue
+		for card in cards:
+			if matches_source(card, effect):
+				effects[int(id)] = effect
+				break
+	return effects
+
+
+func sync(board: Control) -> void:
+	if board._source == null:
+		return
+	var view: Dictionary = board._source.read_view()
+	var cards := source_cards(view, int(view.get("observer", -1)))
+	var can_activate: bool = board._battle_command_input_available("activate") and not board._is_progress_blocked() \
+		and board._held_input_available() and board._source.read_pending().is_empty()
+	var actions: Dictionary = board._source.read_actions() if can_activate else {}
+	var master_slot := board.get_node_or_null("Self/MasterCard") as Control
+	var situation_slot := board.get_node_or_null("Situation/SituCard") as Control
+	var skills := board.get_node_or_null("Self/SelfSkillBar") as Control
+	sync_slot(master_slot, cards[0], actions, board._bind_effect_button, true)
+	sync_slot(situation_slot, cards[1], actions, board._bind_effect_button)
+	if skills != null:
+		var master_effects: Array = master_slot.get_meta("manual_effects", []) if master_slot != null else []
+		_sync_skill_bar(skills, not master_effects.is_empty())
+	if board.network_session == null or board.network_session.get("read_only_replay") != true:
+		announce_situation(view, board._say)
+
+
+func announce_situation(view: Dictionary, say: Callable) -> void:
+	var card: Dictionary = view.get("situation", {})
+	var card_id := int(card.get("id", 0))
+	var round_number := int(view.get("round", 0))
+	if round_number <= 0 or card_id <= 0 or not card.get("visible", false) or card.get("concealed", true):
+		return
+	var reveal := Vector2i(round_number, card_id)
+	if _announced_situations.has(reveal):
+		return
+	_announced_situations[reveal] = true
+	say.call("新局势已揭示，移到左侧「局势」查看。")
+
+
+static func sync_slot(slot: Control, card: Dictionary, actions: Dictionary, bind_button: Callable, decorate: bool = false) -> void:
+	if slot == null:
+		return
+	var effects: Array = _source_effects([card], actions).values() if slot.is_visible_in_tree() else []
+	var available := not effects.is_empty()
+	slot.set_meta("manual_effects", effects)
+	if slot.get_meta("card", {}) != card:
+		slot.set_meta("card", card)
+	if decorate or available or slot.has_node("ManualSourceOutline"):
+		_sync_outline(slot, (decorate and not card.is_empty()) or available, available)
+	if available and not slot.has_node("EffectButton"):
+		bind_button.call(slot)
+		var button := slot.get_node("EffectButton") as Button
+		button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		button.offset_left = 2.0
+		button.offset_right = -2.0
+		button.offset_bottom = -2.0
+		button.offset_top = button.offset_bottom - button.get_combined_minimum_size().y
+		button.z_index = 8
+	var button := slot.get_node_or_null("EffectButton") as Button
+	if button == null:
+		return
+	button.visible = available
+	button.disabled = not available
+	if not available:
+		(button.get_node("Effects") as PopupMenu).hide()
+		return
+	button.text = "发动效果"
+	var names := PackedStringArray()
+	for effect: Dictionary in effects:
+		names.append(str(effect.get("label", "")))
+	button.tooltip_text = "%s\n手动发动：%s\n点击「发动效果」" % [card.get("name", ""), "、".join(names)]
+
+
+static func _sync_outline(host: Control, shown: bool, available: bool) -> void:
+	var outline := host.get_node_or_null("ManualSourceOutline") as Panel
+	if outline == null:
+		outline = Panel.new()
+		outline.name = "ManualSourceOutline"
+		outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		outline.z_index = 6
+		var plate := CardStyles.make_gothic_panel_style(0.0, 0.76)
+		outline.add_theme_stylebox_override("panel", plate)
+		host.add_child(outline)
+		outline.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	outline.visible = shown
+	var style := outline.get_theme_stylebox("panel") as StyleBoxFlat
+	if not outline.has_meta("available") or outline.get_meta("available") != available:
+		outline.set_meta("available", available)
+		_set_outline_style(style, available)
+
+
+static func _sync_skill_bar(host: Control, available: bool) -> void:
+	if not host.has_meta("skill_outline"):
+		var plate := CardStyles.make_gothic_panel_style(0.0, 0.76)
+		host.set_meta("skill_outline", plate)
+		host.draw.connect(func() -> void:
+			if host.get_child_count() > 0:
+				host.draw_style_box(plate, Rect2(Vector2.ZERO, host.size).grow(3.0))
+		)
+		host.child_order_changed.connect(host.queue_redraw)
+	if not host.has_meta("skill_available") or host.get_meta("skill_available") != available:
+		host.set_meta("skill_available", available)
+		_set_outline_style(host.get_meta("skill_outline"), available)
+		host.queue_redraw()
+
+
+static func _set_outline_style(style: StyleBoxFlat, available: bool) -> void:
+	style.border_color = Color(1.0, 0.84, 0.46) if available else Color(0.79, 0.64, 0.36, 0.76)
+	style.set_border_width_all(2 if available else 1)

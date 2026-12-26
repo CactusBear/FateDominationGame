@@ -56,10 +56,8 @@ const TOAST_SECONDS := 3.0
 ## 长提示按字数延长显示：每个字多留的秒数与上限。短提示仍用 TOAST_SECONDS，不受影响
 const TOAST_SECONDS_PER_CHAR := 0.08
 const TOAST_SECONDS_MAX := 8.0
-## 「结束阶段」被完成条件拦住（可点、点了说明原因）时的按钮配色：字与边框都用浅灰，
-## 既不是正常态的金色，也比真禁用（不可点）的深灰亮
-const END_BUTTON_BLOCKED_FONT := Color(0.80, 0.80, 0.83, 1.0)
-const END_BUTTON_BLOCKED_BORDER := Color(0.66, 0.66, 0.70, 1.0)
+const PhaseCues = preload("res://scripts/game_scene/v2/phase_cues.gd")
+var _phase_cues: PhaseCues
 const SPELL_BOX_SIZE := Vector2(90, 126)
 const SPELL_BOX_STEP := 96.0
 
@@ -276,6 +274,7 @@ const HandAndFieldLayout = preload("res://scripts/game_scene/v2/hand_and_field_l
 const PlayedLayout = preload("res://scripts/game_scene/played_group_layout.gd")
 const SituationAndFlips = preload("res://scripts/game_scene/v2/situation_and_flips.gd")
 const OpeningDigest = preload("res://scripts/game_scene/v2/opening_digest.gd")
+var _effect_affordances = preload("res://scripts/game_scene/v2/effect_affordances.gd").new()
 const MatchChatPanel = preload("res://scripts/game_scene/v2/match_chat_panel.gd")
 var _v2_enhancements = preload("res://scripts/game_scene/v2/board_v2_enhancements.gd").new()
 var _opening_digest: PanelContainer = null
@@ -288,7 +287,7 @@ const EVENT_STACK_SCALE := 3.5          ## 事件牌展开态的放大倍数
 const EVENT_STACK_GAP := 16.0           ## 事件牌堆与混战区之间保留的空隙
 const ZOOM_PREVIEW_HEIGHT := 460.0
 const ZOOM_PREVIEW_MAX_WIDTH := 760.0
-const ZOOM_KEEPALIVE_SECONDS := 0.18       ## 从源卡移向预览时跨过间隙的保活时间
+const ZOOM_KEEPALIVE_SECONDS := 1.2        ## 从源卡移向预览时跨过间隙的保活时间
 const ZOOM_HOVER_DELAY_SECONDS := 1.0      ## 悬浮停留多久才弹放大图，短暂划过不触发
 
 
@@ -301,7 +300,7 @@ const ZOOM_HOVER_DELAY_SECONDS := 1.0      ## 悬浮停留多久才弹放大图�
 @onready var _player_select_panel: Control = $ModalLayer/PlayerSelect
 @onready var _opponent_drawer: Control = $ModalLayer/OpponentDrawer
 @onready var _power_tooltip: Control = $ModalLayer/PowerTooltip
-@onready var _pause_menu: Control = $ModalLayer/PauseMenu
+@onready var _pause_menu: Control = $PauseLayer/PauseMenu
 
 
 func _ready() -> void:
@@ -311,6 +310,10 @@ func _ready() -> void:
 	_toast.mouse_exited.connect(_set_toast_hovered.bind(false))
 	$Toast/Content/Close.pressed.connect(_dismiss_toast)
 	_ops.get_node("EndButton").pressed.connect(_on_end_phase_pressed)
+	_phase_cues = PhaseCues.new()
+	_phase_cues.attach(_ops.get_node("EndButton"))
+	_phase_cues.attach_time($Top/Center)
+	_phase_cues.alert.connect(func(): SfxManager.play(SfxIds.UI_NOTIFY, {"ignore_cooldown":true}))
 	_bind_host_lifecycle()
 	_bind_board_return_controls()
 	_bind_tactical_confirmation()
@@ -493,7 +496,6 @@ func _update_board_return_controls() -> void:
 		lobby.text = "返回房间大厅" if completed or (owner and not pending and not unknown) else ("执行结果未知" if unknown else ("正在返回大厅…" if owner else "等待房主返回大厅"))
 
 func _process(delta: float) -> void:
-	SituationAndFlips.prepare_zoom_timing(self)
 	_peek.advance(self, delta)
 	_refresh_card_modification_history()
 	if network_session != null:
@@ -501,6 +503,7 @@ func _process(delta: float) -> void:
 			return
 		_rebuild_battle_commands()
 		_network_presenter.refresh()
+		_effect_affordances.sync(self)
 		_update_board_return_controls()
 		_update_fly_sizes(delta)
 		_update_held_cards(delta)
@@ -515,6 +518,8 @@ func _process(delta: float) -> void:
 			_check_effect_prompt()
 		_hold_match_for_presentation(delta)
 		_v2_enhancements.update_process(self, delta)
+		_phase_cues.sync(_source.read_view(), _source.read_actions(), not _is_progress_blocked() and _end_command_available())
+		_phase_cues.update_time(_source.read_view(), network_session.phase_clock.display if network_session.get("phase_clock") != null else {})
 		return
 	_v2_enhancements.update_process(self, delta)
 
@@ -930,7 +935,7 @@ func _bind_seat(seat: Control, loc: Dictionary, with_label: bool) -> void:
 func _say(text: String) -> void:
 	var clean := text.strip_edges()
 	if _opening_digest != null and OpeningDigest.should_fold_single(clean):
-		_opening_digest.add_items([clean])
+		_opening_digest.add_items([clean], false)
 		return
 	_toast_queue.append(text)
 	if _toast_hide_tween == null:
@@ -968,6 +973,7 @@ func _dismiss_toast() -> void:
 func clear_toasts() -> void:
 	_toast_queue.clear()
 	_dismiss_toast()
+	if _opening_digest != null: _opening_digest.dismiss()
 
 
 ## ---------- 0 顶栏 ----------
@@ -1790,12 +1796,16 @@ func _notification(what: int) -> void:
 		_v2_enhancements.on_mouse_exit()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		_peek.release()
+	if _is_paused():
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			_handle_escape()
+		return
 	var interactive_tutorial := get_node_or_null("InteractiveBattleGuide")
 	if interactive_tutorial != null and interactive_tutorial.has_method("handle_input") and interactive_tutorial.handle_input(event):
 		return
 	_v2_enhancements.handle_input(self, event)
-	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-		_peek.release()
 	if _card_modification_history_input(event):
 		return
 	# 物理波浪号键：调试控制台的随时入口。放在会话分支之前，单机局才走得到；
@@ -2515,6 +2525,9 @@ func _activation_effect_ids(spells_only: bool = false) -> Array:
 		var id = effect.get("id")
 		if id is int and declared.has(id) and not allowed.has(id):
 			allowed.append(id)
+	if not spells_only:
+		for id in _effect_affordances.activation_ids(_source.read_view(), _source.read_actions(), _battle_command_observer):
+			if not allowed.has(id): allowed.append(id)
 	return allowed
 
 
@@ -2527,7 +2540,7 @@ func _manual_effects_of(card, actions = null) -> Array:
 	var seen: Array = []
 	for effect in actions.get("effects", []):
 		var id: int = int(effect.get("id", 0))
-		if id <= 0 or seen.has(id) or not card_view.get("effects", []).has(id):
+		if id <= 0 or seen.has(id) or not (card_view.get("effects", []).has(id) or _effect_affordances.matches_source(card_view, effect)):
 			continue
 		seen.append(id)
 		if card is Dictionary:
@@ -3613,7 +3626,7 @@ func _flush_effect_messages() -> void:
 		var texts: Array[String] = []
 		for r in results:
 			var t := str(r)
-			if t != "" and not texts.has(t):
+			if t != "":
 				texts.append(t)
 		if not texts.is_empty():
 			_say_effect_batches(texts)
@@ -3626,7 +3639,7 @@ func _flush_effect_messages() -> void:
 	var texts2: Array[String] = []
 	for m in msgs:
 		var s := str(m)
-		if s != "" and not texts2.has(s):
+		if s != "":
 			texts2.append(s)
 	if texts2.is_empty():
 		return
@@ -3634,8 +3647,7 @@ func _flush_effect_messages() -> void:
 
 
 func _say_effect_batches(texts: Array) -> void:
-	var is_opening := _source != null and int(_source.read_view().get("round", 1)) <= 1
-	if _opening_digest != null and (is_opening or OpeningDigest.should_fold_batch(texts)):
+	if _opening_digest != null:
 		_opening_digest.add_items(texts)
 		return
 	for text: String in texts:
@@ -4308,7 +4320,7 @@ func _flip_private_card_view(node: Control) -> void:
 	if network_session != null:
 		_network_presenter.selection.set_hidden(_held_action_card_id(card), hidden)
 		_network_presenter._hand_dirty = true
-	bind_zoom_for_card(node, card, "", "none", true)
+	SituationAndFlips.animate_private_card_flip(self, node, card)
 	node.accept_event()
 
 
@@ -4403,7 +4415,7 @@ func _on_zoom_target_gui_input(event: InputEvent, node: Control) -> void:
 		return
 	if node.get_meta("view_flip_owned", false):
 		_flip_private_card_view(node)
-	elif _peek.press(self, node):
+	elif SituationAndFlips.animate_revealed_card_peek(self, node):
 		node.accept_event()
 	elif node.get_meta("zoom_right_action", "desc") == "desc" and _show_desc_for(node):
 		get_viewport().set_input_as_handled()
@@ -5118,28 +5130,7 @@ func _update_end_command_button() -> void:
 	var reason := _end_block_reason()
 	# 三态：能结束＝正常；被强制条件拦住＝浅灰但可点（点击说明原因）；其余＝禁用
 	button.disabled = not _end_command_available() and reason.is_empty()
-	_set_end_button_blocked_look(button, not reason.is_empty())
-
-## 浅灰外观只靠主题覆盖实现（字色三项＋边框的 normal/hover/pressed 三个样式盒），关掉时整体移除，回到主题原样。
-## 幂等：状态没变就不重建样式盒（按钮刷新很频繁）
-func _set_end_button_blocked_look(button: Button, blocked: bool) -> void:
-	if bool(button.get_meta("blocked_look", false)) == blocked:
-		return
-	button.set_meta("blocked_look", blocked)
-	for color_name in ["font_color", "font_hover_color", "font_pressed_color"]:
-		if blocked:
-			button.add_theme_color_override(color_name, END_BUTTON_BLOCKED_FONT)
-		else:
-			button.remove_theme_color_override(color_name)
-	for style_name in ["normal", "hover", "pressed"]:
-		if not blocked:
-			button.remove_theme_stylebox_override(style_name)
-			continue
-		var base = button.get_theme_stylebox(style_name)
-		if base is StyleBoxFlat:
-			var tinted := (base as StyleBoxFlat).duplicate() as StyleBoxFlat
-			tinted.border_color = END_BUTTON_BLOCKED_BORDER
-			button.add_theme_stylebox_override(style_name, tinted)
+	PhaseCues.blocked_look(button, not reason.is_empty())
 
 
 # -----------------------------------------------------------------------------

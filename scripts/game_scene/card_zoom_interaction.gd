@@ -4,6 +4,10 @@ extends RefCounted
 ## 状态与节点仍由战板持有；本类只收敛交互步骤，不读取或修改对局规则数据。
 
 const InactiveFrame = preload("res://scripts/game_scene/inactive_card_frame.gd")
+const ZoomKeys = preload("res://scripts/game_scene/card_zoom_keys.gd")
+const ZoomProgress = preload("res://scripts/game_scene/card_zoom_progress.gd")
+const OPENING_PROGRESS := "CardZoomOpeningProgress"
+const CLOSING_PROGRESS := "CardZoomClosingProgress"
 
 
 static func toggle_click_zoom(board, node: Control) -> bool:
@@ -58,23 +62,35 @@ static func bind_zoom_data(board, node: Control, obj, kind: String, image: Strin
 
 
 static func update_hover_zoom_keepalive(board, delta: float, hover_delay: float, keepalive_seconds: float) -> void:
+	var instant: bool = ZoomKeys.pressed() and not board._zoom_locked
+	var opening := _advance_hover_zoom(board, delta, hover_delay, keepalive_seconds, instant)
+	ZoomProgress.update_ring(board, OPENING_PROGRESS, opening, board._zoom_hover_elapsed / hover_delay, true)
+	var closing: Control = null
+	if not instant and not board._zoom_locked and board._zoom_hide_remaining >= 0.0 and not board._native_modal_visible():
+		closing = board._hover_zoom if board._hover_zoom.visible else board._hover_desc
+	ZoomProgress.update_ring(board, CLOSING_PROGRESS, closing, 1.0 - board._zoom_hide_remaining / keepalive_seconds, false)
+
+
+static func _advance_hover_zoom(board, delta: float, hover_delay: float, keepalive_seconds: float, instant: bool) -> Control:
 	if board._hover_zoom == null:
-		return
-	# 大图可能盖住相邻牌。按住 Alt 浏览时让鼠标穿过大图，松开后恢复右键查看说明。
-	var instant: bool = Input.is_key_pressed(KEY_ALT) and not board._zoom_locked
+		return null
+	# 快捷键浏览时让鼠标穿过大图，松开后恢复右键查看说明。
 	board._hover_zoom.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED if instant else Control.MOUSE_BEHAVIOR_INHERITED
 	if board._native_modal_visible():
-		return
+		return null
 	if board._hover_zoom.visible and (not is_instance_valid(board._hover_zoom_source) or board._hover_zoom_source.is_queued_for_deletion() \
 			or not board._hover_zoom_source.is_visible_in_tree() or bool(board._hover_zoom_source.get_meta("zoom_disabled", false))):
 		board._hide_event_zoom(true)
 	if board._zoom_locked and board._hover_zoom.visible:
-		return
+		return null
 	var hovered: Control = board.get_viewport().gui_get_hovered_control()
 	if board._is_zoom_overlay(hovered):
 		board._zoom_hide_remaining = -1.0
-		return
+		board._zoom_hover_candidate_id = 0
+		board._zoom_hover_elapsed = 0.0
+		return null
 	var candidate: Control = board._zoom_hover_candidate()
+	var opening: Control = null
 	if candidate == null or candidate.get_instance_id() != board._zoom_dismissed_id:
 		board._zoom_dismissed_id = 0
 	if candidate == null or candidate.get_instance_id() == board._zoom_dismissed_id:
@@ -88,7 +104,12 @@ static func update_hover_zoom_keepalive(board, delta: float, hover_delay: float,
 		board._zoom_hide_remaining = -1.0
 		if not (board._hover_desc.visible and board._desc_source_id == candidate.get_instance_id()):
 			board._show_desc_for(candidate)
-		return
+		return null
+	elif board._hover_zoom.visible and board._hover_zoom_source == candidate:
+		board._zoom_hover_candidate_id = candidate.get_instance_id()
+		board._zoom_hover_elapsed = hover_delay
+		board._zoom_hide_remaining = -1.0
+		return null
 	else:
 		# 换到别的展示位要重新计时：扫过一排牌时不该依次弹出
 		if candidate.get_instance_id() != board._zoom_hover_candidate_id:
@@ -100,15 +121,22 @@ static func update_hover_zoom_keepalive(board, delta: float, hover_delay: float,
 			if not board._hover_zoom.visible or board._hover_zoom_source != candidate:
 				board._show_zoom_for(candidate)
 			board._zoom_hide_remaining = -1.0
-			return
+			return null
+		if not str(candidate.get_meta("zoom_img", "")).is_empty():
+			opening = candidate
 	if not board._hover_zoom.visible and not (board._hover_desc != null and board._hover_desc.visible):
-		return
+		return opening
 	if board._zoom_hide_remaining < 0.0:
 		board._zoom_hide_remaining = keepalive_seconds
 	board._zoom_hide_remaining -= delta
 	if board._zoom_hide_remaining <= 0.0:
 		# 一并收说明：放大图消失后说明不该单独留着
+		var elapsed: float = board._zoom_hover_elapsed
 		board._hide_event_zoom(true)
+		if opening != null:
+			board._zoom_hover_candidate_id = opening.get_instance_id()
+			board._zoom_hover_elapsed = elapsed
+	return opening
 
 
 ## 自己已打出的牌可通过真实卡位发动阶段能力；他人的牌与失效旧槽位只供查看与缩放。

@@ -14,7 +14,7 @@ const SHEEN_SWEEP := 0.95
 const SHEEN_FADE_IN := 0.20
 const SHEEN_FADE_OUT := 0.24
 const BAND_HEIGHT := 156.0
-const OVERLAY_Z := 86
+const CANVAS_LAYER := 100
 
 const PHASE_PALETTES := {
 	"prepare": {
@@ -191,13 +191,16 @@ func _ensure_nodes(board: Control) -> void:
 	if banner_text != null:
 		cn_font = banner_text.get_theme_font("font")
 
+	var layer := CanvasLayer.new()
+	layer.name = "PhaseBannerLayer"
+	layer.layer = CANVAS_LAYER
+	board.add_child(layer)
 	_root = Control.new()
 	_root.name = "PhaseBanner"
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.visible = false
-	_root.z_index = OVERLAY_Z
-	board.add_child(_root)
+	layer.add_child(_root)
 
 	_dim = ColorRect.new()
 	_dim.name = "Dim"

@@ -2,11 +2,6 @@ extends RefCounted
 ## 局势牌、操作提示与翻牌动画。
 const MasterSkillTags = preload("res://scripts/game_scene/v2/master_skill_tags.gd")
 
-## 放大卡保活时长（原版 0.18s 过短，延长至 1.2s）；
-## 保活期内移到其他卡不立即替换，等待目标卡正常放大（悬浮 1s 或按住 Alt）后再替换。
-const REF_ZOOM_KEEPALIVE_SECONDS := 1.2
-
-
 static func setup_layout(board: Control) -> void:
 	# 方案 A（Impeccable + Kill AI Slop 重设计）：
 	# - 收起态：纯暗金竖脊（x=0..40, y=STRIP_TOP, h=540），与魔术工房同底色同字基线，零裁切卡角、零嵌套边框、零多余英文眉标。
@@ -237,23 +232,6 @@ static func setup_layout(board: Control) -> void:
 
 
 
-static func prepare_zoom_timing(board: Control) -> void:
-	if board._hover_zoom == null or not board._hover_zoom.visible or board._zoom_locked:
-		return
-	if board._native_modal_visible():
-		return
-	var hovered: Control = board.get_viewport().gui_get_hovered_control()
-	if board._is_zoom_overlay(hovered):
-		return
-	var candidate: Control = board._zoom_hover_candidate()
-	# 只要鼠标不在当前已放大的源卡上（无论是空白区还是另一张卡的悬浮等待期），
-	# 若尚未开始保活倒计时则统一设为 REF_ZOOM_KEEPALIVE_SECONDS；
-	# 目标卡自身仍走 CardZoomInteraction 的 1.0s 延迟 / Alt 即时替换逻辑。
-	if candidate == null or candidate != board._hover_zoom_source or candidate.get_instance_id() == board._zoom_dismissed_id or board._is_desc_only(candidate):
-		if board._zoom_hide_remaining < 0.0:
-			board._zoom_hide_remaining = REF_ZOOM_KEEPALIVE_SECONDS
-
-
 static func show_zoom_in_left_red_circle(board: Control, card: Control) -> void:
 	# 按用户红圈标注 (m03400)：卡牌放大固定在中左空白区（轮次条下方、混战席位上方、局势卡右侧）
 	if board._native_modal_visible():
@@ -336,25 +314,93 @@ static func _check_pile_flip(board: Control, pile: Control, count: int, back_img
 	tw.tween_property(top_card, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
+static func animate_private_card_flip(board: Control, slot: Control, card) -> void:
+	var image := _flip_image(slot)
+	var previous: Texture2D = image.texture if image != null else null
+	board.bind_zoom_for_card(slot, card, "", "none", true)
+	var entrance: Tween = slot.get_meta("browser_flip_tween") if slot.has_meta("browser_flip_tween") else null
+	if entrance != null and entrance.is_valid():
+		entrance.kill()
+		slot.scale = Vector2.ONE
+	var hand_binding := _hand_flip_binding(board, card, slot.get_meta("zoom_img", "")) if card is Dictionary else []
+	_animate_bound_flip(board, slot, image, previous, hand_binding)
+
+
+static func bind_network_hand_face(board: Control, slot: Control, card: Dictionary, unpublished: bool) -> void:
+	var frame: Control = slot.get_node("Frame")
+	var face: String = card.back_image if board._card_display_concealed(card) else card.image
+	var image := _flip_image(slot)
+	var preserve: bool = image != null and card.get("visible", false) and image.get_meta("hand_flip_binding", []) == _hand_flip_binding(board, card, face)
+	var previous: Texture2D = image.texture if preserve else null
+	if preserve:
+		# 右键翻面已经负责贴图过渡，手牌绑定仍同步未公开遮罩。
+		frame.set_meta("face_img", face)
+	elif image != null:
+		image.remove_meta("hand_flip_binding")
+	board._bind_hand_face(frame, face, unpublished)
+	board.bind_zoom_for_card(slot, card, "", "none", true)
+	if preserve and not slot.get_meta("zoom_disabled", true):
+		image.texture = previous
+
+
+static func _hand_flip_binding(board: Control, card: Dictionary, face: String) -> Array:
+	return [board._local_player_id, card.get("id"), card.get("image"), card.get("back_image"), face]
+
+
+static func animate_revealed_card_peek(board: Control, slot: Control) -> bool:
+	var image := _flip_image(slot)
+	var previous: Texture2D = image.texture if image != null else null
+	if not board._peek.press(board, slot):
+		return false
+	_animate_bound_flip(board, slot, image, previous)
+	return true
+
+
+static func _flip_image(slot: Control) -> TextureRect:
+	var frame := slot.get_node_or_null("Frame") as Control
+	if frame == null:
+		frame = slot
+	return frame as TextureRect if frame is TextureRect else frame.get_node_or_null("Img") as TextureRect
+
+
+static func _animate_bound_flip(board: Control, slot: Control, image: TextureRect, previous: Texture2D, hand_binding: Array = []) -> void:
+	if image != null:
+		image.remove_meta("hand_flip_binding")
+	if image == null or previous == null or image.texture == null or image.texture == previous:
+		return
+	var next := image.texture
+	image.texture = previous
+	var image_id := image.get_instance_id()
+	var slot_id := slot.get_instance_id()
+	var target_path: String = slot.get_meta("zoom_img", "")
+	if not hand_binding.is_empty():
+		image.set_meta("hand_flip_binding", hand_binding)
+	board._play_card_flip(image, func() -> void:
+		var current := instance_from_id(image_id) as TextureRect
+		var source := instance_from_id(slot_id) as Control
+		if current != null and not hand_binding.is_empty():
+			if current.get_meta("hand_flip_binding", []) != hand_binding:
+				return
+			current.remove_meta("hand_flip_binding")
+		if current != null and source != null and current.texture == previous \
+				and not source.get_meta("zoom_disabled", true) and source.get_meta("zoom_img", "") == target_path:
+			current.texture = next
+	)
+
+
 static func animate_card_browser_flip_in(board: Control) -> void:
 	var row := board.get_node_or_null("CardBrowser/Panel/CardScroll/Row") as Control
 	if row == null:
 		return
-	var back_tex: Texture2D = LoadHelper.load_texture(board._back("attack"))
 	var idx := 0
 	for child in row.get_children():
 		if not child is Control:
 			continue
 		var slot := child as Control
 		var img_node := slot.get_node_or_null("Img") as TextureRect
-		if img_node != null and img_node.texture == null:
-			var raw_card = slot.get_meta("card", null)
-			if raw_card is Dictionary:
-				var p := str(raw_card.get("image", ""))
-				if not p.is_empty() and ResourceLoader.exists(p):
-					img_node.texture = load(p) as Texture2D
-				elif not p.is_empty() and LoadHelper.texture_exists(p):
-					img_node.texture = LoadHelper.load_texture(p)
+		var card = slot.get_meta("card", false)
+		var back_path := str(card.get("back_image", "")) if card is Dictionary else str(card._card_back_img) if card is BaseCard else ""
+		var back_tex: Texture2D = LoadHelper.load_texture(back_path) if not back_path.is_empty() else null
 		var face_tex: Texture2D = img_node.texture if img_node != null else null
 		var sz := slot.custom_minimum_size if slot.custom_minimum_size.x > 0 else Vector2(110, 154)
 		slot.pivot_offset = sz * 0.5
@@ -363,11 +409,12 @@ static func animate_card_browser_flip_in(board: Control) -> void:
 			img_node.texture = back_tex
 		var delay := minf(0.32, float(idx) * 0.05)
 		var tw := slot.create_tween()
+		slot.set_meta("browser_flip_tween", tw)
 		if delay > 0.0:
 			tw.tween_interval(delay)
 		tw.tween_property(slot, "scale", Vector2(0.06, 1.02), 0.10).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		tw.tween_callback(func() -> void:
-			if is_instance_valid(img_node) and face_tex != null:
+			if is_instance_valid(img_node) and back_tex != null and img_node.texture == back_tex and face_tex != null:
 				img_node.texture = face_tex
 		)
 		tw.tween_property(slot, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)

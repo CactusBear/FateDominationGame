@@ -1,29 +1,22 @@
 extends PanelContainer
-## 开局效果折叠摘要栏。
-## 保持收起态只占一条克制的居中横幅，点击整行或「展开 ▾」即可查看完整触发效果列表并支持滚轮滚动。
+## 效果摘要栏。短批次直接显示详情，较长批次可由玩家展开。
 
 const MAX_LIST_HEIGHT := 260.0
 const PANEL_WIDTH := 640.0
 const FOLD_TEXT_LEN := 54
+const AUTO_EXPAND_LIMIT := 5
 
 
 static func should_fold_single(text: String) -> bool:
 	return text.length() > FOLD_TEXT_LEN or text.contains("\n")
 
 
-static func should_fold_batch(texts: Array) -> bool:
-	var valid := 0
-	for raw in texts:
-		var t := str(raw).strip_edges()
-		if t.is_empty():
-			continue
-		if should_fold_single(t):
-			return true
-		valid += 1
-	return valid >= 2
-
 var _items: Array[String] = []
+var _pending_batches: Array[Dictionary] = []
 var _expanded := false
+var _always_expanded := false
+var _toggle_button: Button = null
+var _close_button: Button = null
 var _count_label: Label = null
 var _toggle_label: Label = null
 var _body: VBoxContainer = null
@@ -34,7 +27,7 @@ var _divider: ColorRect = null
 
 func attach(board: Control) -> void:
 	name = "OpeningDigest"
-	z_index = 232
+	z_index = 59
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 
@@ -64,6 +57,7 @@ func attach(board: Control) -> void:
 	_body.add_child(header)
 
 	var toggle_btn := Button.new()
+	_toggle_button = toggle_btn
 	toggle_btn.name = "ToggleBtn"
 	toggle_btn.flat = true
 	toggle_btn.focus_mode = Control.FOCUS_NONE
@@ -74,6 +68,7 @@ func attach(board: Control) -> void:
 	var hover_sb := StyleBoxFlat.new()
 	hover_sb.bg_color = Color(0.7882, 0.6431, 0.3608, 0.10)
 	toggle_btn.add_theme_stylebox_override("normal", empty_sb)
+	toggle_btn.add_theme_stylebox_override("disabled", empty_sb)
 	toggle_btn.add_theme_stylebox_override("hover", hover_sb)
 	toggle_btn.add_theme_stylebox_override("pressed", hover_sb)
 	toggle_btn.add_theme_stylebox_override("focus", empty_sb)
@@ -117,6 +112,7 @@ func attach(board: Control) -> void:
 	h_row.add_child(_toggle_label)
 
 	var close_btn := Button.new()
+	_close_button = close_btn
 	close_btn.name = "CloseBtn"
 	close_btn.text = "×"
 	close_btn.flat = true
@@ -130,7 +126,7 @@ func attach(board: Control) -> void:
 	close_btn.add_theme_stylebox_override("hover", hover_sb)
 	close_btn.add_theme_stylebox_override("pressed", hover_sb)
 	close_btn.add_theme_stylebox_override("focus", empty_sb)
-	close_btn.pressed.connect(dismiss)
+	close_btn.pressed.connect(_advance_batch)
 	header.add_child(close_btn)
 
 	_divider = ColorRect.new()
@@ -163,34 +159,68 @@ func attach(board: Control) -> void:
 	pad.add_child(_list_box)
 
 	board.add_child(self)
+	var modal_layer := board.get_node_or_null("ModalLayer")
+	if modal_layer != null:
+		board.move_child(self, modal_layer.get_index())
 	_reposition(board)
 
 
-func add_items(texts: Array) -> void:
-	var added := false
+func add_items(texts: Array, effect_batch: bool = true) -> void:
+	var items: Array[String] = []
 	for raw in texts:
-		for line in str(raw).split("\n"):
-			var t := line.strip_edges()
-			if t.is_empty() or _items.has(t):
-				continue
-			_items.append(t)
-			_append_item_row(_items.size(), t)
-			added = true
-	if not added and not visible:
+		var text := str(raw).strip_edges()
+		if not text.is_empty():
+			items.append(text)
+	var always_expanded := effect_batch and items.size() <= AUTO_EXPAND_LIMIT
+	if items.is_empty():
 		return
-	if _items.is_empty():
-		return
-	if _items.size() == 1:
+	if visible:
+		if not always_expanded:
+			_pending_batches.append({"items": items, "always_expanded": false})
+			_sync_close_button()
+			return
+		_pending_batches.push_front({"items": _items, "always_expanded": _always_expanded})
+		_clear_batch()
+	_show_batch(items, always_expanded)
+
+
+func _show_batch(items: Array[String], always_expanded: bool) -> void:
+	_items = items
+	_always_expanded = always_expanded
+	for index in _items.size():
+		_append_item_row(index + 1, _items[index])
+	if _items.size() == 1 and not _always_expanded:
 		var single := _items[0].replace("\n", " ").strip_edges()
 		_count_label.text = (single.substr(0, 26) + "…") if single.length() > 26 else single
 	else:
 		_count_label.text = "已触发 %d 项效果" % _items.size()
 	visible = true
-	_sync_layout()
+	_toggle_button.disabled = _always_expanded
+	_toggle_label.visible = not _always_expanded
+	_sync_close_button()
+	_set_expanded(_always_expanded)
+
+
+func _sync_close_button() -> void:
+	var queued := not _pending_batches.is_empty()
+	_close_button.text = "›" if queued else "×"
+	_close_button.tooltip_text = "查看下一批效果" if queued else "关闭效果摘要"
+
+
+func _advance_batch() -> void:
+	_clear_batch()
+	if not _pending_batches.is_empty():
+		var batch: Dictionary = _pending_batches.pop_front()
+		_show_batch(batch.items, batch.always_expanded)
 
 
 func toggle_expanded() -> void:
-	_expanded = not _expanded
+	if not _always_expanded:
+		_set_expanded(not _expanded)
+
+
+func _set_expanded(expanded: bool) -> void:
+	_expanded = expanded
 	_toggle_label.text = "收起 ▴" if _expanded else "展开 ▾"
 	_divider.visible = _expanded
 	_scroll.visible = _expanded
@@ -198,8 +228,13 @@ func toggle_expanded() -> void:
 
 
 func dismiss() -> void:
+	_pending_batches.clear()
+	_clear_batch()
+
+
+func _clear_batch() -> void:
 	_expanded = false
-	_items.clear()
+	_items = []
 	if _list_box != null:
 		for ch in _list_box.get_children():
 			_list_box.remove_child(ch)
@@ -207,6 +242,7 @@ func dismiss() -> void:
 	_toggle_label.text = "展开 ▾"
 	_divider.visible = false
 	_scroll.visible = false
+	_scroll.scroll_vertical = 0
 	visible = false
 
 
@@ -249,8 +285,9 @@ func _sync_layout() -> void:
 	if _expanded:
 		var est_h := 26.0
 		for text in _items:
-			var lines := maxi(1, int(ceil(float(text.length()) / 34.0)))
-			est_h += float(lines) * 23.0 + 11.0
+			for line in text.split("\n"):
+				est_h += maxf(1.0, ceilf(float(line.length()) / 34.0)) * 23.0
+			est_h += 11.0
 		_scroll.custom_minimum_size = Vector2(PANEL_WIDTH, minf(MAX_LIST_HEIGHT, est_h))
 	else:
 		_scroll.custom_minimum_size = Vector2(PANEL_WIDTH, 0.0)

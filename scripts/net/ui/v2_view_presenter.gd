@@ -483,13 +483,10 @@ func card_input(event: InputEvent, slot: Control) -> void:
 		slot.accept_event()
 
 func bind_hand_card(slot: Control, card: Dictionary, unpublished: bool) -> void:
-	var frame: Control = slot.get_node("Frame")
-	var face: String = card.back_image if board._card_display_concealed(card) else card.image
-	board._bind_hand_face(frame, face, unpublished)
+	preload("res://scripts/game_scene/v2/situation_and_flips.gd").bind_network_hand_face(board, slot, card, unpublished)
 	var effects := manual_effects_of(card)
 	var playable: bool = board._held_card_playable(card)
 	board._bind_hand_availability(slot, effects, playable, true, false)
-	board.bind_zoom_for_card(slot, card, "", "none", true)
 
 func _bind_hand() -> void:
 	_hand_dirty = false

@@ -214,6 +214,9 @@ func _has_no_available_action(id: int) -> bool:
 	var actions: Dictionary = _seat_query.actions(id)
 	if not actions.get("can_end", false):
 		return false
+	# 真人提交完常规组合后保留结束按钮，给本人确认结算结果的时间。
+	if not seats.is_ai(id) and actions.get("regular_play_completed", false):
+		return false
 	for key in ["effects", "deploy_areas", "move_areas"]:
 		if not actions.get(key, []).is_empty():
 			return false

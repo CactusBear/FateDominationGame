@@ -172,7 +172,7 @@ static func setup_layout(board: Control) -> void:
 			end_btn.add_theme_stylebox_override(st_name, est_copy)
 	end_btn.custom_minimum_size = Vector2.ZERO
 	place(end_btn, -88, 144, 84, 136)
-	end_btn.text = "结\n束\n阶\n段"
+	end_btn.text = "结束\n阶段"
 	end_btn.add_theme_font_size_override("font_size", 18)
 	end_btn.size = Vector2(84, 136)
 

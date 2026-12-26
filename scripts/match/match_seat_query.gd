@@ -40,6 +40,12 @@ func _card_choice_confirm_text(pending: Dictionary) -> String:
 func _effect_source_name(effect: BaseEffect) -> String:
 	return EffectManager.effect_source_name(effect) if effect != null else ""
 
+func respondent() -> int:
+	if not EffectManager.is_waiting_for_choice(): return GameProgress.current_player_id
+	for effect in [EffectManager.waiting_location, EffectManager.waiting_players, EffectManager.waiting_selection, EffectManager.waiting_effect]:
+		if effect != null: return effect._trigger_player_id
+	return -1
+
 func pending(seat: int) -> Dictionary:
 	if seat < 0:
 		return {}
@@ -124,7 +130,11 @@ func actions(seat: int) -> Dictionary:
 	# required：该效果被「尚未满足的行动完成要求」指名（如必须使用令咒）。只有当前轮到本座位时才有意义
 	var required: Array = ActionRules.required_effects(seat) if GameProgress.current_player_id == seat else []
 	for effect in EffectManager.manual_activations(seat):
-		result.effects.append({"id": builder.ids.id_for(effect), "label": effect.get_shown_name(), "source_name": _effect_source_name(effect), "required": required.has(effect), "activation_prompt": effect._activation_prompt})
+		var entry := {"id": builder.ids.id_for(effect), "label": effect.get_shown_name(), "source_name": _effect_source_name(effect), "required": required.has(effect), "activation_prompt": effect._activation_prompt}
+		var source = effect.from.get_ref() if effect.from is WeakRef else effect.from
+		if source != null and (source == data.get("master") or (source == MapData.active_situation and not source._is_concealed)):
+			entry.source_card = builder.ids.id_for(source)
+		result.effects.append(entry)
 	for card in RegularPlay.candidates(seat):
 		var modes: Array = flip_modes(seat, card)
 		if not modes.is_empty():
@@ -141,6 +151,9 @@ func actions(seat: int) -> Dictionary:
 		for area in DeployRules.deployable_areas():
 			result.deploy_areas.append(builder.ids.id_for(area))
 	if GameProgress.is_phase_for(seat, "action"):
+		result.regular_play_completed = RegularPlay.completed(seat)
+		if not required.is_empty() and ActionRules.requirements(seat).has(ActionRules.COMMAND_SPELL_USED):
+			result.requires_spell = ActionRules.unmet(ActionRules.COMMAND_SPELL_USED, seat)
 		preload("res://scripts/match/route_preview.gd").populate(result, builder.ids, seat, data, _context)
 		for card in RegularPlay.candidates(seat):
 			var modes: Array = RegularPlay.modes(seat, card, quote)
