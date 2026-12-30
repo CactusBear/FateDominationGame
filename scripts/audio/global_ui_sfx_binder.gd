@@ -83,21 +83,11 @@ func _inspect_node(node: Node) -> void:
 		return
 	if node is BaseButton:
 		_bind_button(node as BaseButton)
-	# 识别战板暂停菜单（零增容注入「音频设置」按钮，不修改 battle_board_v2.gd）。
-	if node.name == &"PauseMenu" and node is Control:
-		var parent := node.get_parent()
-		if parent != null and parent.name == &"ModalLayer":
-			call_deferred("_inject_pause_menu_audio", node)
 	var script_res = node.get_script()
 	if script_res is Script:
 		var path := str((script_res as Script).resource_path)
 		if not path.is_empty():
 			_bind_scripted_view(node, path)
-
-
-func _inject_pause_menu_audio(pause_menu: Node) -> void:
-	if is_instance_valid(pause_menu) and pause_menu is Control:
-		AudioSettingsDialog.attach_to_pause_menu(pause_menu as Control)
 
 
 # ---------------- 全局按钮语义音效 ----------------

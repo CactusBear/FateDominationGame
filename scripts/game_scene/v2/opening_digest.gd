@@ -34,7 +34,7 @@ func attach(board: Control) -> void:
 	visible = false
 
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.022, 0.032, 0.058, 0.95)
+	sb.bg_color = Color(0.022, 0.032, 0.058, 0.60)
 	sb.border_color = Color(0.84, 0.69, 0.39, 0.92)
 	sb.border_width_top = 2
 	sb.border_width_bottom = 2
@@ -322,7 +322,9 @@ func _sync_layout() -> void:
 
 func _reposition(board: Control) -> void:
 	var vp := board.size if board.size.x > 0.0 else Vector2(1920.0, 1080.0)
-	position = Vector2(roundf((vp.x - PANEL_WIDTH) * 0.5), roundf(vp.y * 0.42 - 36.0))
+	var panel_height := get_combined_minimum_size().y
+	var top := minf(vp.y * 0.63, maxf(0.0, vp.y - panel_height - 24.0))
+	position = Vector2(roundf((vp.x - PANEL_WIDTH) * 0.5), roundf(top))
 	size.x = PANEL_WIDTH
 
 

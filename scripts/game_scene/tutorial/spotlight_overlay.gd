@@ -129,6 +129,7 @@ func _build_toast() -> void:
 	_toast.add_child(_toast_lbl)
 
 func configure_step(data: Dictionary) -> void:
+	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE if data.get("passive", false) else Control.MOUSE_FILTER_STOP
 	_focus_rects = _to_rects(data.get("focus_rects", []))
 	_lit_rects = _to_rects(data.get("lit_rects", []))
 	_pass_rects = _to_rects(data.get("pass_rects", _focus_rects))

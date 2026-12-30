@@ -1845,51 +1845,6 @@ offset_right = 476.0
 offset_bottom = 58.0
 text = "取消选择"
 
-[node name="Banner" type="Panel" parent="." unique_id=507545322]
-visible = false
-layout_mode = 0
-offset_left = 640.0
-offset_top = 318.0
-offset_right = 1020.0
-offset_bottom = 370.0
-mouse_filter = 2
-theme_type_variation = &"Banner"
-
-[node name="Avatar" type="Panel" parent="Banner" unique_id=1534313848]
-layout_mode = 0
-offset_left = 48.0
-offset_top = 11.0
-offset_right = 78.0
-offset_bottom = 41.0
-mouse_filter = 2
-theme_type_variation = &"AvatarBlood"
-
-[node name="Img" type="TextureRect" parent="Banner/Avatar" unique_id=91436867]
-material = SubResource("CircleMask")
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 2.0
-offset_top = 2.0
-offset_right = -2.0
-offset_bottom = -2.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-expand_mode = 1
-stretch_mode = 6
-
-[node name="Text" type="Label" parent="Banner" unique_id=523089653]
-layout_mode = 0
-offset_left = 90.0
-offset_top = 9.0
-offset_right = 370.0
-offset_bottom = 43.0
-theme_type_variation = &"Title"
-theme_override_fonts/font = SubResource("CnB8")
-theme_override_font_sizes/font_size = 22
-
 [node name="Self" type="Panel" parent="." unique_id=2085805786]
 layout_mode = 0
 offset_left = 40.0

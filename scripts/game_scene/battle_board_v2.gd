@@ -76,14 +76,6 @@ const CardZoomInteraction = preload("res://scripts/game_scene/card_zoom_interact
 const RIVAL_SHIFT_SECONDS := 0.6
 const TURN_ENTRY_SECONDS := 0.5
 const TURN_READ_SECONDS := 0.45
-## 中央回合横幅：淡入/淡出单段与完全显示的基准时长，实际时长再乘以节奏缩放 _banner_pace。
-## 节奏由"上一次横幅是否已演完"判断——没演完就又换人说明切得快，本次动画相应缩短，
-## 避免"实际已轮到下一名玩家、横幅还停在上一名玩家"；不依赖绝对时间，固定帧率跑测试也不会脱节。
-const BANNER_FADE_BASE := 0.22
-const BANNER_HOLD_BASE := TURN_ENTRY_SECONDS + TURN_READ_SECONDS
-## 节奏缩放上下限：切得越快缩得越小（但不至于几乎看不见），节奏慢下来后逐步回到 1.0
-const BANNER_PACE_MIN := 0.35
-const BANNER_PACE_MAX := 1.0
 ## 战斗胜利播报：全屏遮罩的入场/确认节奏（UI 表现节奏，非规则数字）
 const ScoreReveal = preload("res://scripts/game_scene/battle_score_reveal.gd")
 const BROADCAST_OPEN_DELAY := 3.0       # 最后一人战斗阶段结束后等待再显示结算
@@ -102,8 +94,6 @@ const ROUND_SLIDE_SECONDS := 0.55
 const ROUND_DROP_RATIO := 1.15
 ## 轮次变更：被抽出的首位卡会越过顶栏叠进战区卷轴范围，用这个图层抬到卷轴之上（落位后归零）
 const ROUND_LIFTED_Z := 80
-## 棋盘动画 < 提示横幅 < 原生浏览器(100)：压过抽出的卡片，不越过浏览/日志/播报层。
-const BANNER_Z := 85
 
 
 ## 卷轴出牌区：所有比例都相对"卡高"，随可用区域与牌数动态求解，不写死某个牌数
@@ -197,7 +187,6 @@ var _hand_drawer_open := 0.0
 @onready var _seats: Control = $Seats
 @onready var _strips: Control = $Strips
 @onready var _hint: Control = $Hint
-@onready var _banner: Control = $Banner
 @onready var _self: Control = $Self
 @onready var _master: Control = $Master
 @onready var _hand: Control = $Hand
@@ -251,11 +240,6 @@ var _rival_anim_generation: int = 0
 var _rival_anim_busy: bool = false
 ## 换人金框尚未落位时，刷新不能提前亮起该玩家的卡片
 var _pending_rival_highlight_id: int = -1
-var _banner_actor_id: int = -1
-var _banner_initialized := false
-var _banner_tween: Tween
-## 横幅节奏缩放：上一次横幅没演完就又切人了就调小（动画缩短），演完了慢慢回到 1.0
-var _banner_pace: float = 1.0
 ## 旧专项夹具写入兼容；生产阶段判断只读共享 key，不回退本机下标。
 var _last_phase_index: int = -1
 var _shared_phase_key: Array = []
@@ -354,7 +338,6 @@ func _ready() -> void:
 		_network_presenter.refresh()
 		_update_board_return_controls()
 		_select_scroll(_default_area_index())
-		_bind_banner_layer()
 		_bind_effect_result_close()
 		_chat_panel = MatchChatPanel.new()
 		_chat_panel.attach(self, network_session)
@@ -370,10 +353,6 @@ func _ready() -> void:
 ## 行动横幅是提示层：它排在卷轴之前会被卷轴里的出牌区盖住（牌压住横幅头像）。
 ## 提到最后一位保证横幅在上，同时忽略鼠标，避免它吃掉底下的地图点击；
 ## z_index 要高过「轮次变更时被抽出抬到卷轴之上的卡」，否则平移时会被盖住。
-func _bind_banner_layer() -> void:
-	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	move_child(_banner, get_child_count() - 1)
-	_banner.z_index = BANNER_Z
 
 
 ## 效果结果弹窗的关闭按钮；联机与旧单机共用同一个关闭处理。
@@ -1480,61 +1459,12 @@ func _drop_first_to_tail(first_id: int, targets: Dictionary) -> void:
 	# 回到顶栏后撤销图层提升（测试会校验不留高图层）
 	first_card.z_index = 0
 
-func _set_banner_actor(id: int) -> void:
-	_banner.get_node("Avatar").show()
-	_bind_avatar(_banner.get_node("Avatar"), _header_img(id))
-	_set_text(_banner, "Text", "%s 的行动" % ("我方" if id == _local_player_id else _player_name(id)))
-
-## 按"上一次横幅是否已演完"调整节奏缩放：没演完就切换说明切得快，缩短本次动画；
-## 演完了才切换说明节奏从容，缩放逐步回到 1.0。
-func _banner_tick_pace(previous_still_running: bool) -> void:
-	_banner_pace = BANNER_PACE_MIN if previous_still_running else BANNER_PACE_MAX
-
-
-## 横幅淡入/淡出单段时长
-func _banner_fade_seconds() -> float:
-	return BANNER_FADE_BASE * _banner_pace
-
-
-## 横幅完全显示的保持时长
-func _banner_hold_seconds() -> float:
-	return BANNER_HOLD_BASE * _banner_pace
-
-
-## 横幅原位淡入淡出；交接动作由顶部整张玩家卡承担。
-## 行动者一切换就重设内容并从透明淡入，淡出时长按本次切人节奏伸缩：
-## 这样实际已经轮到下一名玩家时，屏幕上不会还挂着上一名玩家的横幅。
-func _show_banner_actor(id: int) -> void:
-	# 只有真正显示时才登记当前行动者，_bind_action_banner 的同键判断以此为准
-	_banner_initialized = true
-	_banner_actor_id = id
-	# 上一次横幅还没演完就又切人 → 说明切得快，本次动画相应缩短
-	_banner_tick_pace(_banner_tween != null and _banner_tween.is_running())
-	if _banner_tween != null:
-		_banner_tween.kill()
-	_set_banner_actor(id)
-	var fade := _banner_fade_seconds()
-	var hold := _banner_hold_seconds()
-	_banner.show()
-	_banner.modulate.a = 0.0
-	_banner_tween = _banner.create_tween()
-	_banner_tween.tween_property(_banner, "modulate:a", 1.0, fade)
-	_banner_tween.tween_interval(hold)
-	_banner_tween.tween_property(_banner, "modulate:a", 0.0, fade)
-	_banner_tween.tween_callback(_banner.hide)
-
-
 ## 会话是否声明了「这是本机单机局」；只读会话声明，不读规则状态
 func _is_local_solo() -> bool:
 	return network_session != null and bool(network_session.local_solo)
 
 func _finish_local_phase_banner() -> void:
 	_phase_anim_busy = false
-	var curr: int = GameProgress.current_player_id
-	if network_session != null:
-		curr = int(network_session.read_match().get("current_player", -1))
-	if curr >= 0:
-		_show_banner_actor(curr)
 
 ## 网络可直接调用的纯视觉动画，不访问本机规则，不冻结远端权威。
 func _play_phase_banner(phase_name: String, completed: Callable = Callable(), round_num: int = 0, is_climax: bool = false) -> void:
@@ -1833,6 +1763,8 @@ func _input(event: InputEvent) -> void:
 		return
 	var interactive_tutorial := get_node_or_null("InteractiveBattleGuide")
 	if interactive_tutorial != null and interactive_tutorial.has_method("handle_input") and interactive_tutorial.handle_input(event):
+		return
+	if _consume_hover_zoom_wheel(event):
 		return
 	_v2_enhancements.handle_input(self, event)
 	if _card_modification_history_input(event):
@@ -2153,57 +2085,18 @@ func _layout_scroll(strip: Control, openness: float) -> void:
 		_bind_flow_border(flow, strip.size)
 
 
-## ---------- 提示条 + 敌人行动横幅 ----------
+## ---------- 战区选择提示 ----------
 
 func _bind_hint() -> void:
-	var curr := GameProgress.current_player_id
-	var mine := curr == _local_player_id
-	(_hint.get_node("Bar") as ColorRect).color = get_theme_color("font_color", "Gold2") if mine or curr < 0 else get_theme_color("font_color", "Blood2")
-	var main_text := ""
-	var sub_text := ""
-	if curr < 0:
-		main_text = "对局已结束"
-	elif mine:
-		var area := _player_area(_local_player_id)
-		main_text = "轮到你行动 · %s阶段" % _phase_cn(_phase_name())
-		if area != null:
-			main_text += " · " + area._display_name
-	else:
-		main_text = "%s 正在行动" % _player_name(curr)
-		var area := _player_area(curr)
-		sub_text = "顺位 %d" % (EffectManager.get_player_order_index(curr) + 1)
-		if area != null:
-			sub_text += " · 位于 " + area._display_name
-		sub_text += " · 等待对方完成"
-	# 等待选位置：在提示条上常驻说明，不重复弹窗打扰
 	var pending_loc: Dictionary = _source.read_pending() if _source != null else {}
-	if pending_loc.get("kind") == "location_choice":
-		main_text = "请点击要选定的战区"
-		sub_text = preload("res://scripts/game_scene/native_choice_renderer.gd").location_text(pending_loc)
-	_set_text(_hint, "Main", main_text)
-	_set_text(_hint, "Sub", sub_text)
-	var choosing_location: bool = pending_loc.get("kind") == "location_choice"
-	SituationAndFlips.show_action_hint(_hint, [GameProgress.current_round, _phase_name(), curr, choosing_location], choosing_location)
-	_bind_action_banner(curr)
-
-
-func _bind_action_banner(curr: int) -> void:
-	_banner.position.x = (size.x - _banner.size.x) / 2
-	if _banner_initialized and curr == _banner_actor_id:
+	if pending_loc.get("kind") != "location_choice":
+		_hint.remove_meta("action_hint_key")
+		_hint.hide()
 		return
-	if curr < 0:
-		# 终局没有行动者：记下 -1（表示已处理）并收起，不反复清 tween
-		_banner_initialized = true
-		_banner_actor_id = curr
-		if _banner_tween != null:
-			_banner_tween.kill()
-		_banner.hide()
-		return
-	# 阶段横幅播放期间先不动行动横幅；播完由 _finish_local_phase_banner 补显示当前行动者。
-	# 这里不登记 _banner_actor_id：没真正显示就登记会让该行动者因「同键」被整段跳过。
-	if _phase_anim_busy:
-		return
-	_show_banner_actor(curr)
+	(_hint.get_node("Bar") as ColorRect).color = get_theme_color("font_color", "Gold2")
+	_set_text(_hint, "Main", "请点击要选定的战区")
+	_set_text(_hint, "Sub", preload("res://scripts/game_scene/native_choice_renderer.gd").location_text(pending_loc))
+	SituationAndFlips.show_action_hint(_hint, [pending_loc], true)
 
 
 ## ---------- 4/5 本方面板 ----------
@@ -3249,7 +3142,7 @@ func _check_game_over() -> void:
 		if player.get("is_victory", false):
 			winners.append(str(player.get("master", {}).get("name", player.get("player_name", ""))))
 	_say("对局结束" if winners.is_empty() else "对局结束 · 胜者 " + "、".join(winners))
-	if not is_instance_valid(_match_settlement) and int(view.get("observer", -1)) >= 0 and get_node_or_null("InteractiveBattleGuide") == null and (network_session == null or network_session.get("read_only_replay") != true):
+	if not is_instance_valid(_match_settlement) and int(view.get("observer", -1)) >= 0 and (network_session == null or network_session.get("read_only_replay") != true):
 		var layer := CanvasLayer.new()
 		layer.layer = 90
 		add_child(layer)
@@ -3284,6 +3177,7 @@ func _bind_pause_menu_controls() -> void:
 		_save_exit_ui = preload("res://scripts/game_scene/battle_io/battle_save_exit.gd").new()
 		$ModalLayer.add_child(_save_exit_ui)
 		_save_exit_ui.configure(self, network_session, _pause_menu)
+	AudioSettingsDialog.attach_to_pause_menu(_pause_menu)
 
 func _handle_escape() -> void:
 	if _save_exit_ui != null and _save_exit_ui.blocks_input():
@@ -4217,6 +4111,18 @@ func _zoom_hover_candidate() -> Control:
 	return null
 
 
+func _consume_hover_zoom_wheel(event: InputEvent) -> bool:
+	if not (event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]):
+		return false
+	if not _hover_zoom.is_visible_in_tree() or _native_modal_visible():
+		return false
+	CardZoomInteraction.zoom_with_wheel(_hover_zoom, event, get_viewport_rect())
+	if _hover_desc.visible and is_instance_valid(_hover_zoom_source) and _desc_source_id == _hover_zoom_source.get_instance_id():
+		_position_card_desc(_hover_zoom.get_global_rect())
+	get_viewport().set_input_as_handled()
+	return true
+
+
 func _on_hover_zoom_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		if is_instance_valid(_hover_zoom_source) and _show_desc_for(_hover_zoom_source):
@@ -4306,16 +4212,21 @@ func _show_desc_for(node: Control) -> bool:
 	_hover_desc.get_node("VBox/Body").visible = not desc.is_empty()
 	var vp := get_viewport_rect().size
 	_hover_desc.size = Vector2(minf(440.0, vp.x - 16.0), minf(320.0 if not desc.is_empty() else 56.0, vp.y - 16.0))
-	var extent := _hover_desc.size
 	var anchor := _hover_zoom.get_global_rect() if _hover_zoom.visible and node == _hover_zoom_source else node.get_global_rect()
+	_position_card_desc(anchor)
+	_hover_desc.show()
+	return true
+
+
+func _position_card_desc(anchor: Rect2) -> void:
+	var vp := get_viewport_rect().size
+	var extent := _hover_desc.size
 	var candidates := [Vector2(anchor.end.x + 12.0, anchor.position.y), Vector2(anchor.position.x - extent.x - 12.0, anchor.position.y), Vector2(anchor.position.x, anchor.end.y + 12.0), Vector2(anchor.position.x, anchor.position.y - extent.y - 12.0)]
 	for candidate: Vector2 in candidates:
 		var point := candidate.clamp(Vector2(8, 8), (vp - extent - Vector2(8, 8)).max(Vector2(8, 8)))
 		_hover_desc.global_position = point
 		if not Rect2(point, extent).intersects(anchor):
 			break
-	_hover_desc.show()
-	return true
 
 func _object_shown_name(obj) -> String:
 	if obj == null:

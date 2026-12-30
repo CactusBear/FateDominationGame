@@ -26,6 +26,8 @@ var _read_card := false
 var _saw_hand_face := false
 var _help_open := false
 var _last_blocking := false
+var _reading_tip: Dictionary = {}
+var _reading_until_ms := 0
 
 func setup(owner: Control, reference_panel: Control = null) -> void:
 	board = owner
@@ -178,6 +180,9 @@ func _refresh() -> void:
 	_handle_turn_actions(view, kind)
 
 func _has_obstruction() -> bool:
+	var settlement := board.get("_match_settlement") as Control
+	if is_instance_valid(settlement) and settlement.is_visible_in_tree():
+		return true
 	for path in OBSTRUCTIONS:
 		var node := board.get_node_or_null(path) as Control
 		if node != null and node.is_visible_in_tree():
@@ -223,7 +228,7 @@ func _handle_turn_actions(view: Dictionary, zoom_kind: String) -> void:
 				pass_intro.append(zoom_rect)
 				title = "《%s》 · 绿阵看费用，剑徽看基本威力" % slot.get_meta("zoom_title")
 				text = TutorialDiagrams.SKILL if zoom_kind == "skill" else "左上角是属性。对照局势和事件，看这张牌能否获得威力加成。"
-				text += "\n移到大图上右键看说明。若用快捷键放大，请继续按住 {zoom_key}。"
+				text += "\n大图打开后，直接向上滚放大、向下滚缩小。移到大图上右键看说明。若用快捷键打开，请继续按住 {zoom_key}。"
 			_commit_step("intro_cards", {
 				"badge": "前哨 · 先看牌", "title": title, "body": text,
 				"focus_rects": hand_rects, "lit_rects": lit_intro, "pass_rects": pass_intro,
@@ -335,8 +340,18 @@ func _commit_step(id: String, payload: Dictionary, strict_lock: bool) -> void:
 	_step_id = id
 	_last_blocking = strict_lock
 	if payload.is_empty():
-		_overlay.clear_step()
+		if Time.get_ticks_msec() < _reading_until_ms:
+			_overlay.configure_step(_reading_tip)
+		else:
+			_reading_tip.clear()
+			_overlay.clear_step()
 	else:
+		var body := str(payload.get("body", ""))
+		var title := str(payload.get("title", ""))
+		if body != _reading_tip.get("body", "") or title != _reading_tip.get("title", ""):
+			_reading_tip = {"badge": payload.get("badge", ""), "title": title, "body": body, "dim": false, "anchor": "bottom", "passive": true}
+			var seconds := clampf(body.length() / 9.0, 0.0, 16.0) if body.length() >= 45 else 0.0
+			_reading_until_ms = Time.get_ticks_msec() + int(seconds * 1000.0)
 		_overlay.configure_step(payload)
 
 func _track_operation(view: Dictionary) -> void:

@@ -8,6 +8,33 @@ const ZoomKeys = preload("res://scripts/game_scene/card_zoom_keys.gd")
 const ZoomProgress = preload("res://scripts/game_scene/card_zoom_progress.gd")
 const OPENING_PROGRESS := "CardZoomOpeningProgress"
 const CLOSING_PROGRESS := "CardZoomClosingProgress"
+const WHEEL_ZOOM_STEP := 1.15
+const WHEEL_ZOOM_MIN := 0.6
+const WHEEL_ZOOM_MAX := 2.0
+const WHEEL_ZOOM_MARGIN := Vector2(8.0, 8.0)
+
+
+static func zoom_with_wheel(panel: Control, event: InputEventMouseButton, viewport_rect: Rect2) -> void:
+	var base_size: Vector2 = panel.get_meta("wheel_zoom_base_size", panel.size)
+	if base_size.x <= 0.0 or base_size.y <= 0.0:
+		return
+	var available := viewport_rect.size - WHEEL_ZOOM_MARGIN * 2.0
+	var max_zoom := minf(WHEEL_ZOOM_MAX, minf(available.x / base_size.x, available.y / base_size.y))
+	if max_zoom <= 0.0:
+		return
+	var direction := 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0
+	var current_zoom := panel.size.y / base_size.y
+	var steps := event.factor if event.factor > 0.0 else 1.0
+	var target_zoom := clampf(current_zoom * pow(WHEEL_ZOOM_STEP, direction * steps), minf(WHEEL_ZOOM_MIN, max_zoom), max_zoom)
+	var local_pointer := panel.get_global_transform_with_canvas().affine_inverse() * event.position
+	if not Rect2(Vector2.ZERO, panel.size).has_point(local_pointer):
+		local_pointer = panel.size * 0.5
+	var pointer_ratio := local_pointer / panel.size
+	var pointer := panel.global_position + local_pointer
+	panel.size = base_size * target_zoom
+	var lower := viewport_rect.position + WHEEL_ZOOM_MARGIN
+	var upper := (viewport_rect.end - WHEEL_ZOOM_MARGIN - panel.size).max(lower)
+	panel.global_position = (pointer - pointer_ratio * panel.size).clamp(lower, upper)
 
 
 static func toggle_click_zoom(board, node: Control) -> bool:

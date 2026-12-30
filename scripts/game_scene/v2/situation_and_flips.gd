@@ -290,6 +290,7 @@ static func show_zoom_in_left_red_circle(board: Control, card: Control) -> void:
 		width = max_w
 		height = width / maxf(0.01, ratio)
 	hz.size = Vector2(width, height)
+	hz.set_meta("wheel_zoom_base_size", hz.size)
 	var left_x := clampf(target_center.x - width * 0.5, 244.0, maxf(244.0, vp.x - width - 32.0))
 	var right_x := clampf(vp.x - left_x - width, 32.0, maxf(32.0, vp.x - width - 320.0))
 	var card_on_left := card.get_global_rect().get_center().x < vp.x * 0.5

@@ -31,9 +31,6 @@ func _init(target: Control, source) -> void:
 	board.get_node("Top/Center/NightLabel").text = "等待主机视图"
 	board.get_node("Top/Center/RoundLabel").text = ""
 	board._clear(board.get_node("Top/Center/Phases"))
-	board.get_node("Banner").show()
-	board.get_node("Banner/Text").text = "等待主机视图"
-	board.get_node("Banner/Avatar").hide()
 	board.get_node("Ops/PlayButton").pressed.connect(board._confirm_held_cards)
 
 	_guard = preload("res://scripts/net/ui/v2_view_guard.gd").new(self)
@@ -203,14 +200,10 @@ func refresh() -> void:
 	board._bind_shared_phase_view(view)
 	show_game_over(view)
 	var mine: Dictionary = {}
-	var actor: Dictionary = {}
 	for player in view.players:
 		if player.id == view.observer:
 			mine = player
-		if player.id == view.current_player:
-			actor = player
 	board._local_player_id = int(view.observer)
-	board._bind_action_banner(-1 if view.game_over else int(view.current_player))
 	board._bind_rivals()
 	board._bind_residue_piles()
 	_mine = mine
@@ -232,7 +225,7 @@ func refresh() -> void:
 		return
 	board._bind_self()
 
-	_bind_action_hint(view, actor)
+	_bind_location_choice()
 	_bind_hand()
 	_refresh_selection_feedback()
 
@@ -249,20 +242,7 @@ func _refresh_selection_feedback() -> void:
 		self_power_changed.emit()
 
 
-func _bind_action_hint(view: Dictionary, actor: Dictionary) -> void:
-	var hint: Control = board.get_node("Hint")
-	var area_name: String = ""
-	for area in view.get("areas", []):
-		for location in area.locations:
-			if location.id == actor.get("location", -1):
-				area_name = area.name
-	var actor_name := str(actor.get("master", {}).get("name", actor.get("player_name", "玩家")))
-	var text: String = "对局已结束" if view.game_over else ("轮到你行动" if actor.get("id", -1) == view.observer else actor_name + " 正在行动")
-	if not view.game_over:
-		text += " · " + board._phase_cn(view.phase) + "阶段" + (" · " + area_name if not area_name.is_empty() else "")
-	board._set_text(hint, "Main", text)
-	board._set_text(hint, "Sub", "")
-	preload("res://scripts/game_scene/v2/situation_and_flips.gd").show_action_hint(hint, [view.round, view.phase, view.current_player, view.game_over])
+func _bind_location_choice() -> void:
 	var pending: Dictionary = session.read_pending()
 	if pending.get("kind") == "location_choice":
 		preload("res://scripts/game_scene/native_choice_renderer.gd").location(board,pending,pending.allow_cancel,board.get_node("NetworkChoices/Panel")._cancel)

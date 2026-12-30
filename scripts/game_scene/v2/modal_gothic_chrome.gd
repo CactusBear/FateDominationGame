@@ -61,7 +61,17 @@ static func apply_panel_chrome(panel: Control) -> void:
 	sb.shadow_offset = Vector2(0, 12)
 	panel.add_theme_stylebox_override("panel", sb)
 
-	var inner := panel.get_node_or_null("_GothicInnerFrame") as Panel
+	var decorations := panel
+	if panel is PanelContainer:
+		decorations = panel.get_node_or_null("_GothicDecorations") as Control
+		if decorations == null:
+			# 容器只拉伸装饰层，细线和角标由装饰层内的锚点定位。
+			decorations = Control.new()
+			decorations.name = "_GothicDecorations"
+			decorations.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			panel.add_child(decorations)
+			panel.move_child(decorations, 0)
+	var inner := decorations.get_node_or_null("_GothicInnerFrame") as Panel
 	if inner == null:
 		inner = Panel.new()
 		inner.name = "_GothicInnerFrame"
@@ -71,15 +81,15 @@ static func apply_panel_chrome(panel: Control) -> void:
 		isb.border_color = GOLD_SOFT
 		isb.set_border_width_all(1)
 		inner.add_theme_stylebox_override("panel", isb)
-		panel.add_child(inner)
-		panel.move_child(inner, 0)
+		decorations.add_child(inner)
+		decorations.move_child(inner, 0)
 	inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	inner.offset_left = 7.0
 	inner.offset_top = 7.0
 	inner.offset_right = -7.0
 	inner.offset_bottom = -7.0
-	_ensure_corner_ticks(panel)
-	_ensure_top_accent(panel)
+	_ensure_corner_ticks(decorations)
+	_ensure_top_accent(decorations)
 
 
 static func _ensure_top_accent(panel: Control) -> void:

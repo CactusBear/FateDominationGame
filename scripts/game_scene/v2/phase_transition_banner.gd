@@ -15,6 +15,7 @@ const SHEEN_FADE_IN := 0.20
 const SHEEN_FADE_OUT := 0.24
 const BAND_HEIGHT := 156.0
 const CANVAS_LAYER := 100
+const SERIF_FONT := preload("res://assets/fonts/battle_cn_serif.tres")
 
 const PHASE_PALETTES := {
 	"prepare": {
@@ -186,10 +187,7 @@ func play(board: Control, phase_key: String, phase_cn: String, round_num: int, i
 func _ensure_nodes(board: Control) -> void:
 	if _root != null and is_instance_valid(_root):
 		return
-	var cn_font: Font = null
-	var banner_text := board.get_node_or_null("Banner/Text") as Label
-	if banner_text != null:
-		cn_font = banner_text.get_theme_font("font")
+	var cn_font: Font = SERIF_FONT
 
 	var layer := CanvasLayer.new()
 	layer.name = "PhaseBannerLayer"

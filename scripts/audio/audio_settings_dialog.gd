@@ -58,7 +58,7 @@ static func open(host: Node, shade_close_sfx: String = SfxIds.UI_BACK_SFX) -> Au
 	return dialog
 
 
-## 零增容注入战板暂停菜单：在 PauseMenu/Box 内插入「音频设置」按钮并自动适配面板高度。
+## 在战板暂停菜单插入设置入口并适配面板高度。
 static func attach_to_pause_menu(pause_menu: Control) -> Button:
 	if pause_menu == null or not is_instance_valid(pause_menu):
 		return null
@@ -70,7 +70,7 @@ static func attach_to_pause_menu(pause_menu: Control) -> Button:
 		return existing
 	var btn := Button.new()
 	btn.name = "BtnAudioSettings"
-	btn.text = "音频设置"
+	btn.text = "设置"
 	btn.custom_minimum_size = Vector2(0, 44)
 	btn.theme_type_variation = &"GhostButton"
 	var ref_btn := box.get_node_or_null("BtnMainMenu") as Button
@@ -86,8 +86,7 @@ static func attach_to_pause_menu(pause_menu: Control) -> Button:
 	btn.pressed.connect(func() -> void:
 		AudioSettingsDialog.open(pause_menu)
 	)
-	if not pause_menu.visibility_changed.is_connected(_on_pause_menu_visibility_changed):
-		pause_menu.visibility_changed.connect(_on_pause_menu_visibility_changed.bind(pause_menu))
+	pause_menu.visibility_changed.connect(_on_pause_menu_visibility_changed.bind(pause_menu))
 	return btn
 
 
