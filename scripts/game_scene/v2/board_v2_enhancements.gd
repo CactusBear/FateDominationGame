@@ -17,6 +17,7 @@ var _piece_anim = PieceDeployAnim.new()
 var _phase_banner = PhaseTransitionBanner.new()
 var _reveal = preload("res://scripts/game_scene/v2/situation_reveal.gd").new()
 var _card_play_anim = CardPlayAnim.new()
+var _card_transfer = preload("res://scripts/game_scene/v2/card_transfer_anim.gd").new()
 
 
 func situation_edge(board: Control) -> float:
@@ -52,6 +53,7 @@ func handle_input(board: Control, event: InputEvent) -> void:
 func update_process(board: Control, delta: float) -> void:
 	var modal_open: bool = board._native_modal_visible()
 	var view: Dictionary = board._source.read_view() if board._source != null else {}
+	_card_transfer.sync(board, view)
 	_reveal.sync(board, view, delta, modal_open or board._is_paused() or _phase_banner.is_visible())
 	_update_situation_drawer(board, delta, modal_open)
 	_update_master_swap_anim(board, delta, modal_open)
@@ -62,8 +64,6 @@ func revealing_situation() -> bool:
 
 
 func sync_overlays(board: Control) -> void:
-	if board._master != null and board._master.visible:
-		board._master.hide()
 	SelfAndRivalsLayout.sync_self_master_and_skills(board)
 
 

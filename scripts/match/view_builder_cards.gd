@@ -1,6 +1,7 @@
 extends RefCounted
 
 const CardDescFormatter := preload("res://scripts/ui/text/card_desc_text.gd")
+const CardActiveFace := preload("res://scripts/match/card_active_face.gd")
 
 
 static func number(value) -> float:
@@ -15,6 +16,17 @@ static func choice_cards(ids, source: Array, observer: int) -> Array:
 			continue
 		result.append(card_view(ids, card, _choice_owned(data, card)))
 	return result
+
+
+static func choice_face_visible(card: BaseCard, observer: int) -> bool:
+	var data: Dictionary = GameData.player_data_library.get(observer, {})
+	return visible_face(card, _choice_owned(data, card))
+
+
+static func visible_face(card: BaseCard, own: bool, private_faces: bool = false) -> bool:
+	if card is BaseSkill and not card._is_awakened:
+		return false
+	return card_face_visible(card, own, publicly_identifiable(card)) and not (private_faces and not own)
 
 
 static func _choice_owned(data: Dictionary, card: BaseCard) -> bool:
@@ -51,15 +63,18 @@ static func card_view(ids, card, own: bool, observer: int = -1, private_faces: b
 	if card == null: return {}
 	var concealed: bool = card._is_concealed
 	var revealed: bool = bool(card.get("_is_revealed"))
-	var visible: bool = card_face_visible(card, own, publicly_identifiable(card)) and not (private_faces and not own)
-	if card is BaseSkill and not card._is_awakened:
-		visible = false
+	var visible: bool = visible_face(card, own, private_faces)
 	var result := {"id": ids.id_for(card), "concealed": concealed, "visible": visible, "revealed": revealed, "back_image": str(card._card_back_img)}
 	if visible:
-		result["name"] = card.get_shown_name()
+		var active_face := CardActiveFace.resolve(card) if card is BaseCard else {}
+		result["name"] = str(active_face["name"]) if not active_face.is_empty() and not str(active_face.get("name", "")).is_empty() else card.get_shown_name()
 		result["zoom_kind"] = card.get_zoom_kind()
-		result["description"] = CardDescFormatter.card_desc(card) if own else public_description(card)
-		result["image"] = str(card._card_img)
+		if not active_face.is_empty() and not (active_face.get("notes", []) as Array).is_empty():
+			result["description"] = "\n".join(PackedStringArray(active_face["notes"]))
+		else:
+			result["description"] = CardDescFormatter.card_desc(card) if own else public_description(card)
+		var active_img := str(active_face.get("image", "")) if not active_face.is_empty() else ""
+		result["image"] = active_img if not active_img.is_empty() else str(card._card_img)
 		result["kind"] = "skill" if card is BaseSkill else ("attack" if card is BaseAttack else "card")
 		result["cost"] = number(card.get("_cost"))
 		result["power"] = number(card.get("_power"))

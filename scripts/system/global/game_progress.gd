@@ -782,8 +782,10 @@ func end_current_player_action(source_context:Variant = null, automatic: bool = 
 	next_player_in_phase(context)
 	var accepted := _progress_context_valid(context) and not _battle_result_refuses_tail()
 	if accepted and automatic:
-		EffectManager.push_message("当前阶段没有可执行动作，已自动结束。", actor)
+		EffectManager.push_message(AUTO_END_NOTICE, actor)
 	return accepted
+
+const AUTO_END_NOTICE := "当前阶段没有可执行动作，已自动结束。"
 
 ## 与真实推进入口共用完成条件；仅查询，不记日志、不派发时点或提示。
 func can_end_current_player_action(payment: Dictionary = {}) -> bool:
@@ -800,14 +802,7 @@ func action_completion_block_reason(player_id: int, payment: Dictionary = {}) ->
 	if is_phase_for(player_id, "outpost") and GameDataManager.find_player_data(player_id).get("location") == null:
 		return "尚未完成前哨部署"
 	if is_phase_for(player_id, "action"):
-		#旧默认玩家没有行动声明及可出牌，原因为空；不调用会按需建玩家的常规出牌查询。
-		if not GameData.player_data_library.has(player_id):
-			return ""
-		var reason := ActionRules.block_reason(player_id)
-		if reason != "":
-			return reason
-		if not RegularPlay.can_end(player_id, payment):
-			return "尚未满足常规出牌最低要求"
+		return ActionRules.completion_block_reason(player_id, payment)
 	return ""
 
 

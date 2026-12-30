@@ -189,7 +189,7 @@ func _has_obstruction() -> bool:
 			return true
 		for dlg_prop in ["_leave_prompt", "_force_prompt"]:
 			var dlg = save_exit_ui.get(dlg_prop)
-			if is_instance_valid(dlg) and dlg is Window and dlg.visible:
+			if is_instance_valid(dlg) and dlg is CanvasItem and dlg.visible:
 				return true
 	var save_layer := board.get_node_or_null("SaveExitLayer") as CanvasLayer
 	if save_layer != null:
@@ -223,7 +223,7 @@ func _handle_turn_actions(view: Dictionary, zoom_kind: String) -> void:
 				pass_intro.append(zoom_rect)
 				title = "《%s》 · 绿阵看费用，剑徽看基本威力" % slot.get_meta("zoom_title")
 				text = TutorialDiagrams.SKILL if zoom_kind == "skill" else "左上角是属性。对照局势和事件，看这张牌能否获得威力加成。"
-				text += "\n松开 {zoom_key}，右键点大图看说明。移开鼠标后去部署。"
+				text += "\n移到大图上右键看说明。若用快捷键放大，请继续按住 {zoom_key}。"
 			_commit_step("intro_cards", {
 				"badge": "前哨 · 先看牌", "title": title, "body": text,
 				"focus_rects": hand_rects, "lit_rects": lit_intro, "pass_rects": pass_intro,

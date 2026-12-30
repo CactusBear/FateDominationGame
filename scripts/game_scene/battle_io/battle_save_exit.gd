@@ -16,14 +16,14 @@ var _no:Button
 var _cancel:Button
 var _dismiss:Button
 var _force_leave:Button
-var _force_prompt:ConfirmationDialog
+var _force_prompt:Control
 var _force_quit := false
 var _confirmed_target_quit := false
 const WAIT_LIMIT := 15.0
 var _waiting_for_vote := false
 var _wait_key := ""
 var _wait_seconds := 0.0
-var _leave_prompt:ConfirmationDialog
+var _leave_prompt:Control
 var _skip_save:Button
 var _quit_after_vote := false
 var _prompt_quit := false
@@ -44,8 +44,11 @@ var _leaving:bool = false
 var _last_notice:String = ""
 var _dismissed:String = ""
 const CloseGuard = preload("res://scripts/system/global/window_close_guard.gd")
+const Modals = preload("res://scripts/game_scene/battle_io/battle_save_exit_modals.gd")
 var _owner_force = preload("res://scripts/game_scene/battle_io/battle_owner_force_exit_ui.gd").new()
 var _attempted_vote:String = ""
+var _force_prompt_ui:Dictionary = {}
+var _leave_prompt_ui:Dictionary = {}
 
 func _enter_tree() -> void:
 	CloseGuard.acquire(get_tree(), self)
@@ -76,48 +79,16 @@ func configure(board:Control, session, menu:Control) -> void:
 	_overlay_layer.name = "SaveExitLayer"
 	_overlay_layer.layer = 120
 	board.add_child(_overlay_layer)
-	_overlay = Control.new()
-	_overlay.name = "Overlay"
-	_overlay.theme = board.theme
-	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_overlay_layer.add_child(_overlay)
-	var shade := ColorRect.new()
-	shade.color = Color(0, 0, 0, 0.65)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_overlay.add_child(shade)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_overlay.add_child(center)
-	var panel := PanelContainer.new()
-	var panel_sb := board.theme.get_stylebox("panel", "GoldPanel") if board.theme != null else null
-	if panel_sb != null:
-		panel.add_theme_stylebox_override("panel", panel_sb)
-	panel.custom_minimum_size = Vector2(560, 220)
-	center.add_child(panel)
-	var margin := MarginContainer.new()
-	for key in ["margin_left", "margin_right", "margin_top", "margin_bottom"]: margin.add_theme_constant_override(key, 24)
-	panel.add_child(margin)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 18)
-	margin.add_child(box)
-	_label = Label.new()
-	_label.custom_minimum_size.x = 510
-	_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_label)
-	var buttons := HBoxContainer.new()
-	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(buttons)
-	_yes = _button(buttons, "同意", _answer.bind(true))
-	_no = _button(buttons, "拒绝", _answer.bind(false))
-	_cancel = _button(buttons, "取消投票", _send_cancel)
-	_dismiss = _button(buttons, "知道了", _dismiss_notice)
-	_force_leave = _button(buttons, "强制离开", _offer_force_leave)
-	_force_prompt = ConfirmationDialog.new()
-	_overlay_layer.add_child(_force_prompt)
-	_force_prompt.cancel_button_text = "取消"
-	_force_prompt.confirmed.connect(_force_leave_now)
+	var vote_ui := Modals.create_vote_overlay(_overlay_layer, board, _answer.bind(true), _answer.bind(false), _send_cancel, _dismiss_notice, _offer_force_leave)
+	_overlay = vote_ui.overlay
+	_label = vote_ui.label
+	_yes = vote_ui.yes
+	_no = vote_ui.no
+	_cancel = vote_ui.cancel
+	_dismiss = vote_ui.dismiss
+	_force_leave = vote_ui.force_leave
+	_force_prompt_ui = Modals.create_confirm_modal(_overlay_layer, board, "ForcePrompt", "取消", _force_leave_now)
+	_force_prompt = _force_prompt_ui.root
 	var wait_row := board.get_node_or_null("NetworkChoices/ConnectionWait/Margin/Row")
 	if wait_row != null:
 		var leave_button := _button(wait_row, "返回主菜单", _ask_leave.bind(false))
@@ -134,13 +105,9 @@ func configure(board:Control, session, menu:Control) -> void:
 	_menu_hint.text = SAVE_HINT
 	_set_overlay_visible(false)
 	_force_leave.hide()
-	_leave_prompt = ConfirmationDialog.new()
-	_overlay_layer.add_child(_leave_prompt)
-	_leave_prompt.cancel_button_text = "继续游戏"
-	_skip_save = _leave_prompt.add_button("不保存并离开", true, "leave_unsaved")
-	_leave_prompt.confirmed.connect(_leave_choice.bind(true))
-	_leave_prompt.custom_action.connect(func(action:StringName):
-		if action == &"leave_unsaved": _leave_choice(false))
+	_leave_prompt_ui = Modals.create_confirm_modal(_overlay_layer, board, "LeavePrompt", "继续游戏", _leave_choice.bind(true), "不保存并离开", _leave_choice.bind(false))
+	_leave_prompt = _leave_prompt_ui.root
+	_skip_save = _leave_prompt_ui.custom
 	menu.get_node("Box/BtnMainMenu").pressed.connect(_ask_leave.bind(false))
 	menu.get_node("Box/BtnQuit").pressed.connect(_ask_leave.bind(true))
 	_owner_force.attach_to_battle_menu(self, board, session, menu, _overlay_layer)
@@ -148,6 +115,16 @@ func configure(board:Control, session, menu:Control) -> void:
 	session.request_rejected.connect(_leave_request_rejected)
 	session.request_associations_invalidated.connect(_leave_requests_invalidated)
 	visibility_changed.connect(_raise_when_shown)
+
+func _input(event:InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE):
+		return
+	if is_instance_valid(_force_prompt) and _force_prompt.visible:
+		_force_prompt.hide()
+		get_viewport().set_input_as_handled()
+	elif is_instance_valid(_leave_prompt) and _leave_prompt.visible:
+		_leave_prompt.hide()
+		get_viewport().set_input_as_handled()
 
 func _leave_request_rejected(seq:int, reason:String) -> void:
 	_leave_request_completed(seq, false, reason)
@@ -185,28 +162,29 @@ func _ask_leave(quit_app:bool) -> void:
 		return
 	_prompt_role = _leave_role(session)
 	_prompt_quit = quit_app
-	_leave_prompt.title = "退出游戏" if quit_app else "返回主菜单"
+	_leave_prompt_ui.title.text = "退出游戏" if quit_app else "返回主菜单"
 	_skip_save.visible = _prompt_role != "guest"
 	_skip_save.disabled = not vote.get("can_leave_unsaved", vote.get("can_discard", false))
 	_skip_save.text = "发起不保存离开投票" if _prompt_role == "owner" else "不保存并离开"
-	_leave_prompt.get_ok_button().disabled = _prompt_role != "guest" and not vote.get("can_start", false)
-	if _leave_prompt.get_ok_button().disabled and _skip_save.disabled:
+	var ok_btn:Button = _leave_prompt_ui.ok
+	ok_btn.disabled = _prompt_role != "guest" and not vote.get("can_start", false)
+	if ok_btn.disabled and _skip_save.disabled:
 		_confirm_force(quit_app, "当前无法发起离开请求。")
 		return
-	_leave_prompt.ok_button_text = "保存并离开"
+	ok_btn.text = "保存并离开"
 	match _prompt_role:
 		"guest":
-			_leave_prompt.ok_button_text = "离开对局"
-			_leave_prompt.dialog_text = "只断开你自己的连接，不保存或删除房间的存档。"
+			ok_btn.text = "离开对局"
+			_leave_prompt_ui.body.text = "只断开你自己的连接，不保存或删除房间的存档。"
 		"owner":
-			_leave_prompt.ok_button_text = "发起保存退出投票"
-			_leave_prompt.dialog_text = "是否保存当前进展？不保存将放弃本次工作档，之前保留的存档不变。两种操作都须全体参战玩家同意。"
+			ok_btn.text = "发起保存退出投票"
+			_leave_prompt_ui.body.text = "是否保存当前进展？不保存将放弃本次工作档，之前保留的存档不变。两种操作都须全体参战玩家同意。"
 		"solo":
-			_leave_prompt.dialog_text = "要保存当前进度吗？不保存将放弃本次未保存的进展，之前的存档不会删除。"
+			_leave_prompt_ui.body.text = "要保存当前进度吗？不保存将放弃本次未保存的进展，之前的存档不会删除。"
 	if _prompt_role != "guest" and not _skip_save.disabled and not vote.get("can_discard", false):
-		_leave_prompt.dialog_text = "不保存离开会保留工作档，但无法保证本次进展能续玩。此前保留的存档不变。"
-		if _prompt_role == "owner": _leave_prompt.dialog_text += "两种操作都须全体参战玩家同意。"
-	_leave_prompt.popup_centered()
+		_leave_prompt_ui.body.text = "不保存离开会保留工作档，但无法保证本次进展能续玩。此前保留的存档不变。"
+		if _prompt_role == "owner": _leave_prompt_ui.body.text += "两种操作都须全体参战玩家同意。"
+	_leave_prompt.show()
 
 func _leave_choice(save:bool) -> void:
 	_leave_prompt.hide()
@@ -266,7 +244,7 @@ func _button(parent:Node, text:String, callback:Callable) -> Button:
 	return button
 
 func blocks_input() -> bool:
-	return visible
+	return visible or (is_instance_valid(_leave_prompt) and _leave_prompt.visible) or (is_instance_valid(_force_prompt) and _force_prompt.visible)
 
 func _send_start() -> void:
 	_quit_after_vote = false
@@ -327,11 +305,12 @@ func _offer_force_leave() -> void:
 
 func _confirm_force(quit_app:bool, reason:String) -> void:
 	_leave_prompt.hide()
-	_force_prompt.title = "强制退出游戏" if quit_app else "强制返回主菜单"
-	_force_prompt.ok_button_text = _force_prompt.title
-	_force_prompt.dialog_text = reason + "\n只离开本机，未保存进度可能丢失；若本机托管房间，其他玩家将断线。"
+	var force_title := "强制退出游戏" if quit_app else "强制返回主菜单"
+	_force_prompt_ui.title.text = force_title
+	_force_prompt_ui.ok.text = force_title
+	_force_prompt_ui.body.text = reason + "\n只离开本机，未保存进度可能丢失；若本机托管房间，其他玩家将断线。"
 	_confirmed_target_quit = quit_app
-	_force_prompt.popup_centered()
+	_force_prompt.show()
 
 func _force_leave_now() -> void:
 	_quit_after_vote = _confirmed_target_quit

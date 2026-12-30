@@ -68,20 +68,11 @@ static func _refit_after_frames(board: Control, panel: Control, token: int, tree
 		fit_confirmation_panel(board, panel)
 
 
-static func fit_card_select_panel(board: Control, panel: Control) -> void:
+static func fit_card_select_panel(board: Control, panel: Control, card_count: int = 0) -> Vector2:
 	if not is_instance_valid(panel):
-		return
-	var vp := board.get_viewport_rect()
-	var target_w := minf(CARD_SELECT_DEFAULT_WIDTH, maxf(480.0, vp.size.x - EDGE_MARGIN * 2.0))
-	var target_h := minf(CARD_SELECT_DEFAULT_HEIGHT, maxf(360.0, vp.size.y - EDGE_MARGIN * 2.0))
-	var scroll := panel.get_node_or_null("Box/CardScroll") as Control
-	if scroll != null:
-		scroll.custom_minimum_size = Vector2(
-			minf(1140.0, maxf(CARD_SELECT_MIN_SCROLL_WIDTH, target_w - 60.0)),
-			minf(360.0, maxf(CARD_SELECT_MIN_SCROLL_HEIGHT, target_h - 160.0))
-		)
-	panel.size = Vector2(target_w, target_h)
-	center_in_viewport(board, panel)
+		return Vector2(182.0, 254.0)
+	var style_helper = preload("res://scripts/game_scene/v2/card_select_modal_style.gd")
+	return style_helper.fit_panel_for_cards(board, panel, card_count)
 
 
 static func fit_effect_result_panel(board: Control, panel: Control) -> void:

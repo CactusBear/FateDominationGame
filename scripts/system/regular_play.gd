@@ -75,7 +75,7 @@ static func _begin_group(id:int, cards:Array, hidden_flags:Array, finish:Callabl
 	return {"id":id, "cards":cards.duplicate(), "hidden":hidden_flags.duplicate(), "phase":"extras", "index":0,
 		"context":context, "finish":finish.bind(context) if finish.is_valid() else Callable(), "allow_magic_overdraft":allow_magic_overdraft, "undo_mark":undo_mark, "transaction_id":transaction_id, "transactions":EffectManager.capture_transaction_state()}
 
-static func _reject_group(state:Dictionary, message:String = "魔力不足，已取消本次出牌") -> void:
+static func _reject_group(state:Dictionary, message:String = "魔力不足，已取消本次出牌", outcome: StringName = &"rejected") -> void:
 	if not _context_is_current(state.context):
 		_discard_group(state)
 		return
@@ -85,19 +85,24 @@ static func _reject_group(state:Dictionary, message:String = "魔力不足，已
 	var undo = preload("res://scripts/match/replay_undo_slot.gd").active()
 	var undone:Dictionary = undo.undo(int(state.undo_mark)) if undo != null else {"ok": false}
 	if not bool(undone.get("ok", false)) or not EffectManager.restore_transaction_state(state.transactions):
+		state["submission_outcome"] = &"fault"
 		_release_undo(state)
 		EffectManager.mark_guard_audit_failed(EffectManager.active_transaction_root())
 		return
+	state["submission_outcome"] = outcome
 	EffectManager.push_message(message, state.id)
 
 #一次性提交已经确认的整组常规出牌。先完整校验，校验通过才开始产生副作用；
 #玩家在确认前的选择只存在 UI 暂存里，因此撤销不需要反向补魔力/回滚效果。
-static func submit_group(id:int, cards:Array, hidden_flags:Array, allow_magic_overdraft:bool = false, source:Variant = null) -> bool:
+static func submit_group(id:int, cards:Array, hidden_flags:Array, allow_magic_overdraft:bool = false, source:Variant = null, receipt:Dictionary = {}) -> bool:
+	receipt["outcome"] = &"stale"
 	if not SessionGeneration.validate_context(source).ok: return false
 	if !can_submit_group(id, cards, hidden_flags, allow_magic_overdraft, payment_quote(id, source)):
+		receipt["outcome"] = &"rejected"
 		return false
 	var state:Dictionary = _begin_group(id, cards, hidden_flags, Callable(), allow_magic_overdraft, source)
 	if state.is_empty():
+		receipt["outcome"] = &"fault"
 		return false
 	var d:Dictionary = GameDataManager.get_player_data(id)
 	if GameLog.query({"type":"regular_play_start", "actor":id}, 0).is_empty():
@@ -126,11 +131,18 @@ static func submit_group(id:int, cards:Array, hidden_flags:Array, allow_magic_ov
 			if not ReleaseTrueName.is_released(id):
 				var released = preload("res://scripts/system/operation_router.gd").exec_registered("release_true_name", [id, ReleaseTrueName.DEFAULT_SHOWN_AREAS, state.context.source], state.context.source)
 				if typeof(released) != TYPE_BOOL or not released:
-					_reject_group(state, "真名解放被拒绝，已取消本次出牌")
+					_reject_group(state, "真名解放被拒绝，已取消本次出牌", &"fault")
+					receipt["outcome"] = state.get("submission_outcome", &"stale")
 					return false
 			break
 	if not EffectManager.defer_until_runtime_guard_complete(Callable(RegularPlay, "_resume_group").bind(state), state.context.source):
 		_resume_group(state)
+	if state.phase == "done":
+		receipt["outcome"] = &"completed"
+	elif state.phase == "rejected":
+		receipt["outcome"] = state.get("submission_outcome", &"stale")
+	else:
+		receipt["outcome"] = &"pending"
 	return state.phase != "rejected"
 
 #阶段游标在派发前前移；恢复不重新派发已进入的时点，也不重复扣费入场。
@@ -195,7 +207,7 @@ static func _resume_group(state:Dictionary) -> void:
 				state.phase = "reveal"
 				var applied = preload("res://scripts/system/operation_router.gd").exec_registered("apply_card_keywords", [cards[state.index], id, state.context.source], state.context.source)
 				if typeof(applied) != TYPE_BOOL or not applied:
-					_reject_group(state, "词条结算被拒绝，已取消本次出牌")
+					_reject_group(state, "词条结算被拒绝，已取消本次出牌", &"fault")
 					return
 			"reveal":
 				var card = cards[state.index]
@@ -218,7 +230,7 @@ static func _resume_group(state:Dictionary) -> void:
 							if not EffectManager.defer_until_runtime_guard_complete(Callable(RegularPlay, "_resume_group").bind(state), state.context.source):
 								_release_undo(state)
 							return
-						_reject_group(state, "出牌完成被拒绝，已取消本次出牌")
+						_reject_group(state, "出牌完成被拒绝，已取消本次出牌", &"fault")
 						return
 					GameLog.commit_fact_transaction(state.transaction_id)
 					_release_undo(state)

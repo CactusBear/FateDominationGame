@@ -44,4 +44,7 @@ static func attach_context(undo, context: SessionContext) -> void:
 	if undo == null:
 		return
 	if context != null and SessionGeneration.validate_context(context).ok:
-		undo.birth_finish = BirthOrigins.finish.bind(context)
+		undo.birth_finish = func(born:Dictionary, groups:Dictionary, recorder) -> String:
+			var handles:Dictionary = {}
+			for handle in recorder.context_ids: handles[recorder.context_ids[handle]] = handle
+			return BirthOrigins.finish(born, groups, context, handles)

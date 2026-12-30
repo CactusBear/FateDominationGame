@@ -26,6 +26,7 @@ var _players:Array = []
 var _next_id:int = 1
 var _identity:Object
 var _context:SessionContext
+var context_ids:Dictionary = {}
 
 func _init(header:Dictionary) -> void:
 	_header = header.duplicate(true)
@@ -85,7 +86,7 @@ func _capture(context:SessionContext, position:String) -> Dictionary:
 	if _identity == null or not _identity.has_method("candidate_key") or not _identity.has_method("is_supported") or not _identity.call("is_supported",str(Engine.get_version_info().get("hash",""))):
 		_fail("初始表集合身份ABI未验证")
 		return result()
-	_table = {"header":_header.duplicate(true),"dictionaries":{"types":[],"fields":[],"operations":[],"values":[]},"objects":[],"roots":{},"position":position,"allocation":{},"execution":{"runtime_objects":[],"waiting":null}}
+	_table = {"header":_header.duplicate(true),"dictionaries":{"types":[],"fields":[],"operations":[],"values":[]},"objects":[],"roots":{},"position":position,"allocation":{},"execution":{"runtime_objects":[],"context_groups":[],"waiting":null}}
 	for player in GameData.player_data_library.values(): _players.append(player)
 	var roots:Dictionary = Schema.roots(context)
 	if roots.is_empty(): _fail("初始表根读取失败")
@@ -256,6 +257,10 @@ func _encode(value, path:String) -> Array:
 				_fail("运行对象来源无效 @ " + path)
 				return []
 			_table.execution.runtime_objects.append(["r",id])
+			if value is BaseEffect or value is BaseFunc:
+				var handle:SessionContext = value.runtime_context()
+				if not context_ids.has(handle): context_ids[handle] = id
+				_table.execution.context_groups.append([id,context_ids[handle]])
 		elif source.reason != &"unbound_origin" or ((value is BaseEffect or value is BaseFunc) and value.runtime_context() != null):
 			_fail("失效来源不能降为模板 @ " + path)
 			return []

@@ -366,8 +366,11 @@ func _rise(controls: Array, delay_step: float) -> void:
 	_rise_tweens.clear()
 	for control in controls:
 		(control as Control).modulate.a = 0.0
-	await get_tree().process_frame
-	await get_tree().process_frame
+	# 等待布局完成期间可能已切换场景，离树后停止进场动画。
+	for _frame in 2:
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 	for i in controls.size():
 		var control := controls[i] as Control
 		if not is_instance_valid(control):

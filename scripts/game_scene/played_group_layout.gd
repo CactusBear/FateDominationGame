@@ -90,7 +90,7 @@ static func arrange(board, groups: ScrollContainer, rows: Array, bands: Array[Re
 		var bar_width := groups.get_v_scroll_bar().get_combined_minimum_size().x
 		var width := maxf(1.0, viewport.size.x - bar_width - 4.0)
 		# 纵向已经需要滚动时，按每行组数分配宽度，避免挤成一小团。
-		var height: float = maxf(board.PLAYED_CARD_MIN_H, minf(viewport.size.y / 5.0, width / cap / 4.0))
+		var height: float = maxf(board.PLAYED_CARD_MIN_H, minf(float(board.PLAYED_CARD_MAX_H), minf(viewport.size.y / 5.0, width / cap / 4.0)))
 		# 视口很窄时先减少展开列数，保留滚动查看全部牌的能力。
 		for spec in specs:
 			if not spec.expanded: continue
@@ -175,7 +175,7 @@ static func _best(board, band: Rect2, specs: Array, cap: int, aspect: float) -> 
 	var per_row := 1
 	for limit in range(1, mini(cap, specs.size()) + 1):
 		var low: float = maxf(best, board.PLAYED_CARD_MIN_H)
-		var high := band.size.y
+		var high := minf(band.size.y, float(board.PLAYED_CARD_MAX_H))
 		for iteration in 19:
 			var h := low if iteration == 0 else (high + low) * 0.5
 			var fits := true

@@ -37,6 +37,10 @@ static func resume_after_load(r, target: String, maintenance: Callable) -> bool:
 	if not numbers.error.is_empty():
 		r.error = numbers.error
 		return false
+	var graph = r.InstallLifetime.publication_backing().get("result")
+	if graph != null:
+		for group in graph.context_groups:
+			numbers.context_ids[graph.context_groups[group]] = group
 	if not open_resumed(r, target, numbers, r.last_restore.get("dictionaries", {}), maintenance, prefix_change_entries):
 		return false
 	if not guard.is_empty():

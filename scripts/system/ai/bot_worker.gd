@@ -51,6 +51,8 @@ func start_task(kind: String, job_fn: Callable, token: Dictionary, description: 
 func start(bot_id: int, snapshot: Dictionary, token: Dictionary) -> bool:
 	if snapshot.is_empty():
 		return false
+	if not freeze_value_input(snapshot):
+		return false
 	var task_token := token.duplicate()
 	task_token["bot_id"] = bot_id
 	var budget: int = int(task_token.get("search_budget", 4096))
@@ -58,6 +60,23 @@ func start(bot_id: int, snapshot: Dictionary, token: Dictionary) -> bool:
 	return start_task(KIND_REGULAR, func(cbox: Dictionary):
 		return Snapshot.run_search(snapshot, budget, timeout_usec, cbox)
 	, task_token, "AI regular play search")
+
+## Only owned scalar data may cross the worker boundary.
+static func freeze_value_input(value: Variant) -> bool:
+	match typeof(value):
+		TYPE_ARRAY:
+			for item in value:
+				if not freeze_value_input(item): return false
+			value.make_read_only()
+		TYPE_DICTIONARY:
+			for key in value:
+				if typeof(key) not in [TYPE_STRING, TYPE_STRING_NAME, TYPE_INT] or not freeze_value_input(value[key]): return false
+			value.make_read_only()
+		TYPE_NIL, TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_STRING_NAME:
+			pass
+		_:
+			return false
+	return true
 
 func start_callable(job_fn: Callable, token: Dictionary, description: String = "AI effect option plan") -> bool:
 	if not job_fn.is_valid():
@@ -160,17 +179,10 @@ func reap_retired() -> void:
 			remaining.append(tid)
 	_retired_ids = remaining
 
-## 退出、重开或对象析构时调用：置取消旗标并回收所有活动及退休线程任务。
+## 取消即断开当前任务。只回收已完成任务，析构时兜底清空剩余句柄。
 func cancel() -> void:
-	if not _cancel_box.is_empty():
-		_cancel_box["cancelled"] = true
-	if _task_id >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task_id)
-		_task_id = -1
-	for tid in _retired_ids:
-		WorkerThreadPool.wait_for_task_completion(tid)
-	_retired_ids.clear()
-	_clear_active()
+	_retire_current()
+	reap_retired()
 
 func _clear_active() -> void:
 	_sliced_search = null
@@ -187,7 +199,7 @@ static func _is_token_current(token: Dictionary, source_context: SessionContext)
 		return false
 	var bot_id: int = int(token.get("bot_id", -1))
 	var data: Dictionary = GameDataManager.find_player_data(bot_id)
-	if data.is_empty() or bool(data.get("is_out", false)) or GameProgress.is_game_over:
+	if data.is_empty() or bool(data.get("is_out", false)) or GameProgress.is_game_over or EffectManager.runtime_guard_status().paused:
 		return false
 	if GameProgress.current_round != int(token.get("round", -1)) or GameProgress.current_phase_index != int(token.get("phase", -1)):
 		return false
@@ -201,21 +213,44 @@ static func _is_token_current(token: Dictionary, source_context: SessionContext)
 			var now_sig: Array = effect_signature(expected_effect)
 			if now_sig != token.get("effect_sig"):
 				return false
+		if token.has("option_snapshot"):
+			var original: Dictionary = token.option_snapshot
+			if original.is_empty():
+				return false
+			var planner = preload("res://scripts/system/ai/effect_planner.gd")
+			var fresh: Dictionary = planner.try_build_option_snapshot(expected_effect, bot_id, token.force, original.node_budget)
+			return fresh == original
 		return true
 	if GameProgress.current_player_id != bot_id or EffectManager.is_waiting_for_choice() or RegularPlay.completed(bot_id):
 		return false
+	if GameProgress.current_phase_player_index != int(token.get("phase_player_index", -1)):
+		return false
+	if token.has("action_seq"):
+		const MovePlanner = preload("res://scripts/system/ai/bot_move_planner.gd")
+		if MovePlanner.action_opportunity_seq(bot_id) != int(token.get("action_seq", 0)):
+			return false
 	if not RegularPlay.payment_quote_is_current(bot_id, token.get("payment", {})):
 		return false
 	var expected_candidates: Array = token.get("candidates", [])
-	var now_candidates: Array = RegularPlay.candidates(bot_id)
+	var now_candidates: Array = Snapshot.visible_candidates(bot_id)
 	if expected_candidates.size() != now_candidates.size():
 		return false
 	for i in range(expected_candidates.size()):
 		if not is_same(expected_candidates[i], now_candidates[i]):
 			return false
+	var live_baseline: int = int(GetPlayerTotalPower.breakdown(bot_id).get("total", 0)) if (token.has("state_sig") or token.has("eval_input_sig") or token.has("eval_sig")) else 0
 	if token.has("state_sig"):
-		var baseline: int = int(token.get("baseline", 0))
-		if Snapshot.state_signature(bot_id, data, now_candidates, baseline) != token.get("state_sig"):
+		if Snapshot.state_signature(bot_id, data, now_candidates, live_baseline) != token.get("state_sig"):
+			return false
+	if token.has("eval_input_sig"):
+		const Evaluator = preload("res://scripts/system/ai/bot_tactical_evaluator.gd")
+		var now_eval_sig: Array = Evaluator.eval_input_signature(bot_id, data, GameProgress.current_round, live_baseline)
+		if now_eval_sig != token.get("eval_input_sig"):
+			return false
+	elif token.has("eval_sig"):
+		const Evaluator = preload("res://scripts/system/ai/bot_tactical_evaluator.gd")
+		var now_eval: Dictionary = Evaluator.build_context(bot_id, data, GameProgress.current_round, live_baseline)
+		if now_eval != token.get("eval_sig"):
 			return false
 	return true
 

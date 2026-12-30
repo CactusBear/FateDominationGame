@@ -28,6 +28,18 @@ static func block_reason(player_id:int) -> String:
 	return ""
 
 
+## 行动阶段同时检查声明条件和常规出牌要求。未知玩家不触发按需建档。
+static func completion_block_reason(player_id: int, payment: Dictionary) -> String:
+	if not GameData.player_data_library.has(player_id):
+		return ""
+	var reason := block_reason(player_id)
+	if reason != "":
+		return reason
+	if not RegularPlay.can_end(player_id, payment):
+		return "尚未满足常规出牌最低要求"
+	return ""
+
+
 static func can_end_action(player_id:int) -> bool:
 	return block_reason(player_id) == ""
 

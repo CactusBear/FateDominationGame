@@ -146,8 +146,11 @@ func start_warp() -> void:
 		for v in freeze_videos:
 			if v != null:
 				v.paused = true
+		var menu_revealed := false
 		while _video_transition_active and transition_video.is_playing():
-			if _staged_next_scene == null and transition_menu_start_position >= 0.0 and transition_video.stream_position >= transition_menu_start_position and _will_change_scene():
+			if not menu_revealed and transition_menu_start_position >= 0.0 and transition_video.stream_position >= transition_menu_start_position and _will_change_scene():
+				menu_revealed = true
+				BgmManager.begin_menu_reveal(next_scene)
 				await _stage_next_scene()
 			await get_tree().process_frame
 		if not _warped_emitted:

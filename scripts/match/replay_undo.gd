@@ -205,7 +205,7 @@ func undo(token: int) -> Dictionary:
 	var applier = Applier.new()
 	if not Handlers.register_all(applier, dictionaries, true):
 		return _fail("字段写回器登记失败: " + applier.error)
-	applier.set_birth_finish(birth_finish if birth_finish.is_valid() else func(_born: Dictionary) -> String: return "")
+	applier.set_birth_finish(birth_finish.bind(recorder) if birth_finish.is_valid() else func(_born:Dictionary, _groups:Dictionary) -> String: return "")
 	var live: Dictionary = recorder.live_bindings()
 	var deleted: Array = []
 	for entry in plan.entries:

@@ -247,17 +247,20 @@ func held_cards(data: Dictionary, pid: int, observer: int = -1) -> Array:
 	result.sort_custom(func(a, b): return _held_origins[a.card.id].order < _held_origins[b.card.id].order)
 	return result
 
-## 只输出公开事实的格式化文本；效果/选项/来源参数不进入公共快照。
+## 只输出公开事实的格式化文本；效果只取结算时确认公开的文案和展示信息。
 func public_log() -> Array:
 	var result: Array = []
 	var labels := MapView.labels(MapData.areas)
-	var allowed := ["deploy", "move", "command_spell_used", "draw", "refill_hand", "reshuffle_discard", "magic_add", "magic_decrease", "score_add", "score_decrease", "eliminated", "true_name_release", "true_name_hidden", "game_end", "play", "regular_play", "battle"]
+	var allowed := ["deploy", "move", "command_spell_used", "draw", "refill_hand", "reshuffle_discard", "magic_add", "magic_decrease", "score_add", "score_decrease", "eliminated", "true_name_release", "true_name_hidden", "game_end", "play", "regular_play", "battle", "effect"]
 	for entry in GameLog.query({}, null, -1):
 		if not entry is Dictionary or entry.get("type", "") not in allowed or entry.get("tags", []).has("secret_choice"):
 			continue
 		var public_entry := {"type": entry.type, "round": int(entry.get("round", 0)), "phase": public_phase(str(entry.get("phase", ""))), "actor": int(entry.get("actor", -1)), "place": labels.get(str(entry.get("place", "")), ""), "tags": [], "object": null, "data": {}}
 		var facts = entry.get("data", {})
 		if facts is Dictionary:
+			if entry.type == "effect":
+				if not facts.get("public_effect") is String or facts.public_effect.is_empty(): continue
+				public_entry.data = {"public_effect": facts.public_effect, "source_name": facts.get("source_name", ""), "trigger_time_points": facts.get("trigger_time_points", [])}
 			if entry.get("tags", []).has("magic_spend"):
 				public_entry.tags.append("magic_spend")
 			if facts.get("purpose") in ["regular_play", "effect_attack", "effect_skill", "move", "effect_cost"]:

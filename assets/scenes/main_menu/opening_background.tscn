@@ -38,8 +38,9 @@ base_font = ExtResource("3_regular")
 spacing_glyph = 9
 
 [sub_resource type="FontVariation" id="FontCaption"]
-base_font = ExtResource("3_regular")
-spacing_glyph = 3
+base_font = ExtResource("10_garamond")
+variation_opentype = {2003265652: 500}
+spacing_glyph = 1
 
 [sub_resource type="FontVariation" id="FontSubtitleCn"]
 base_font = SubResource("FontChinese")
@@ -764,18 +765,18 @@ layout_mode = 1
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = 58.0
+offset_left = 126.0
 offset_top = -118.0
 offset_right = 430.0
-offset_bottom = -82.0
+offset_bottom = -83.0
 grow_vertical = 0
 mouse_filter = 2
-theme_override_colors/font_color = Color(0.93, 0.87, 0.74, 0.8)
+theme_override_colors/font_color = Color(0.95, 0.97, 1, 0.88)
 theme_override_colors/font_shadow_color = Color(0.03, 0.01, 0.08, 0.9)
 theme_override_constants/shadow_offset_x = 0
 theme_override_constants/shadow_offset_y = 2
 theme_override_fonts/font = SubResource("FontCaption")
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 18
 text = "BUILD 0.0.1"
 vertical_alignment = 1
 

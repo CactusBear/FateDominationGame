@@ -19,7 +19,7 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 			if button.has_meta(key): button.remove_meta(key)
 		button.disabled = false
 	if btn_cancel:
-		btn_cancel.visible = bool(prompt.get("allow_cancel", false))
+		btn_cancel.visible = true
 	var has_options: bool = not prompt.get("options", []).is_empty()
 	if has_options:
 		var is_multi: bool = bool(prompt.get("multi", false))
@@ -97,6 +97,23 @@ static func active(board: Control, prompt: Dictionary, pick: Callable, pick_quan
 			btn_confirm.text = "确认发动"
 		desc_lbl.text = _cost_line(ChoiceFormatter.active_choice_desc(prompt), prompt)
 	board._open_confirmation_panel(board._effect_modal)
+
+static func bind_active_dismissal(board: Control, prompt: Dictionary, abandon: Callable) -> void:
+	var cancel: Button = board._effect_modal.get_node("Box/ButtonsRow/BtnCancel")
+	var row := cancel.get_parent()
+	var decline := row.get_node_or_null("BtnDecline") as Button
+	if decline == null:
+		decline = cancel.duplicate(0) as Button
+		decline.name = "BtnDecline"
+		row.add_child(decline)
+	for button in [cancel, decline]:
+		for connection in button.pressed.get_connections():
+			button.pressed.disconnect(connection.callable)
+	decline.text = "放弃发动"
+	cancel.visible = board._has_effect_reopen_entry(int(prompt.effect))
+	decline.visible = bool(prompt.get("allow_cancel", false)) and (not cancel.visible or not board._can_abandon_effect_at_phase_end(prompt))
+	decline.pressed.connect(abandon)
+	cancel.pressed.connect(board._defer_active_choice.bind(prompt))
 
 static func _effect_options_row(board: Control) -> VBoxContainer:
 	var rows := board._effect_modal.get_node_or_null("Box/OptionsScroll/OptionsRow") as VBoxContainer

@@ -3,6 +3,10 @@ extends RefCounted
 const Search = preload("res://scripts/system/ai/group_search.gd")
 const Evaluator = preload("res://scripts/system/ai/bot_tactical_evaluator.gd")
 const Plain = preload("res://scripts/system/ai/regular_play_plain_rules.gd")
+const CardViews = preload("res://scripts/match/view_builder_cards.gd")
+
+static func visible_candidates(bot_id: int) -> Array:
+	return RegularPlay.candidates(bot_id).filter(func(card): return CardViews.visible_face(card, true))
 
 ## 公开复用：检查场面是否存在动态战力查询钩子（rule_bot 与快照共用）。
 static func has_dynamic_board_power() -> bool:
@@ -10,6 +14,8 @@ static func has_dynamic_board_power() -> bool:
 	for area in MapData.areas:
 		board.append_array(area._events)
 	for card in board:
+		if card == null or card._is_concealed:
+			continue
 		for effect in card._effects:
 			if not effect._power_query.is_empty():
 				return true
@@ -55,7 +61,7 @@ static func state_signature(bot_id: int, data: Dictionary, candidates: Array, ba
 
 ## 将纯值场面修正与安全追加牌/词条的常规出牌局面快照成纯值字典，
 ## 供 WorkerThreadPool 在后台线程中零全局依赖执行 GroupSearch。
-static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data: Dictionary, eval_ctx: Dictionary, baseline: int) -> Dictionary:
+static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data: Dictionary, eval_ctx: Dictionary, baseline: int, prebuilt_contract: Dictionary = {}) -> Dictionary:
 	if data.is_empty() or bool(data.get("is_out", false)) or RegularPlay.completed(bot_id):
 		return {}
 	if GameProgress.current_player_id != bot_id or not GameProgress.is_phase_for(bot_id, "action"):
@@ -78,7 +84,7 @@ static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data:
 	if not bool(bm.get("ok", false)):
 		return {}
 	var has_mods: bool = not bm.mods.is_empty()
-	var contract: Dictionary = RegularPlay.Queries.group_contract(bot_id, payment)
+	var contract: Dictionary = prebuilt_contract if not prebuilt_contract.is_empty() else RegularPlay.Queries.group_contract(bot_id, payment)
 	var has_extra := false
 	var card_info: Array = []
 	for i in range(candidates.size()):
@@ -87,8 +93,9 @@ static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data:
 			return {}
 		if not Plain.play_reqs_snapshot_safe(card) or not Plain.keywords_snapshot_safe(card) or not card._faces.is_empty() or not card._attached_cards.is_empty():
 			return {}
-		var in_play: bool = RegularPlay.in_play_zone(data, card)
-		var card_cost: float = float(RegularPlay.cost(card, data))
+		var info := Evaluator.capture_candidate(card, data)
+		var in_play: bool = info.in_play_zone
+		var card_cost: float = info.cost
 		if not is_finite(card_cost) or card_cost < 0.0:
 			return {}
 		var extra_reqs: Array = Plain.capture_extra_reqs(card)
@@ -110,14 +117,10 @@ static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data:
 		for a in card._attributes:
 			card_attrs.append(str(a))
 		var card_cat = card.get("_category")
-		card_info.append({
+		info.merge({
 			"index": i,
 			"power": int(card._power.number),
-			"cost": card_cost,
-			"raw_cost": float(card._cost.number),
-			"is_hand_card": true,
 			"is_base_slot": card is BaseAttack or card is BaseSkill,
-			"in_play_zone": in_play,
 			"counts_faceup": bool(counts.counts_when_played(card, false, bot_id)),
 			"counts_hidden": bool(counts.counts_when_played(card, true, bot_id)),
 			"allow_faceup": faceup_any,
@@ -127,11 +130,11 @@ static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data:
 			"need_extra": need_extra,
 			"extra_reqs": extra_reqs,
 			"can_ever_be_extra": can_be_extra,
-			"reveals_true_name": Evaluator.card_reveals_true_name(card),
 			"attrs": card_attrs,
 			"category": str(card_cat) if card_cat != null else "",
 			"equiv_key": null if (has_mods or can_be_extra) else card_equiv_key(card, in_play),
 		})
+		card_info.append(info)
 	return {
 		"cards": card_info,
 		"magic": cur_magic,
@@ -147,16 +150,7 @@ static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data:
 		"existing_played": bm.existing,
 		"base_subtotal": int(bm.base_subtotal),
 		"benefit": int(bm.benefit),
-		"eval_ctx": {
-			"battlefield": bool(eval_ctx.get("battlefield", false)),
-			"engaged": bool(eval_ctx.get("engaged", false)),
-			"baseline": int(eval_ctx.get("baseline", baseline)),
-			"target_win_power": int(eval_ctx.get("target_win_power", 0)),
-			"urgency": float(eval_ctx.get("urgency", 1.0)),
-			"is_magic_immune": immune,
-			"already_released": bool(eval_ctx.get("already_released", false)),
-			"reveal_penalty": float(eval_ctx.get("reveal_penalty", 0.0)),
-		},
+		"eval_ctx": eval_ctx.duplicate(true),
 	}
 
 ## 纯线程安全：只读取传入的纯值 snapshot，不触碰任何全局单例或场景树。
@@ -182,6 +176,7 @@ static func run_search(snapshot: Dictionary, node_budget: int, timeout_usec: int
 	var benefit: int = int(snapshot.get("benefit", 0))
 	var has_mods: bool = not board_mods.is_empty()
 	var eval_ctx: Dictionary = snapshot.get("eval_ctx", {})
+	var excluded: Dictionary = snapshot.get("excluded_groups", {})
 
 	var prefix_ok := func(indices: Array, flags: Array) -> bool:
 		if indices.size() != flags.size():
@@ -297,7 +292,8 @@ static func run_search(snapshot: Dictionary, node_budget: int, timeout_usec: int
 				res.append(hidden)
 		return res
 
-	var score_fn := func(indices: Array, flags: Array) -> float:
+	var SamplingSelector := preload("res://scripts/system/ai/bot_sampling_selector.gd")
+	var power_fn := func(indices: Array, flags: Array) -> float:
 		if has_mods:
 			var active_cards: Array = []
 			var preview_power: int = 0
@@ -308,14 +304,15 @@ static func run_search(snapshot: Dictionary, node_budget: int, timeout_usec: int
 				if bool(info.counts_hidden if bool(flags[k]) else info.counts_faceup):
 					preview_power += int(info.power)
 					active_cards.append(info)
-			var total_mod: int = Plain.resolve_plain_total(base_subtotal + preview_power, benefit, active_cards, board_mods)
-			return Evaluator.evaluate_group_plain(eval_ctx, float(total_mod), indices, flags, card_info)
+			return float(Plain.resolve_plain_total(base_subtotal + preview_power, benefit, active_cards, board_mods))
 		var total: float = float(baseline)
 		for k in range(indices.size()):
 			var info: Dictionary = card_info[int(indices[k])]
 			if bool(info.counts_hidden if bool(flags[k]) else info.counts_faceup):
 				total += float(info.power)
-		return Evaluator.evaluate_group_plain(eval_ctx, total, indices, flags, card_info)
+		return total
+	var score_fn := func(indices: Array, flags: Array) -> float:
+		return Evaluator.evaluate_group_plain(eval_ctx, float(power_fn.call(indices, flags)), indices, flags, card_info)
 
 	var upper_fn := func(indices: Array, flags: Array, start: int) -> float:
 		if has_mods:
@@ -330,24 +327,40 @@ static func run_search(snapshot: Dictionary, node_budget: int, timeout_usec: int
 		return Evaluator.evaluate_upper_bound_plain(eval_ctx, value, indices, flags, card_info)
 
 	var equiv_fn := func(item) -> Variant:
-		return card_info[int(item)].equiv_key
+		return card_info[int(item)].equiv_key if excluded.is_empty() else null
+	var selectable_fn := func(indices: Array, flags: Array) -> bool:
+		return (excluded.is_empty() or not excluded.has(str([indices, flags]))) and legal_fn.call(indices, flags)
 
 	var current_fn := Callable()
 	if not cancel_box.is_empty():
 		current_fn = func() -> bool:
 			return not bool(cancel_box.get("cancelled", false))
 
-	var search := Search.new(items, modes_fn, legal_fn, score_fn, upper_fn, equiv_fn, current_fn, node_budget, timeout_usec)
+	var frontier_fn := SamplingSelector.make_frontier_hook(eval_ctx, card_info, node_budget, power_fn)
+	var search := Search.new(items, modes_fn, selectable_fn, score_fn, upper_fn, equiv_fn, current_fn, node_budget, timeout_usec)
+	if frontier_fn.is_valid():
+		search.frontier_hook = frontier_fn
 	var res: Dictionary = search.run_sync()
 	var group: Dictionary = res.get("group", {})
+	var final_score: float = float(res.get("score", -INF))
+	var refined := {"sampling_triggered": false, "sampling_changed": false, "sampling_reason": "disabled", "sample_count": 0, "seed_key": 0}
+	if not bool(res.get("cancelled", false)) and frontier_fn.is_valid():
+		refined = SamplingSelector.refine_search_result(res.get("frontier", []), group, final_score, eval_ctx, node_budget, cancel_box)
+		group = refined.get("group", group)
+		final_score = float(refined.get("score", final_score))
 	return {
 		"indices": group.get("cards", []),
 		"hidden": group.get("hidden", []),
-		"score": float(res.get("score", -INF)),
+		"score": final_score,
 		"nodes": int(res.get("nodes", 0)),
 		"pruned": int(res.get("pruned", 0)),
 		"timed_out": bool(res.get("timed_out", false)),
 		"cancelled": bool(res.get("cancelled", false)),
 		"exhausted": bool(res.get("exhausted", false)),
 		"elapsed_usec": Time.get_ticks_usec() - started,
+		"sampling_triggered": bool(refined.get("sampling_triggered", false)),
+		"sampling_changed": bool(refined.get("sampling_changed", false)),
+		"sampling_reason": str(refined.get("sampling_reason", "")),
+		"sample_count": int(refined.get("sample_count", 0)),
+		"seed_key": int(refined.get("seed_key", 0)),
 	}

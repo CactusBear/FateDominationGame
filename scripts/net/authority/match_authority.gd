@@ -335,7 +335,7 @@ func _step_broadcast_confirmation(delta: float) -> bool:
 		return true
 	return false
 
-func _run_command(kind:String, args:Array, requested_context:Variant = null):
+func _run_command(kind:String, args:Array, requested_context:Variant = null, receipt:Dictionary = {}):
 	var audit = preload("res://scripts/match/match_journal.gd")
 	var source: SessionContext = requested_context as SessionContext if requested_context != null else _context
 	if not SessionGeneration.validate_context(source).get("ok", false):
@@ -349,18 +349,20 @@ func _run_command(kind:String, args:Array, requested_context:Variant = null):
 			var forwarded: Array = args.duplicate()
 			if kind in ["submit_group", "request_manual_activation", "set_card_concealed", "deploy", "move", "deploy_to_area", "submit_option_choice", "submit_active_choice", "cancel_pending_choice", "submit_card_selection", "submit_player_selection", "submit_location_selection"]:
 				forwarded.append(source)
+			if kind == "submit_group":
+				forwarded.append(receipt)
 			result = commands.callv(kind, forwarded)
 	else:
-		result = _run_recorded_driver(kind, args)
+		result = _run_recorded_driver(kind, args, receipt)
 	if not confirm_audit():
 		_revision += 1
 		return _reject("事务审计写入失败，操作未确认")
 	return result
 
-func _run_recorded_driver(kind:String, args:Array = []):
+func _run_recorded_driver(kind:String, args:Array = [], receipt:Dictionary = {}):
 	if not confirm_audit():
 		return _reject("事务审计不可用，录制动作未确认")
-	var result = recorder.perform(kind, args)
+	var result = recorder.perform(kind, args, receipt)
 	if not recorder.error.is_empty():
 		# 保留最后可信日志，不重做可能已经生效的动作；停止录制后仍使用原引擎。
 		error = "存档录制已停止：" + recorder.error

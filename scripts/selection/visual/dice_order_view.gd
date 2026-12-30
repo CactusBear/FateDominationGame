@@ -298,7 +298,7 @@ func _show_order(order: Array) -> void:
 		var pid: int = int(order[i])
 		var score := int(_remote_completed.get(pid, 0)) if remote_mode else int(authority.completed.get(pid, 0))
 		if cards.has(pid):
-			cards[pid].get_node("Result").text = "%d 点 · 第 %d 手" % [score, i + 1]
+			cards[pid].get_node("Result").text = "%d 点 · 顺位 %d" % [score, i + 1]
 			names.append(cards[pid].get_node("Name").text)
 	_set_roll_available(false)
 	if auto_proceed_seconds > 0.0:

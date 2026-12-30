@@ -1,13 +1,12 @@
 extends RefCounted
 ## 杀戮尖塔式手牌交互 + 解放中场整块出牌区面积。
 ## 规则：
-## 1. 手牌间隙加大（无紧挤重叠），无整排抽屉下沉，默认露出完整卡面并呈柔和圆弧扇形。
+## 1. 手牌在底部收起，悬停或选中后抬升。
 ## 2. 鼠标悬浮哪张牌，仅该牌上提并轻微放大摆正，其余手牌原位不动。
 ## 3. 不能打出的手牌不可被选中（点击给轻提示，不进入出牌组）。
 ## 4. 已选中的手牌保持上提（+34px）。
 ## 5. 选中的白色边框常亮不闪光（不加入 _breathing 呼吸队列）。
 ## 6. 发动效果按钮不再靠悬浮才滑出：只要该牌有当前可发动的手动效果就常驻显示在牌顶。
-## 7. 移除中间御主椭圆三栏切割后，中场出牌区合并为单一完整大矩形（仅避开左下混战/席位区）。
 
 const InactiveFrame = preload("res://scripts/game_scene/inactive_card_frame.gd")
 
@@ -70,6 +69,8 @@ static func layout_group(board: Control, entries: Array, template: String, left:
 		var angle := deg_to_rad(norm * HAND_FAN_MAX_DEG) if group == "hand" and count > 2 else 0.0
 		var arc_drop := (norm * norm) * 10.0 if group == "hand" and count > 2 else 0.0
 		var base_y := board.size.y - card_size.y - HAND_BASE_BOTTOM_MARGIN + arc_drop
+		if group == "hand":
+			base_y = board.size.y - board.HELD_VISIBLE_HEIGHT + arc_drop
 		var rest := Vector2(x, base_y)
 		slot.pivot_offset = Vector2(card_size.x * 0.5, card_size.y * 0.85) if group == "hand" else Vector2(card_size.x * 0.5, card_size.y * 0.5)
 		if not slot.has_meta("rest_position"):
@@ -118,12 +119,19 @@ static func update_held_cards(board: Control, delta: float) -> void:
 		return a.get_meta("rest_position", Vector2.ZERO).x > b.get_meta("rest_position", Vector2.ZERO).x
 	)
 	var hovered_slot: Control = null
+	var over_hand := false
+	var mouse := hand.get_local_mouse_position()
 	for slot: Control in ordered:
 		hand.move_child(slot, -1)
 		if hovered == slot or (hovered != null and slot.is_ancestor_of(hovered)):
 			hovered_slot = slot
+		if slot.get_meta("held_group", "") == "hand":
+			var rest: Vector2 = slot.get_meta("rest_position")
+			over_hand = over_hand or Rect2(rest, slot.size).has_point(mouse)
 	if hovered_slot != null:
 		hand.move_child(hovered_slot, -1)
+		over_hand = over_hand or hovered_slot.get_meta("held_group", "") == "hand"
+	board._hand_drawer_open = move_toward(board._hand_drawer_open, 1.0 if over_hand and not board._native_modal_visible() else 0.0, delta * 8.0)
 
 	var weight := 1.0 if delta <= 0.0 else (1.0 - exp(-HAND_LERP_SPEED * delta))
 	var input_available: bool = board._held_input_available()
@@ -134,12 +142,12 @@ static func update_held_cards(board: Control, delta: float) -> void:
 		var card_id: int = board._held_action_card_id(card)
 		var is_selected := selected_ids.has(card_id)
 		var playable: bool = bool(slot.get_meta("held_playable", false)) and input_available
-		var manual_available := input_available and not (slot.get_meta("manual_effects", []) as Array).is_empty()
+		var manual_available: bool = board._can_resume_effect_from(slot) or (input_available and not (slot.get_meta("manual_effects", []) as Array).is_empty())
 		var is_over := slot == hovered_slot
 		var stack_rep := bool(slot.get_meta("stack_rep", true))
 		sync_affordance_frames(board, slot, playable, manual_available, is_selected)
 		# 同名叠放的附带物（如宝石 x10）仅最前端代表卡（或当前悬停卡）常驻显示发动按钮，避免 10 个按钮横向叠成错位金条
-		var show_effect_btn := manual_available and (stack_rep or is_over)
+		var show_effect_btn: bool = manual_available and (stack_rep or is_over or bool(board._can_resume_effect_from(slot)))
 		update_always_on_effect_button(board, slot, show_effect_btn)
 
 		var frame := slot.get_node_or_null("Frame") as Control
@@ -153,7 +161,11 @@ static func update_held_cards(board: Control, delta: float) -> void:
 		var target := rest
 		var target_rot := rest_rot
 		var target_scale := Vector2.ONE
-		if is_over:
+		var is_hand: bool = slot.get_meta("held_group", "") == "hand"
+		if is_hand:
+			var opened: float = 1.0 if is_selected else board._hand_drawer_open
+			target.y -= maxf(0.0, slot.size.y - float(board.HELD_VISIBLE_HEIGHT) - 8.0) * opened
+		if is_over and (not is_hand or mouse.y < board.size.y - HAND_HOVER_LIFT - 16.0):
 			target.y -= HAND_HOVER_LIFT
 			target_rot = 0.0
 			target_scale = Vector2.ONE * HAND_HOVER_SCALE

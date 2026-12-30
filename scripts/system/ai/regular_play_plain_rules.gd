@@ -139,7 +139,7 @@ static func board_power_sig() -> Array:
 		board.append_array(area._events)
 	for card in board:
 		if card != null:
-			sig.append([card.get_instance_id(), bool(card._is_concealed)])
+			sig.append([0 if card._is_concealed else card.get_instance_id(), bool(card._is_concealed)])
 	return sig
 
 ## 将不依赖出牌组合的场面战力查询快照成纯值修正列表；遇到依赖出牌/目标引用的复杂查询则返回 ok=false 退回分片搜索。

@@ -233,6 +233,7 @@ func get_pending_player_selection() -> Dictionary:
 	var spec:Dictionary = rt.pub["waiting_players"]._options[option_index].get("select_players", {})
 	return {"effect": rt.pub["waiting_players"], "spec": spec,
 		"candidates": (pending.get("candidates", []) as Array).duplicate(),
+		"option_index": option_index,
 		"allow_cancel": rt.mod_choice_submissions.choice_allows_cancel(rt.pub["waiting_players"], option_index)}
 
 func get_pending_location_selection() -> Dictionary:
@@ -243,7 +244,7 @@ func get_pending_location_selection() -> Dictionary:
 	var option_index:int = int(pending.get("option", -1))
 	if option_index < 0 or option_index >= rt.pub["waiting_location"]._options.size():
 		return {}
-	return {"effect": rt.pub["waiting_location"], "spec": rt.pub["waiting_location"]._options[option_index].get("select_location", {}), "allow_cancel": rt.mod_choice_submissions.choice_allows_cancel(rt.pub["waiting_location"], option_index)}
+	return {"effect": rt.pub["waiting_location"], "spec": rt.pub["waiting_location"]._options[option_index].get("select_location", {}), "option_index": option_index, "allow_cancel": rt.mod_choice_submissions.choice_allows_cancel(rt.pub["waiting_location"], option_index)}
 
 func _location_selection_is_eligible(effect:BaseEffect, spec:Dictionary, location:BaseLocation) -> bool:
 	if not rt.mod_effect_registry._effect_entry_is_current(effect) or effect._trigger_player_id == -1 or location == null:

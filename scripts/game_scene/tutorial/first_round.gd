@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 只解释客户端收到的动作和选牌预览，不代替规则校验。
-const LOOK := ["先认一张牌", "按住 {zoom_key} 划过下方手牌，或停留 1 秒放大。松开 {zoom_key}，右键点大图看文字。右键点手牌本身会翻面。"]
+const LOOK := ["先认一张牌", "按住 {zoom_key} 划过下方手牌，或停留 1 秒放大。用快捷键放大时，继续按住 {zoom_key}，移到大图上右键看说明。右键点手牌本身会翻面。"]
 
 static func destinations(view: Dictionary, ids: Array, costs: Dictionary = {}) -> String:
 	var names := PackedStringArray()

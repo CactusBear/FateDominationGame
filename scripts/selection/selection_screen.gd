@@ -199,7 +199,7 @@ func begin_selection() -> bool:
 		if not GameStart.declare_local_random_stream():
 			session = null
 			return false
-	_pick_order = session.player_ids.duplicate()
+	_pick_order = _build_master_pick_order(session.player_ids)
 	_next_player = 0
 	_enter_ritual_dice()
 	return true
@@ -230,13 +230,13 @@ func _enter_ritual_dice() -> void:
 	view.configure(dice_players, dice_opts)
 	view.turn_order_decided.connect(func(order: Array):
 		if session != null:
-			_pick_order = order.duplicate()
-			session.override_initial_order(_pick_order)
+			_pick_order = _build_master_pick_order(order)
+			session.override_initial_order(order.duplicate())
 	)
 	view.proceed_requested.connect(func(order: Array):
 		if session != null:
-			_pick_order = order.duplicate()
-			session.override_initial_order(_pick_order)
+			_pick_order = _build_master_pick_order(order)
+			session.override_initial_order(order.duplicate())
 			_next_player = 0
 			_enter_ritual_master_select()
 	)
@@ -273,9 +273,9 @@ func _enter_ritual_master_select() -> void:
 		var lbl := _local_player_label(int(pid))
 		order_names.append(("▶ " + lbl) if int(pid) == current_id else lbl)
 	var master_opts := {
-		"title": "%s · 御主选取（第 %d / %d 手）" % [_local_player_label(current_id), _next_player + 1, _pick_order.size()],
+		"title": "%s · 御主选取（顺位 %d / %d）" % [_local_player_label(current_id), _next_player + 1, _pick_order.size()],
 		"subtitle": "选主顺位：" + " → ".join(order_names),
-		"hint": "排在你前面的 AI 已完成选取，标有「已选」的御主不可重复选择。" if not taken_owners.is_empty() else "你是第 1 顺位，优先选择你的御主！",
+		"hint": "排在你前面的玩家已完成选取，标有「已选」的御主不可重复选择。" if not taken_owners.is_empty() else "你优先选择御主，AI 将在你之后依次选取。",
 		"taken_owners": taken_owners,
 		"confirm_text": "确认御主",
 	}
@@ -307,6 +307,19 @@ func _on_visual_master_selected(master_id: String, current_id: int) -> void:
 		_enter_ritual_summon()
 	else:
 		_enter_ritual_master_select()
+
+## 掷骰顺位保留给对局行动顺序；选主阶段固定让真人先选，AI 按原相对顺位排在之后。
+func _build_master_pick_order(order: Array) -> Array:
+	var humans: Array = []
+	var bots: Array = []
+	for pid_var in order:
+		var pid := int(pid_var)
+		if pid == GameData.player_id:
+			humans.append(pid)
+		else:
+			bots.append(pid)
+	humans.append_array(bots)
+	return humans
 
 func _advance_bots() -> void:
 	while session != null and not session.is_complete() and _next_player < _pick_order.size():

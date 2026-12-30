@@ -42,6 +42,19 @@ static func install(result, context:SessionContext = null) -> Dictionary:
 			if not fields.has(name) or not state.has(name): return _rejected("宿主字段缺失: " + type + "." + name)
 			if not _value_valid(type,name,fields[name]): return _rejected("宿主字段类型无效: " + type + "." + name)
 			writes.append({"target":state,"key":name,"value":fields[name]})
+	# 保留加载器公开容器的身份，同批接管表中与规则图共享的模板对象。
+	var templates := {
+		"attack_templates": LoadAttack._attack_datas,
+		"event_templates": LoadEvent.events,
+		"situation_templates": LoadSituation.situations,
+		"climax_templates": LoadSituation.climax_situations,
+		"spell_templates": LoadCommandSpell.command_spells,
+	}
+	for name in templates:
+		var pool = result.resolve(result.roots.get(name))
+		if typeof(pool) != typeof(templates[name]):
+			return _rejected("模板根类型无效: " + name)
+		writes.append({"target":templates[name], "container":pool, "kind":&"runtime"})
 	var runtime:Dictionary = {"_waiting_origins":{},"_paused_runs":{},"decision_queue":[],"waiting_effect":null,"_pending_choices":[]}
 	if result.position == Capture.POSITION_WAITING_CHOICE:
 		var stored:Dictionary = entries.EffectManager
@@ -73,8 +86,12 @@ static func install(result, context:SessionContext = null) -> Dictionary:
 	if ownership.result == null:
 		baseline = []
 		for write in writes:
-			# 原位容器内容与单调受管写版本都不进基线：清理时前者由 GameLog.reset 清空，后者不得回退成旧值。
-			if write.has("container") or write.has("version"): continue
+			# 模板池恢复安装前内容，事实日志由 GameLog.reset 清空，受管写版本保持单调。
+			if write.has("container"):
+				if write.kind == &"runtime":
+					baseline.append({"target":write.target, "container":write.target.duplicate(false)})
+				continue
+			if write.has("version"): continue
 			baseline.append({"target":write.target,"key":write.key,"value":write.target[write.key]})
 	var previous = ownership.result
 	var fields_count:int = writes.size()

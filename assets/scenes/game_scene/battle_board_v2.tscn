@@ -3630,7 +3630,7 @@ layout_mode = 2
 theme_type_variation = &"GhostButton"
 theme_override_fonts/font = SubResource("CnR2")
 theme_override_font_sizes/font_size = 18
-text = "放弃"
+text = "取消"
 
 [node name="EffectResult" type="Panel" parent="ModalLayer" unique_id=2095408775]
 visible = false

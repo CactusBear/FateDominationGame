@@ -57,6 +57,8 @@ const TOAST_SECONDS := 3.0
 const TOAST_SECONDS_PER_CHAR := 0.08
 const TOAST_SECONDS_MAX := 8.0
 const PhaseCues = preload("res://scripts/game_scene/v2/phase_cues.gd")
+const CardSelectModalStyle = preload("res://scripts/game_scene/v2/card_select_modal_style.gd")
+const BattleBroadcast = preload("res://scripts/game_scene/v2/battle_broadcast.gd")
 var _phase_cues: PhaseCues
 const SPELL_BOX_SIZE := Vector2(90, 126)
 const SPELL_BOX_STEP := 96.0
@@ -106,6 +108,7 @@ const BANNER_Z := 85
 
 ## 卷轴出牌区：所有比例都相对"卡高"，随可用区域与牌数动态求解，不写死某个牌数
 const PLAYED_CARD_MIN_H := 46.0     ## 最小可读卡高，低于此值改用局部滚动
+const PLAYED_CARD_MAX_H := 162.0    ## 最大卡高，避免人少时单组牌过大撑满战区
 const PLAYED_AVATAR_W_RATIO := 0.66 ## 头像宽 / 卡高
 ## 出牌区内容的内边距：别贴着面板/卷轴边缘
 const PLAYED_AREA_PADDING := 20.0
@@ -214,6 +217,7 @@ var _ai_play_prompt_round: int = -1
 var _ai_play_prompt_node: Button = null
 var _current_waiting_effect: BaseEffect = null
 var _game_over_shown := false
+var _match_settlement: Control
 ## 打牌入场动画：逐张从来源飞向卷轴出牌区
 var _fly_layer: Control = null
 ## 出牌区当前统一卡尺寸：在途飞牌每帧跟随它，飞行途中尺寸再变也有过渡
@@ -312,8 +316,11 @@ func _ready() -> void:
 	_ops.get_node("EndButton").pressed.connect(_on_end_phase_pressed)
 	_phase_cues = PhaseCues.new()
 	_phase_cues.attach(_ops.get_node("EndButton"))
-	_phase_cues.attach_time($Top/Center)
+	_phase_cues.attach_time($Top)
 	_phase_cues.alert.connect(func(): SfxManager.play(SfxIds.UI_NOTIFY, {"ignore_cooldown":true}))
+	CardSelectModalStyle.setup_card_select_panel(self, _card_select_panel)
+	CardSelectModalStyle.setup_simple_choice_modal(self, _effect_modal, "Box/ButtonsRow/BtnConfirm", "Box/ButtonsRow/BtnCancel")
+	CardSelectModalStyle.setup_simple_choice_modal(self, _player_select_panel, "Box/ButtonsRow/Confirm", "Box/ButtonsRow/Cancel")
 	_bind_host_lifecycle()
 	_bind_board_return_controls()
 	_bind_tactical_confirmation()
@@ -496,6 +503,11 @@ func _update_board_return_controls() -> void:
 		lobby.text = "返回房间大厅" if completed or (owner and not pending and not unknown) else ("执行结果未知" if unknown else ("正在返回大厅…" if owner else "等待房主返回大厅"))
 
 func _process(delta: float) -> void:
+	if not _deferred_effect_prompt.is_empty():
+		if not _active_choice_deferred():
+			_deferred_effect_prompt.clear()
+			_refresh_deferred_effect_ui()
+		_update_end_command_button()
 	_peek.advance(self, delta)
 	_refresh_card_modification_history()
 	if network_session != null:
@@ -521,6 +533,7 @@ func _process(delta: float) -> void:
 		_phase_cues.sync(_source.read_view(), _source.read_actions(), not _is_progress_blocked() and _end_command_available())
 		_phase_cues.update_time(_source.read_view(), network_session.phase_clock.display if network_session.get("phase_clock") != null else {})
 		return
+	_update_held_cards(delta)
 	_v2_enhancements.update_process(self, delta)
 
 
@@ -637,6 +650,7 @@ func _bind_area_event_cards(row: Control, events: Array) -> void:
 		var event = events[index]
 		var slot: Control = slots[index]
 		slot.set_meta("event_index", index)
+		slot.set_meta("transfer_event", event)
 		row.move_child(slot, 0)
 		var concealed: bool = event.get("concealed", true) if event is Dictionary else event._is_concealed
 		var image: String = (event.get("back_image", "") if concealed else event.get("image", "")) if event is Dictionary else (_back("event") if concealed else str(event._card_img))
@@ -831,6 +845,10 @@ func _bind_spell_box(box: Control, player: Dictionary) -> void:
 	_sync_items(row, "SpellCard", maxi(0, spells.size() - 1))
 	for i in range(row.get_child_count()):
 		_bind_spell_view_slot(row.get_child(i), spells[i + 1], int(player.get("id", -1)))
+	var exhausted: bool = player.get("command_spell_count", 0) <= 0 and not spells.is_empty()
+	InactiveFrame.sync(primary, exhausted)
+	for slot: Control in row.get_children():
+		InactiveFrame.sync(slot, exhausted)
 	if row.get_child_count() == 0:
 		box.set_meta("open", 0.0)
 		box.get_node("SpecialScroll").hide()
@@ -850,6 +868,7 @@ func _bind_spell_view_slot(slot: Control, card: Dictionary, owner: int = -1) -> 
 			child.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.mouse_filter = Control.MOUSE_FILTER_STOP
 		_bind_effect_button(slot)
+		slot.add_child(_tpl.get_node("HandCard/EffectBreath").duplicate())
 		slot.gui_input.connect(_on_local_special_spell_input.bind(slot))
 
 
@@ -857,6 +876,9 @@ func _on_local_special_spell_input(event: InputEvent, slot: Control) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return
 	slot.accept_event()
+	if _can_resume_effect_from(slot):
+		_on_held_effect_pressed(slot)
+		return
 	# 本人资源区入口先核权威候选；无权限不弹窗、不写暂存、不提示副作用。
 	if _source == null or _is_progress_blocked() or not _held_input_available() or not _battle_command_input_available("activate"):
 		return
@@ -879,8 +901,10 @@ func _update_local_spell_box(delta: float) -> void:
 	var actions: Dictionary = _source.read_actions() if _source != null else {}
 	for slot: Control in slots:
 		var effects := _manual_effects_of(slot.get_meta("card", {}), actions)
-		var enabled := slot.is_visible_in_tree() and not _is_progress_blocked() and _battle_command_input_available("activate")
+		var enabled: bool = slot.is_visible_in_tree() and not _is_progress_blocked() and _battle_command_input_available("activate") and ((_held_input_available() and _source.read_pending().is_empty()) or _can_resume_effect_from(slot))
 		slot.set_meta("manual_effects", effects if enabled else [])
+		if slot.has_node("EffectBreath"):
+			slot.get_node("EffectBreath").visible = enabled and (not effects.is_empty() or _can_resume_effect_from(slot))
 		_update_held_effect_button(slot, hovered == slot or (hovered != null and slot.is_ancestor_of(hovered)), delta)
 	var hover := box.get_global_rect().has_point(get_global_mouse_position())
 	var open := move_toward(float(box.get_meta("open", 0.0)), 1.0 if hover and row.get_child_count() > 0 else 0.0, delta / SCROLL_LEAVE_SECONDS)
@@ -1796,6 +1820,11 @@ func _notification(what: int) -> void:
 		_v2_enhancements.on_mouse_exit()
 
 func _input(event: InputEvent) -> void:
+	if is_instance_valid(_match_settlement):
+		if event.is_action_pressed("ui_cancel"):
+			_match_settlement.dismiss()
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		_peek.release()
 	if _is_paused() or _v2_enhancements.revealing_situation():
@@ -2153,6 +2182,8 @@ func _bind_hint() -> void:
 		sub_text = preload("res://scripts/game_scene/native_choice_renderer.gd").location_text(pending_loc)
 	_set_text(_hint, "Main", main_text)
 	_set_text(_hint, "Sub", sub_text)
+	var choosing_location: bool = pending_loc.get("kind") == "location_choice"
+	SituationAndFlips.show_action_hint(_hint, [GameProgress.current_round, _phase_name(), curr, choosing_location], choosing_location)
 	_bind_action_banner(curr)
 
 
@@ -2216,8 +2247,6 @@ func _bind_self() -> void:
 ## ---------- 8 御主卡 ----------
 
 func _bind_master() -> void:
-	if _master != null:
-		_master.hide()
 	SelfAndRivalsLayout.sync_self_master_and_skills(self)
 
 
@@ -2445,7 +2474,7 @@ func _on_held_card_input(event: InputEvent, slot: Control) -> void:
 func _update_held_effect_button(slot: Control, over: bool, delta: float) -> void:
 	var button := slot.get_node("EffectButton") as Button
 	var popup := button.get_node("Effects") as PopupMenu
-	var available := _held_input_available() and not (slot.get_meta("manual_effects", []) as Array).is_empty()
+	var available := _can_resume_effect_from(slot) or (_held_input_available() and not (slot.get_meta("manual_effects", []) as Array).is_empty())
 	# 失去候选/生命周期可用性时没有残留的可见发动入口；离开悬浮仍保留滑出动画。
 	if not available:
 		button.set_meta("slide", 0.0)
@@ -2468,6 +2497,12 @@ func _update_held_effect_button(slot: Control, over: bool, delta: float) -> void
 
 
 func _on_held_effect_pressed(slot: Control) -> void:
+	if _can_resume_effect_from(slot):
+		_deferred_effect_prompt.clear()
+		_open_confirmation_panel(_effect_modal)
+		_refresh_deferred_effect_ui()
+		_update_end_command_button()
+		return
 	if not _held_input_available():
 		return
 	var effects := _manual_effects_of(_meta_or(slot, "card_object", _meta_or(slot, "card", null)))
@@ -2503,8 +2538,8 @@ func _request_held_effect(effect) -> void:
 	if _activation_effect_ids().has(id):
 		_submit_battle_command("activate", {"effect": id})
 
-## 合法性只来自 actions，身份只来自本人实际 view 的牌面效果 ID。
-func _activation_effect_ids(spells_only: bool = false) -> Array:
+## 牌面身份来自本人视图。待答可能早于卷轴绑定，不能靠当前帧的按钮可见性判断。
+func _declared_card_effect_ids(spells_only: bool = false) -> Array:
 	var declared: Array = []
 	for player in _source.read_view().get("players", []):
 		if player.get("id") != _battle_command_observer:
@@ -2520,6 +2555,11 @@ func _activation_effect_ids(spells_only: bool = false) -> Array:
 			for id in card.get("effects", []):
 				if id is int and id > 0 and not declared.has(id):
 					declared.append(id)
+	return declared
+
+## 新发动的合法性只来自 actions，重开已有待答不提交新发动命令。
+func _activation_effect_ids(spells_only: bool = false) -> Array:
+	var declared := _declared_card_effect_ids(spells_only)
 	var allowed: Array = []
 	for effect in _source.read_actions().get("effects", []):
 		var id = effect.get("id")
@@ -3100,6 +3140,59 @@ var _should_end_after_confirm: bool = false
 var _active_choice_prompt: Dictionary = {}
 var _active_choice_generation: int = 0
 var _active_choice_command_epoch: int = -1
+var _deferred_effect_prompt: Dictionary = {}
+var _deferred_effect_epoch := -1
+
+func _active_choice_deferred() -> bool:
+	return not _deferred_effect_prompt.is_empty() and _deferred_effect_epoch == _battle_command_epoch \
+		and _source != null and _source.read_pending() == _deferred_effect_prompt and not _effect_modal.visible
+
+func _defer_active_choice(prompt: Dictionary) -> void:
+	if _source == null or _source.read_pending() != prompt:
+		return
+	_deferred_effect_prompt = prompt.duplicate(true)
+	_deferred_effect_epoch = _battle_command_epoch
+	_effect_modal.hide()
+	_refresh_deferred_effect_ui()
+	# 其他战区也能触发待答。取消后展开来源牌所在卷轴，让原按钮可见。
+	for button in _strips.find_children("EffectButton", "Button", true, false):
+		var slot := button.get_parent() as Control
+		if slot != null and _effect_slot_matches(slot, prompt.effect):
+			_select_scroll(_slot_strip_index(slot))
+			break
+	_update_end_command_button()
+
+func _refresh_deferred_effect_ui() -> void:
+	if network_session != null:
+		_bind_strips()
+		_bind_residue_piles()
+		_effect_affordances.sync(self)
+		return
+	refresh_all_ui()
+
+func _effect_slot_matches(slot: Control, effect_id: int) -> bool:
+	var card := _held_action_card_view(_meta_or(slot, "card_object", _meta_or(slot, "card", null)))
+	return card.get("effects", []).has(effect_id)
+
+func _has_effect_reopen_entry(effect_id: int) -> bool:
+	if _source != null and _declared_card_effect_ids().has(effect_id):
+		return true
+	for button in find_children("EffectButton", "Button", true, false):
+		var slot := button.get_parent() as Control
+		if slot != null and slot.is_visible_in_tree() and _effect_slot_matches(slot, effect_id):
+			return true
+	return false
+
+func _can_resume_effect_from(slot: Control) -> bool:
+	if not _active_choice_deferred() or not _battle_command_input_available() or _is_progress_blocked():
+		return false
+	return _effect_slot_matches(slot, _deferred_effect_prompt.effect)
+
+func _can_abandon_effect_at_phase_end(prompt: Dictionary) -> bool:
+	if not prompt.get("allow_cancel", false) or _source == null:
+		return false
+	var view: Dictionary = _source.read_view()
+	return view.get("observer", -1) >= 0 and view.get("observer") == view.get("current_player")
 
 func _check_waiting_effects() -> void:
 	# AI 的答复由权威端按自己的节拍做；这里只读 source 声明，不替 AI 答。
@@ -3111,7 +3204,7 @@ func _check_waiting_effects() -> void:
 		_current_waiting_effect = null
 		if _effect_modal != null: _effect_modal.hide()
 		return
-	if prompt != _active_choice_prompt or _active_choice_command_epoch != _battle_command_epoch or not _effect_modal.visible:
+	if prompt != _active_choice_prompt or _active_choice_command_epoch != _battle_command_epoch or (not _effect_modal.visible and not _active_choice_deferred()):
 		_show_effect_modal(raw)
 	_refresh_active_choice_lock()
 
@@ -3141,6 +3234,9 @@ func _check_game_over() -> void:
 	var view: Dictionary = _source.read_view() if _source != null else {}
 	if not view.get("game_over", false):
 		_game_over_shown = false
+		if is_instance_valid(_match_settlement):
+			_match_settlement.get_parent().queue_free()
+			_match_settlement = null
 		return
 	if _game_over_shown:
 		return
@@ -3153,6 +3249,14 @@ func _check_game_over() -> void:
 		if player.get("is_victory", false):
 			winners.append(str(player.get("master", {}).get("name", player.get("player_name", ""))))
 	_say("对局结束" if winners.is_empty() else "对局结束 · 胜者 " + "、".join(winners))
+	if not is_instance_valid(_match_settlement) and int(view.get("observer", -1)) >= 0 and get_node_or_null("InteractiveBattleGuide") == null and (network_session == null or network_session.get("read_only_replay") != true):
+		var layer := CanvasLayer.new()
+		layer.layer = 90
+		add_child(layer)
+		_match_settlement = preload("res://scripts/game_scene/v2/match_settlement.gd").new()
+		layer.add_child(_match_settlement)
+		_match_settlement.continued.connect(layer.queue_free)
+		_match_settlement.setup(view)
 
 
 # --- 调试控制台（与旧控制器同源） ---
@@ -3453,11 +3557,9 @@ func _show_effect_modal(_effect: BaseEffect) -> void:
 	var declaration: Dictionary = prompt.duplicate(true)
 	preload("res://scripts/game_scene/native_choice_renderer.gd").active(self, declaration, _active_pick.bind(declaration, _active_choice_generation, _battle_command_epoch), _active_pick_quantity.bind(declaration, _active_choice_generation, _battle_command_epoch))
 	var confirm: Button = _effect_modal.get_node("Box/ButtonsRow/BtnConfirm")
-	var cancel: Button = _effect_modal.get_node("Box/ButtonsRow/BtnCancel")
 	for connection in confirm.pressed.get_connections(): confirm.pressed.disconnect(connection.callable)
-	for connection in cancel.pressed.get_connections(): cancel.pressed.disconnect(connection.callable)
 	confirm.pressed.connect(_active_confirm.bind(declaration, _active_choice_generation, _battle_command_epoch))
-	cancel.pressed.connect(_active_cancel.bind(declaration, _active_choice_generation, _battle_command_epoch))
+	preload("res://scripts/game_scene/native_choice_renderer.gd").bind_active_dismissal(self, declaration, _active_cancel.bind(declaration, _active_choice_generation, _battle_command_epoch))
 
 
 ## 通用数量选择器：min~max 的 SpinBox，供声明了 quantity_range 的选项复用
@@ -3646,10 +3748,16 @@ func _flush_effect_messages() -> void:
 
 
 func _say_effect_batches(texts: Array) -> void:
-	if _opening_digest != null:
-		_opening_digest.add_items(texts)
-		return
+	var effects: Array[String] = []
 	for text: String in texts:
+		if text == GameProgress.AUTO_END_NOTICE:
+			_say(text)
+		else:
+			effects.append(text)
+	if _opening_digest != null:
+		_opening_digest.add_items(effects)
+		return
+	for text in effects:
 		_say(text)
 
 
@@ -3689,7 +3797,7 @@ func _show_card_select_panel(pending: Dictionary) -> void:
 	for card in pending.get("cards", []):
 		if required_ids.has(_card_choice_id(card)) and not _card_select_picked.any(func(picked): return _card_choice_id(picked) == _card_choice_id(card)):
 			_card_select_picked.append(card)
-	ModalLayout.fit_card_select_panel(self, _card_select_panel)
+	var card_size: Vector2 = ModalLayout.fit_card_select_panel(self, _card_select_panel, _card_select_cards.size())
 	var title := _card_select_panel.get_node_or_null("Box/Title") as Label
 	if title:
 		title.text = _select_card_title(pending)
@@ -3701,9 +3809,7 @@ func _show_card_select_panel(pending: Dictionary) -> void:
 		child.queue_free()
 	for card in _card_select_cards:
 		var rect := TextureRect.new()
-		rect.custom_minimum_size = Vector2(146, 200)
-		rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		CardSelectModalStyle.decorate_card_slot(rect, card_size)
 		rect.mouse_filter = Control.MOUSE_FILTER_STOP
 		rect.set_meta("select_card", card)
 		rect.gui_input.connect(_on_select_card_input.bind(rect))
@@ -3736,10 +3842,19 @@ func _refresh_card_select_confirm(pending: Dictionary) -> void:
 	var hint := _card_select_panel.get_node_or_null("Box/Hint") as Label
 	var row := _card_select_panel.get_node_or_null("Box/CardScroll/CardRow")
 	if row != null:
+		var req_ids: Array = _card_choice_ids(pending.get("required_cards", []))
+		var any_picked := not _card_select_picked.is_empty()
 		for slot in row.get_children():
 			var card = slot.get_meta("select_card", null)
-			_set_card_selected_mark(slot, _card_select_picked.any(func(picked): return _card_choice_id(picked) == _card_choice_id(card)))
-			slot.tooltip_text = "必选：保留原手牌" if _card_choice_ids(pending.get("required_cards", [])).has(_card_choice_id(card)) else ""
+			var cid := _card_choice_id(card)
+			var pick_index := -1
+			for pi in range(_card_select_picked.size()):
+				if _card_choice_id(_card_select_picked[pi]) == cid:
+					pick_index = pi
+					break
+			var is_required := req_ids.has(cid)
+			_set_card_selected_mark(slot, pick_index >= 0, is_required, pick_index, any_picked)
+			slot.tooltip_text = "必选：保留原手牌" if is_required else ""
 	if hint:
 		var eff2 = pending.get("effect")
 		var opt_idx := int(pending.get("option_index", 0))
@@ -3759,7 +3874,9 @@ func _refresh_card_select_confirm(pending: Dictionary) -> void:
 			hint.text = "已选 %d · %s" % [_card_select_picked.size(), range_text]
 	var btn_ok := _card_select_panel.get_node_or_null("Box/ButtonsRow/BtnConfirmSelect") as Button
 	if btn_ok:
-		btn_ok.text = _select_card_confirm_text(pending)
+		var confirm_parts: Dictionary = CardSelectModalStyle.split_confirm_text(_select_card_confirm_text(pending))
+		btn_ok.text = str(confirm_parts["button"])
+		CardSelectModalStyle.set_effect_summary(_card_select_panel, str(confirm_parts["effect"]))
 		var low2: int = int(pending.get("min", 1))
 		var high2: int = int(pending.get("max", low2))
 		var ok: bool = _card_select_picked.size() >= low2
@@ -3791,23 +3908,8 @@ func _on_select_card_input(ev: InputEvent, slot: Control) -> void:
 	_refresh_card_select_confirm(_card_select_request)
 
 
-func _set_card_selected_mark(node: Control, selected: bool) -> void:
-	var mark := node.get_node_or_null("SelectMark") as Panel
-	if mark != null:
-		mark.visible = selected
-		return
-	if not selected:
-		return
-	mark = Panel.new()
-	mark.name = "SelectMark"
-	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style := StyleBoxFlat.new()
-	style.draw_center = false
-	style.set_border_width_all(5)
-	style.border_color = Color(1.0, 0.85, 0.3)
-	mark.add_theme_stylebox_override("panel", style)
-	node.add_child(mark)
-	mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+func _set_card_selected_mark(node: Control, selected: bool, required: bool = false, pick_index: int = -1, any_picked: bool = false) -> void:
+	CardSelectModalStyle.set_selected_mark(node, selected, required, pick_index, any_picked)
 
 
 # --- 选人浮层 ---
@@ -3825,319 +3927,71 @@ func _refresh_player_choice_lock() -> void:
 			button.remove_meta("player_choice_disabled")
 
 
-# --- 战报 ---
+# --- 战报与战斗胜利播报（实现见 v2/battle_broadcast.gd） ---
 ## 战斗结算并入日志：日志弹窗按"本次战斗结算 → 历史日志"的顺序展示同一份记录。
 ## 战报不再是独立入口，避免与日志重复展示同一批信息
 func _battle_result_lines(res: Dictionary, header: String) -> Array[String]:
-	var out: Array[String] = []
-	var details: Dictionary = res.get("details_by_area", {})
-	if details.is_empty():
-		return out
-	out.append(header)
-	for area_name in details.keys():
-		out.append(_battle_result_line(str(area_name), details[area_name]))
-	return out
+	return BattleBroadcast._battle_result_lines(self, res, header)
 
 
-## 单个战区的结算文案：胜者与最高威力，或无需战斗 / 无人获胜
 func _battle_result_line(area_name: String, detail: Dictionary) -> String:
-	var winners: Array = detail.get("winners", [])
-	var needs_win: bool = bool(detail.get("needs_win", true))
-	if not needs_win:
-		return "【%s】无需战斗，在场者共同获得战果" % area_name
-	if winners.is_empty():
-		return "【%s】无人可获胜，战区战果保留" % area_name
-	var names := PackedStringArray()
-	for wid in winners:
-		names.append(_player_name(int(wid)))
-	return "【%s】胜者：%s，最高威力 %s" % [area_name, "、".join(names), BaseNumber.display_text(detail.get("highest_power", 0))]
+	return BattleBroadcast._battle_result_line(self, area_name, detail)
 
 
-# --- 战斗胜利播报 ---
-## 全屏遮罩层：骨架（背板/暗角/粒子/标题/副标题/滚动区/继续按钮）在 tscn 里，脚本只按数据
-## 生成每个战场的明细块并绑定文案、播放入场与确认节奏。样式用 v2 既有 Theme 变体 + 自绘金色装饰。
 func _battle_broadcast_node() -> Control:
-	if _broadcast_node != null and is_instance_valid(_broadcast_node):
-		return _broadcast_node
-	_broadcast_node = get_node_or_null("BattleBroadcast") as Control
-	if _broadcast_node == null:
-		return null
-	var btn := _broadcast_node.get_node("ContinueBtn") as Button
-	if btn != null and not btn.pressed.is_connected(_on_broadcast_continue_pressed):
-		btn.pressed.connect(_on_broadcast_continue_pressed)
-	var absent := _broadcast_node.get_node("ConfirmAbsentBtn") as Button
-	if not absent.pressed.is_connected(_on_broadcast_absent_pressed):
-		absent.pressed.connect(_on_broadcast_absent_pressed)
-	_broadcast_node.hide()
-	return _broadcast_node
+	return BattleBroadcast._battle_broadcast_node(self)
 
 
-## 每帧检查：结算暂停后等待再弹出；AI 只在入场完成后确认，全部确认后放行。
 func _update_battle_broadcast(delta: float) -> void:
-	var declaration := _read_broadcast_declaration()
-	var pending: bool = declaration.get("pending", false)
-	var batch: int = declaration.get("batch_id", 0)
-	if batch != _broadcast_batch_id:
-		_hide_broadcast()
-		_broadcast_wait_elapsed = 0.0
-		_broadcast_reveal_done = false
-		_broadcast_batch_id = batch
-	if not pending:
-		_broadcast_wait_elapsed = 0.0
-	if pending and not _broadcast_active:
-		_broadcast_wait_elapsed += maxf(0.0, delta)
-		if _broadcast_wait_elapsed >= BROADCAST_OPEN_DELAY:
-			_show_battle_broadcast()
-	elif not pending and _broadcast_active:
-		# 兜底：引擎已放行但播报还挂着（如外部直接全部确认），收起
-		_hide_broadcast()
-	if _broadcast_active:
-		_refresh_broadcast_continue()
+	BattleBroadcast._update_battle_broadcast(self, delta)
 
-## UI 只消费显式屏障声明，不从核心补齐资格。
+
 func _read_broadcast_declaration() -> Dictionary:
-	return _source.read_view().get("battle_broadcast", {}) if _source != null else {}
+	return BattleBroadcast._read_broadcast_declaration(self)
 
-## 预先填好完整战报，地图动画结束或跳过时直接显示。
+
 func _show_battle_broadcast() -> void:
-	var overlay := _battle_broadcast_node()
-	if overlay == null:
-		return
-	var view: Dictionary = _source.read_view()
-	var details: Dictionary = view.get("battle_result", {})
-	var list := overlay.get_node("AreaScroll/List") as VBoxContainer
-	_clear(list)
-	# 稳定分组：只按有无战果分前后，两组内部均保留地图默认顺序。
-	for scored in [true, false]:
-		for area in view.get("areas", []):
-			var area_name := str(area.get("name", ""))
-			var detail: Dictionary = details.get(area_name, {})
-			if (float(detail.get("total_score", 0)) > 0) == scored:
-				list.add_child(_build_broadcast_area_row(area_name, detail))
-	_broadcast_active = true
-	_broadcast_reveal_done = false
-	overlay.get_node("ContinueBtn").hide()
-	overlay.get_node("AreaScroll").scroll_vertical = 0
-	overlay.hide()
-	_score_reveal = ScoreReveal.new()
-	add_child(_score_reveal)
-	_score_reveal.finished.connect(_finish_score_reveal)
-	_score_reveal.play(_strips, _select_scroll, _main_area_index, details, _broadcast_style.font(true), _player_name)
+	BattleBroadcast._show_battle_broadcast(self)
 
 
 func _finish_score_reveal() -> void:
-	_remove_score_reveal()
-	var overlay := _battle_broadcast_node()
-	move_child(overlay, get_child_count() - 1)
-	overlay.show()
-	_broadcast_reveal_done = true
-	_refresh_broadcast_continue()
+	BattleBroadcast._finish_score_reveal(self)
 
 
 func _remove_score_reveal() -> void:
-	if _score_reveal != null:
-		_score_reveal.restore()
-		_score_reveal.finished.disconnect(_finish_score_reveal)
-		_score_reveal.queue_free()
-		_score_reveal = null
+	BattleBroadcast._remove_score_reveal(self)
 
 
-## 亮起「继续」按钮并实时刷新「已确认 n/7」提示。
 func _refresh_broadcast_continue() -> void:
-	var overlay := _battle_broadcast_node()
-	if overlay == null:
-		return
-	var btn := overlay.get_node("ContinueBtn") as Button
-	var absent := overlay.get_node("ConfirmAbsentBtn") as Button
-	absent.visible = _broadcast_reveal_done and not _broadcast_absent_declaration().is_empty()
-	absent.disabled = not _battle_command_input_available("broadcast_confirm_absent")
-	if not _broadcast_reveal_done:
-		return
-	if not btn.visible:
-		btn.visible = true
-		btn.modulate.a = 0.0
-		var tw := btn.create_tween()
-		tw.tween_property(btn, "modulate:a", 1.0, 0.3)
-	var declaration := _read_broadcast_declaration()
-	var confirmed: Array = declaration.get("confirmed", [])
-	var confirmers: Array = declaration.get("confirmers", [])
-	btn.text = "继续（已确认 %d/%d）" % [confirmed.size(), confirmers.size()]
-	btn.disabled = not _broadcast_confirm_available(declaration)
+	BattleBroadcast._refresh_broadcast_continue(self)
 
 
-## 「继续」按钮：本地玩家确认自己；AI 玩家由上面的逐人自动确认补齐。
 func _on_broadcast_continue_pressed() -> void:
-	var declaration := _read_broadcast_declaration()
-	if not _broadcast_confirm_available(declaration): return
-	_submit_battle_command("confirm_broadcast", {"batch_id": declaration.batch_id})
+	BattleBroadcast._on_broadcast_continue_pressed(self)
+
 
 func _broadcast_confirm_available(declaration: Dictionary) -> bool:
-	return _broadcast_reveal_done and declaration.get("pending", false) and declaration.get("batch_id") == _broadcast_batch_id and declaration.get("confirmers", []).has(_battle_command_observer) and not declaration.get("confirmed", []).has(_battle_command_observer) and _battle_command_input_available("confirm_broadcast")
+	return BattleBroadcast._broadcast_confirm_available(self, declaration)
 
-## 尚无此授权投影，缺字段保持隐藏，不拿 connection_wait 充当授权。
-## 交接 schema: actions.broadcast_confirm_absent = {can_confirm:bool, view_seq:int, batch_id:int, seats:Array[int]}。
+
 func _broadcast_absent_declaration() -> Dictionary:
-	if network_session == null or _source == null: return {}
-	var view: Dictionary = _source.read_view()
-	var broadcast: Dictionary = view.get("battle_broadcast", {})
-	var declared = _source.read_actions().get("broadcast_confirm_absent")
-	if not declared is Dictionary or declared.get("can_confirm") != true or not declared.get("view_seq") is int or not declared.get("batch_id") is int or not declared.get("seats") is Array: return {}
-	if not broadcast.get("pending", false) or declared.view_seq != view.get("seq") or declared.batch_id != broadcast.get("batch_id") or declared.seats.is_empty(): return {}
-	if network_session.view.get("owner") != network_session.peer_id(): return {}
-	var seats: Array = []
-	for seat in declared.seats:
-		if not seat is int or seats.has(seat) or not broadcast.get("confirmers", []).has(seat) or broadcast.get("confirmed", []).has(seat): return {}
-		seats.append(seat)
-	return {"view_seq":declared.view_seq, "batch_id":declared.batch_id, "seats":seats}
+	return BattleBroadcast._broadcast_absent_declaration(self)
+
 
 func _on_broadcast_absent_pressed() -> void:
-	var declaration := _broadcast_absent_declaration()
-	if not _broadcast_reveal_done or declaration.is_empty(): return
-	_submit_battle_command("broadcast_confirm_absent", declaration)
+	BattleBroadcast._on_broadcast_absent_pressed(self)
 
 
 func _hide_broadcast() -> void:
-	_broadcast_active = false
-	_remove_score_reveal()
-	var overlay := _battle_broadcast_node()
-	if overlay != null:
-		overlay.visible = false
+	BattleBroadcast._hide_broadcast(self)
 
 
-## 一个战场的结算明细块：结论 + 每名参战者的威力构成 + 战果去向。
-## 所有数值都读 BattleResolver 写好的 last_battle_result，界面不重算威力/战果/胜负。
 func _build_broadcast_area_row(area_name: String, detail: Dictionary) -> Control:
-	var row := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.06, 0.11, 0.78)
-	sb.border_color = Color(0.72, 0.56, 0.26, 0.5)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(10)
-	row.add_theme_stylebox_override("panel", sb)
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-	# 战区地图半透明背景（铺满卡片，垫在内容之下）
-	var area_img := _broadcast_area_image(area_name)
-	if area_img != "" and LoadHelper.texture_exists(area_img):
-		var bg := TextureRect.new()
-		bg.texture = LoadHelper.load_texture(area_img)
-		bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		bg.modulate = Color(1, 1, 1, 0.14)
-		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(bg)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 7)
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_bottom", 16)
-	margin.add_child(box)
-	row.add_child(margin)
-
-	var winners: Array = detail.get("winners", [])
-	var needs_win: bool = bool(detail.get("needs_win", true))
-	# 标题只写战区名
-	var title := Label.new()
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_override("font", _broadcast_style.font(true))
-	title.add_theme_font_size_override("font_size", 24)
-	title.text = area_name
-	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
-	box.add_child(title)
-	# 结论：仅战斗区域写胜者；魔术工房/侦察（无需比威力）只写标题不写胜者
-	if needs_win:
-		var concl := Label.new()
-		concl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		concl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		concl.add_theme_font_override("font", _broadcast_style.font(false))
-		concl.add_theme_font_size_override("font_size", 16)
-		if winners.is_empty():
-			concl.text = "无人可获胜，战区战果保留"
-			concl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.82))
-		else:
-			var winner_scores: Array[String] = []
-			for pid in winners:
-				winner_scores.append("%s（战果 %s）" % [_player_name(int(pid)), BaseNumber.display_text(detail.get("score_gained", {}).get(str(pid), 0))])
-			concl.text = "胜者：%s" % "、".join(winner_scores)
-			concl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
-		box.add_child(concl)
-
-	# 细分隔线
-	var sep := ColorRect.new()
-	sep.color = Color(0.72, 0.56, 0.26, 0.32)
-	sep.custom_minimum_size = Vector2(0, 1)
-	sep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(sep)
-
-	# 每名参战玩家：头像 + 威力构成
-	var powers: Dictionary = detail.get("powers", {})
-	var effective: Array = detail.get("effective_players", [])
-	for pid in detail.get("players", []):
-		var pname: String = _player_name(int(pid))
-		var prow := HBoxContainer.new()
-		prow.add_theme_constant_override("separation", 10)
-		var avatar := TextureRect.new()
-		avatar.custom_minimum_size = Vector2(36, 36)
-		avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		avatar.material = _broadcast_style.avatar_mask()
-		var himg := _header_img(int(pid))
-		avatar.texture = LoadHelper.load_texture(himg) if himg != "" and LoadHelper.texture_exists(himg) else null
-		prow.add_child(avatar)
-		var line := Label.new()
-		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_theme_font_override("font", _broadcast_style.font(false))
-		line.add_theme_font_size_override("font_size", 17)
-		if powers.has(str(pid)):
-			var pw: Dictionary = powers[str(pid)]
-			var parts: Array[String] = ["%s 威力 %d ＝ 出牌 %d" % [pname, int(pw.get("total", 0)), int(pw.get("power", 0))]]
-			for item in [["bonus", "加成"], ["board", "场上牌"], ["location_benefit", "地利"]]:
-				var v: int = int(pw.get(item[0], 0))
-				if v != 0:
-					parts.append("%s %+d" % [item[1], v])
-			line.text = " ＋ ".join(parts)
-			line.add_theme_color_override("font_color", Color(1.0, 0.9, 0.5) if winners.has(pid) else Color(0.85, 0.88, 0.95))
-		elif not effective.has(pid):
-			line.text = "%s 不参与胜负判定" % pname
-			line.add_theme_color_override("font_color", Color(0.72, 0.62, 0.62))
-		else:
-			line.text = "%s 未参与威力比较" % pname
-			line.add_theme_color_override("font_color", Color(0.72, 0.74, 0.8))
-		prow.add_child(line)
-		box.add_child(prow)
-
-	# 战果去向：事件牌 + 竞争 = 总战果，再写每人实得净变化（含令咒 / 扣分）
-	var total_score: int = int(detail.get("total_score", 0))
-	var score_line := Label.new()
-	score_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	score_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	score_line.add_theme_font_override("font", _broadcast_style.font(false))
-	score_line.add_theme_font_size_override("font_size", 16)
-	score_line.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
-	var gained: Dictionary = detail.get("score_gained", {})
-	var gained_parts: Array[String] = []
-	for pid in gained.keys():
-		gained_parts.append("%s %+d" % [_player_name(int(pid)), int(gained[pid])])
-	var source_text: String = "事件牌 %d ＋ 竞争 %d ＝ %d" % [int(detail.get("event_score", 0)), int(detail.get("competition_score", 0)), total_score]
-	if gained_parts.is_empty():
-		score_line.text = "战果 %s，无人获得" % source_text
-	else:
-		score_line.text = "战果 %s；%s" % [source_text, "、".join(gained_parts)]
-	box.add_child(score_line)
-	return row
+	return BattleBroadcast._build_broadcast_area_row(self, area_name, detail)
 
 
 func _broadcast_area_image(area_name: String) -> String:
-	var areas: Array = _source.read_view().get("areas", []) if _source != null else []
-	for i in range(areas.size()):
-		if str(areas[i].get("name", "")) == area_name:
-			return MapPresentation.image(areas[i])
-	return ""
+	return BattleBroadcast._broadcast_area_image(self, area_name)
 
 
 # --- 卡面渲染（明置 / 暗置 / 未激活遮罩） ---
@@ -4926,6 +4780,9 @@ func _prepare_battlefield_move_confirm(target_area_idx: int) -> void:
 
 # --- 结束行动：共同 source/command，不迁移部署后的结束链 ---
 func _on_end_phase_pressed() -> void:
+	if _active_choice_deferred() and _can_abandon_effect_at_phase_end(_deferred_effect_prompt):
+		_submit_battle_command("cancel_choice", {"effect": _deferred_effect_prompt.effect}, true)
+		return
 	var reason := _end_block_reason()
 	if not reason.is_empty():
 		# 确认窗正被移动/部署确认或别的提示占用：不覆盖它（覆盖会丢掉玩家正在做的确认）
@@ -5054,7 +4911,11 @@ func _settle_end_command(attempt: Dictionary, ok: bool, reason: String) -> void:
 		refresh_all_ui()
 	_update_end_command_button()
 	_refresh_broadcast_continue()
-	if ok and attempt.get("kind") == "deploy" and attempt.get("end_after_deploy", false) and not get_meta("tutorial_manual_phase", false) and attempt.get("epoch") == _battle_command_epoch and _end_command_available():
+	if ok and attempt.get("kind") == "cancel_choice" and attempt.get("end_after_deploy", false):
+		_deferred_effect_prompt.clear()
+		if _end_command_available():
+			_submit_battle_command("end_action", {})
+	elif ok and attempt.get("kind") == "deploy" and attempt.get("end_after_deploy", false) and not get_meta("tutorial_manual_phase", false) and attempt.get("epoch") == _battle_command_epoch and _end_command_available():
 		_submit_battle_command("end_action", {})
 
 func _retire_battle_commands(reason: String) -> void:
@@ -5128,7 +4989,8 @@ func _update_end_command_button() -> void:
 	var button := _ops.get_node("EndButton") as Button
 	var reason := _end_block_reason()
 	# 三态：能结束＝正常；被强制条件拦住＝浅灰但可点（点击说明原因）；其余＝禁用
-	button.disabled = not _end_command_available() and reason.is_empty()
+	var may_abandon := _active_choice_deferred() and _can_abandon_effect_at_phase_end(_deferred_effect_prompt) and _battle_command_input_available("cancel_choice")
+	button.disabled = not may_abandon and not _end_command_available() and reason.is_empty()
 	PhaseCues.blocked_look(button, not reason.is_empty())
 
 
@@ -5348,7 +5210,7 @@ func _bind_played_cards_row(cards_row: Control, played: Array, pid: int, animate
 		slot.set_meta("card_owner", pid)
 		var effects: Array = _manual_effects_of(card) if pid == _local_player_id else []
 		slot.set_meta("manual_effects", effects)
-		var available := not effects.is_empty() and _held_input_available()
+		var available := _can_resume_effect_from(slot) or (not effects.is_empty() and _held_input_available())
 		_sync_manual_affordance_frame(slot, available)
 		var button := slot.get_node("EffectButton") as Button
 		button.text = "发动效果"
@@ -5504,9 +5366,9 @@ func _update_fly_sizes(delta: float) -> void:
 			fc.queue_free()
 			continue
 		# 飞牌可见性跟随其所属战场：后台战场不可见，但 tween 仍在实时推进时间；
-		# 切换战场瞬间，还在这条轨迹上的飞牌就在正确的时间位置显形/隐去
+		# 自己打出的牌(always_visible_local)始终保持可见，飞向折叠卷轴条并触发高亮反馈
 		var strip_idx: int = int(fc.get_meta("strip_idx", -1))
-		if strip_idx >= 0:
+		if strip_idx >= 0 and not bool(fc.get_meta("always_visible_local", false)):
 			fc.visible = _strip_open(_strip_by_index(strip_idx))
 		if fc.has_meta("card_target_size"):
 			continue

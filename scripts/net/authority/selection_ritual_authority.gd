@@ -7,6 +7,7 @@ extends RefCounted
 var _dice_round := 0
 var _dice_targets: Dictionary = {}
 var _dice_started: Dictionary = {}
+var _turn_order: Array = []
 var _pick_order: Array = []
 var _summon_ready: Dictionary = {}
 var _adopted := false
@@ -17,6 +18,7 @@ func reset(rules, controllers: Dictionary) -> bool:
 	_dice_round = 0
 	_dice_targets.clear()
 	_dice_started.clear()
+	_turn_order.clear()
 	_pick_order.clear()
 	for seat in controllers:
 		if int(controllers[seat]) == 0:
@@ -30,7 +32,8 @@ func mark_adopted(rules, controllers: Dictionary) -> void:
 	_dice_targets.clear()
 	_dice_started.clear()
 	_summon_ready.clear()
-	_pick_order = rules.get_initial_order().duplicate() if rules != null else []
+	_turn_order = rules.get_initial_order().duplicate() if rules != null else []
+	_pick_order = _build_pick_order(_turn_order, controllers)
 	for seat in controllers:
 		var s := int(seat)
 		_dice_started[s] = true
@@ -151,7 +154,7 @@ func build_view(sender: int, rules, controllers: Dictionary) -> Dictionary:
 			"round_id": _dice_round,
 			"started": started_list,
 			"targets": targets_str,
-			"order": _pick_order.duplicate(),
+			"order": _turn_order.duplicate(),
 		},
 	}
 
@@ -161,6 +164,7 @@ func _start_dice(rules, controllers: Dictionary) -> bool:
 	_dice_round = 1
 	_dice_targets.clear()
 	_dice_started.clear()
+	_turn_order.clear()
 	_pick_order.clear()
 	var pool: Array = []
 	for face_val in range(10):
@@ -184,6 +188,18 @@ func _start_dice(rules, controllers: Dictionary) -> bool:
 			_dice_started[seat] = true
 	return _finalize_order_if_ready(rules, controllers)
 
+func _build_pick_order(order: Array, controllers: Dictionary) -> Array:
+	var humans: Array = []
+	var bots: Array = []
+	for seat_var in order:
+		var seat := int(seat_var)
+		if int(controllers.get(seat, 0)) != 0:
+			humans.append(seat)
+		else:
+			bots.append(seat)
+	humans.append_array(bots)
+	return humans
+
 func _finalize_order_if_ready(rules, controllers: Dictionary) -> bool:
 	if _dice_started.size() < controllers.size():
 		return true
@@ -193,7 +209,8 @@ func _finalize_order_if_ready(rules, controllers: Dictionary) -> bool:
 		var vb := int(_dice_targets.get(int(b), 0))
 		return va > vb if va != vb else int(a) < int(b)
 	)
-	_pick_order = ordered
+	_turn_order = ordered
+	_pick_order = _build_pick_order(_turn_order, controllers)
 	if rules != null and rules.has_method("override_initial_order"):
-		rules.override_initial_order(_pick_order)
+		rules.override_initial_order(_turn_order)
 	return advance_ai_picks(rules, controllers)

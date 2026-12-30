@@ -162,7 +162,7 @@ static func setup_layout(board: Control) -> void:
 		empty_lbl.size = Vector2(180, 24)
 		empty_lbl.modulate.a = 1.0
 
-	# 2. 行动提示 Hint：保持在手牌扇区正上方中轴操作视线带，作为常驻状态锚点
+	# 2. 行动提示在回合、阶段或行动者变化后短暂显示。
 	var hint := board.get_node_or_null("Hint") as Control
 	if hint != null:
 		hint.z_index = 55
@@ -186,22 +186,40 @@ static func setup_layout(board: Control) -> void:
 			bar.offset_bottom = 50.0
 		var main_lbl := hint.get_node_or_null("Main") as Label
 		if main_lbl != null:
-			main_lbl.offset_left = 14.0
+			main_lbl.offset_left = 44.0
 			main_lbl.offset_top = 5.0
-			main_lbl.offset_right = 586.0
+			main_lbl.offset_right = 556.0
 			main_lbl.offset_bottom = 29.0
 			main_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			main_lbl.add_theme_font_size_override("font_size", 17)
 			main_lbl.add_theme_color_override("font_color", Color(0.96, 0.89, 0.70, 1.0))
 		var sub_lbl := hint.get_node_or_null("Sub") as Label
 		if sub_lbl != null:
-			sub_lbl.offset_left = 14.0
+			sub_lbl.offset_left = 44.0
 			sub_lbl.offset_top = 28.0
-			sub_lbl.offset_right = 586.0
+			sub_lbl.offset_right = 556.0
 			sub_lbl.offset_bottom = 46.0
 			sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			sub_lbl.add_theme_font_size_override("font_size", 12)
 			sub_lbl.add_theme_color_override("font_color", Color(0.76, 0.80, 0.88, 0.90))
+		var timer := Timer.new()
+		timer.name = "DismissTimer"
+		timer.one_shot = true
+		timer.wait_time = 4.0
+		timer.timeout.connect(hint.hide)
+		hint.add_child(timer)
+		var close := Button.new()
+		close.name = "Close"
+		close.text = "×"
+		close.tooltip_text = "关闭行动提示"
+		close.flat = true
+		close.focus_mode = Control.FOCUS_NONE
+		close.position = Vector2(558, 8)
+		close.size = Vector2(34, 34)
+		close.pressed.connect(hint.hide)
+		close.pressed.connect(timer.stop)
+		hint.add_child(close)
+		hint.hide()
 
 	# 3. 弹窗/即时提示 Toast：占据全屏正中央视觉焦点（黄金比例 y=42% 中心横幅带），
 	# 靠最核心的屏幕中央位置 + 横向通栏暗幕与上下细金线瞬间抓住注意力，而不是缩在顶部当小条。
@@ -280,6 +298,18 @@ static func show_zoom_in_left_red_circle(board: Control, card: Control) -> void:
 		clampf(target_center.y - height * 0.5, top_safe, maxf(top_safe, vp.y - height - bottom_safe))
 	)
 	hz.show()
+
+
+static func show_action_hint(hint: Control, key: Array, persistent: bool = false) -> void:
+	if hint.get_meta("action_hint_key", []) == key:
+		return
+	hint.set_meta("action_hint_key", key)
+	hint.show()
+	var timer := hint.get_node("DismissTimer") as Timer
+	if persistent:
+		timer.stop()
+	else:
+		timer.start()
 
 
 static func sync_situation_and_discard_flips(board: Control) -> void:

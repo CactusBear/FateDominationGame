@@ -12,6 +12,8 @@ var score:Callable
 var upper:Callable
 var equivalent:Callable
 var current:Callable
+var frontier_hook:Callable = Callable()
+var frontier:Array = []
 var stack:Array = []
 var best:Dictionary = {}
 var best_score:float = -INF
@@ -52,9 +54,15 @@ func _stop() -> bool:
 func _consider(cards:Array, flags:Array) -> void:
 	if not legal.call(cards, flags): return
 	var value:float = score.call(cards, flags)
+	if frontier_hook.is_valid():
+		frontier = frontier_hook.call(frontier, cards, flags, value)
 	if value > best_score:
 		best_score = value
 		best = {"cards":cards.duplicate(), "hidden":flags.duplicate()}
+
+## 普通遍历从首个元素开始。允许空选的调用方可先用空组作为比较基准。
+func seed_empty() -> void:
+	_consider([], [])
 
 # 贪心预排序也按节点切片，不能在分帧搜索之前先堵住一整帧。
 var _greedy_scores:Array = []
@@ -106,7 +114,7 @@ func advance(slice_usec:int = SLICE_USEC) -> void:
 			var cards:Array = frame.cards + [items[frame.index]]
 			var flags:Array = frame.hidden + [mode]
 			_consider(cards,flags)
-			if upper.is_valid() and upper.call(cards,flags,frame.index + 1) <= best_score:
+			if not frontier_hook.is_valid() and upper.is_valid() and upper.call(cards,flags,frame.index + 1) <= best_score:
 				pruned += 1
 			else:
 				stack.append({"cards":cards,"hidden":flags,"next":frame.index + 1,"seen":{}})
@@ -124,7 +132,10 @@ func advance(slice_usec:int = SLICE_USEC) -> void:
 		if Time.get_ticks_usec() >= until: return
 	if stack.is_empty(): done = true
 func result() -> Dictionary:
-	return {"group":{} if cancelled else best, "score":best_score, "nodes":nodes, "pruned":pruned, "timed_out":timed_out, "cancelled":cancelled, "exhausted":stack.is_empty()}
+	var out := {"group":{} if cancelled else best, "score":best_score, "nodes":nodes, "pruned":pruned, "timed_out":timed_out, "cancelled":cancelled, "exhausted":stack.is_empty()}
+	if frontier_hook.is_valid():
+		out["frontier"] = [] if cancelled else frontier
+	return out
 
 func run_sync() -> Dictionary:
 	seed_greedy()

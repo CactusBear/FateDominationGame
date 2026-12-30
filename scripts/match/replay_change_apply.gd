@@ -21,7 +21,7 @@ const Schema = preload("res://scripts/match/replay_state_schema.gd")
 ##   steps 折叠出的根步数；applied 已成功应用的根步数；step_index 失败的根步序号（从 1 起，0 表示折叠阶段）。
 ##   nodes 折叠时透传的亮出节点，供调用方日后核对，不在此处理。
 ## strict：写回器登记口径，默认 true（字典里出现的类型，其写回器字段必须都拿到号）；用合成字典的调用方可传 false。
-## birth_finish：出生收尾回调 Callable(born:Dictionary)->String（空串＝成功），默认空＝不启用出生，出生条目具名拒绝（旧行为）。
+## birth_finish：出生收尾回调 Callable(born:Dictionary, groups:Dictionary)->String（空串＝成功），默认空时拒绝出生。
 ##   本文件不决定出生对象放哪：对象总表/效果总表的成员靠变化流里的总表补丁还原（D83），回调里不要再按类型挂表，否则重复。
 static func apply_all(records: Array, objects: Dictionary, globals: Dictionary, strict: bool = true, birth_finish: Callable = Callable()) -> Dictionary:
 	var cursor := prepare(records, objects, globals, strict, birth_finish)

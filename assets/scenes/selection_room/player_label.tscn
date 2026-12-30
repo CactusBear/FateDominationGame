@@ -1,6 +1,6 @@
 [gd_scene load_steps=3 format=3]
 
-[ext_resource type="FontFile" path="res://assets/fonts/JiangChengJianRenHei.ttf" id="1"]
+[ext_resource type="Font" path="res://assets/fonts/battle_cn_serif.tres" id="1"]
 
 [sub_resource type="StyleBoxFlat" id="Plate"]
 bg_color = Color(0.03, 0.055, 0.075, 0.84)

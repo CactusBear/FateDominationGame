@@ -39,11 +39,12 @@ func runtime_source_status() -> Dictionary:
 	return SessionGeneration.validate_context(_runtime_context)
 
 func clone_data(context):
-	var cloned = BaseEffect.new(_name, _time_points.duplicate(), _priority, _is_pure_passive, _is_residue)
+	var cloned = BaseEffect.new(_name, _time_points.duplicate(), _priority, _is_pure_passive, _is_residue, false)
+	# 登记会同步录制出生，必须先继承来源才能与原效果共用组号。
+	cloned._runtime_context = _runtime_context
+	cloned._register_effect_object()
 	var born: Dictionary = cloned.declared_field_values()
 	copy_clone_fields(cloned, context)
-	# 模板 clone 仍无来源；runtime clone 只继承原 context，禁止清空后领取 current。
-	cloned._runtime_context = _runtime_context
 	cloned._need_activate = _need_activate
 	cloned._allow_while_concealed = _allow_while_concealed
 	cloned._reveal_source_on_effect = _reveal_source_on_effect
@@ -203,10 +204,12 @@ func _init(effect_name:String, time_points:Array, priority:int = -1, is_pure_pas
 	_is_residue = is_residue
 
 	if register_object:
-		super.add_object()
-		# 效果登记表同样不复制整表：登记即成员变化，由「增」条目体现（D52.4）。
-		GameData.effects.append(self)
-		ReplayChanges.track_container(GameData.effects)
+		_register_effect_object()
+
+func _register_effect_object() -> void:
+	super.add_object()
+	GameData.effects.append(self)
+	ReplayChanges.track_container(GameData.effects)
 
 
 #是否是选项类效果(单选/多选/数量选择)：有选项时UI要弹选项列表，不是普通的确认/放弃二选一

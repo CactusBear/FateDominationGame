@@ -10,8 +10,7 @@ var _sequence: int = -1
 var selection = preload("res://scripts/net/ui/group_selection.gd").new()
 var _hand_dirty: bool = true
 var _mine: Dictionary = {}
-var _guard_requested_seq: int = -1
-var _guard_request_sequence: int = 0
+var _guard = null
 var _inheritance_switch_pending: bool = false
 var _browse_observer: int = -2
 
@@ -37,13 +36,8 @@ func _init(target: Control, source) -> void:
 	board.get_node("Banner/Avatar").hide()
 	board.get_node("Ops/PlayButton").pressed.connect(board._confirm_held_cards)
 
-	board.get_node("NetworkChoices/Guard/Margin/Row/Actions/Skip").pressed.connect(_skip_guard)
-	board.get_node("NetworkChoices/Guard/Margin/Row/Actions/Restart").pressed.connect(_show_restart_choices)
-	board.get_node("NetworkChoices/Guard/Margin/Row/RestartChoices/Current").pressed.connect(_restart_guard)
-	board.get_node("NetworkChoices/Guard/Margin/Row/RestartChoices/Lobby").pressed.connect(_return_guard_lobby)
-	board.get_node("NetworkChoices/Guard/Margin/Row/RestartChoices/Cancel").pressed.connect(_cancel_restart_choices)
+	_guard = preload("res://scripts/net/ui/v2_view_guard.gd").new(self)
 	board.get_node("NetworkChoices/ConnectionWait/Margin/Row/Reconnect").pressed.connect(_reconnect)
-	session.request_rejected.connect(_guard_rejected)
 	session.rejected.connect(_inheritance_rejected)
 	session.inheritance_ticket_received.connect(_inheritance_ticket_received)
 	board.get_node("NetworkChoices/ConnectionWait/Margin/Row/InheritIdentity").pressed.connect(_open_identity_inheritance)
@@ -178,7 +172,7 @@ func refresh() -> void:
 		board._on_close_opponent_drawer_pressed()
 		board.get_node("Board").hide()
 	_invalidate_area_confirmation(int(view.get("seq", -1)))
-	_refresh_guard(view.get("seq", -1))
+	_guard.refresh(view.get("seq", -1))
 	_refresh_connection_wait()
 	board.get_node("IdentityInheritancePanel").refresh_context()
 	board.get_node("NetworkChoices/Panel").refresh_submission_availability()
@@ -192,7 +186,7 @@ func refresh() -> void:
 		_game_over_presented = false
 		board._check_game_over()
 		_clear_phase_residue_visuals()
-		for path in ["Self", "Master", "Hand"]:
+		for path in ["Self", "Master", "Hand", "Hint"]:
 			board.get_node(path).hide()
 		board._on_close_opponent_drawer_pressed()
 		board.get_node("CardBrowser").hide()
@@ -237,7 +231,6 @@ func refresh() -> void:
 		_refresh_selection_feedback()
 		return
 	board._bind_self()
-	board.get_node("Master").hide()
 
 	_bind_action_hint(view, actor)
 	_bind_hand()
@@ -258,7 +251,6 @@ func _refresh_selection_feedback() -> void:
 
 func _bind_action_hint(view: Dictionary, actor: Dictionary) -> void:
 	var hint: Control = board.get_node("Hint")
-	hint.show()
 	var area_name: String = ""
 	for area in view.get("areas", []):
 		for location in area.locations:
@@ -270,6 +262,7 @@ func _bind_action_hint(view: Dictionary, actor: Dictionary) -> void:
 		text += " · " + board._phase_cn(view.phase) + "阶段" + (" · " + area_name if not area_name.is_empty() else "")
 	board._set_text(hint, "Main", text)
 	board._set_text(hint, "Sub", "")
+	preload("res://scripts/game_scene/v2/situation_and_flips.gd").show_action_hint(hint, [view.round, view.phase, view.current_player, view.game_over])
 	var pending: Dictionary = session.read_pending()
 	if pending.get("kind") == "location_choice":
 		preload("res://scripts/game_scene/native_choice_renderer.gd").location(board,pending,pending.allow_cancel,board.get_node("NetworkChoices/Panel")._cancel)
@@ -339,8 +332,7 @@ func _activate_inheritance_ticket() -> void:
 	_sequence = -1
 	_mine.clear()
 	_hand_dirty = true
-	_guard_requested_seq = -1
-	_guard_request_sequence = 0
+	_guard.reset_requests()
 	selection.bind_session(null)
 	var result:Error = session.reconnect()
 	selection.bind_session(session)
@@ -353,66 +345,8 @@ func _reconnect() -> void:
 	if result != OK: session.error = "无法重新连接：" + error_string(result)
 	_refresh_connection_wait()
 
-func _refresh_guard(sequence: int) -> void:
-	var guard: Dictionary = session.read_actions().get("guard", {})
-	var paused: bool = guard.get("paused", false)
-	var allowed: bool = guard.get("can_continue", false)
-	var panel: Control = board.get_node("NetworkChoices/Guard")
-	panel.visible = paused
-	if not paused or not allowed:
-		panel.get_node("Margin/Row/RestartChoices").visible = false
-	var diagnostic:Dictionary = guard.get("diagnostic", {})
-	var message:String = "规则执行已暂停"
-	if paused and allowed:
-		message = "结算未完成，疑似异常\n玩家：%s\n卡牌：%s\n效果：%s\n跳过会撤销整个效果，重开会重新开始本局。" % [diagnostic.get("player_name", "未归属玩家"), diagnostic.get("card", "无来源卡牌"), diagnostic.get("effect", "未知效果")]
-		if not diagnostic.get("can_skip", false):
-			message += "\n缺少完整回滚检查点，不能跳过。"
-	panel.get_node("Margin/Row/Message").text = message
-	panel.get_node("Margin/Row/Waiting").visible = not allowed
-	panel.get_node("Margin/Row/Actions").visible = allowed
-	panel.get_node("Margin/Row/Actions/Skip").disabled = _guard_requested_seq == sequence or not diagnostic.get("can_skip", false)
-	panel.get_node("Margin/Row/Actions/Restart").disabled = _guard_requested_seq == sequence or not diagnostic.get("can_restart", false)
-	panel.get_node("Margin/Row/RestartChoices/Current").disabled = _guard_requested_seq == sequence
-	panel.get_node("Margin/Row/RestartChoices/Lobby").disabled = _guard_requested_seq == sequence
-
-func _show_restart_choices() -> void:
-	board.get_node("NetworkChoices/Guard/Margin/Row/RestartChoices").visible = true
-
-func _cancel_restart_choices() -> void:
-	board.get_node("NetworkChoices/Guard/Margin/Row/RestartChoices").visible = false
-
-func _return_guard_lobby() -> void:
-	_request_guard_action("guard_lobby")
-
-func _skip_guard() -> void:
-	_request_guard_action("guard_skip")
-
-func _restart_guard() -> void:
-	_request_guard_action("guard_restart")
-
-func _request_guard_action(action:String) -> void:
-	if _guard_requested_seq == _sequence or not session.read_actions().get("guard", {}).get("can_continue", false):
-		return
-	_guard_request_sequence = 0
-	_guard_requested_seq = _sequence
-	_refresh_guard(_sequence)
-	if session.request(action, {"view_seq": _sequence}, _register_guard_request) != OK:
-		_guard_request_sequence = 0
-		_guard_requested_seq = -1
-		_refresh_guard(_sequence)
-
 func _server_notice(text:String) -> void:
 	board._say("服务器通知："+text)
-
-func _register_guard_request(sequence: int) -> void:
-	_guard_request_sequence = sequence
-
-func _guard_rejected(sequence: int, _reason: String) -> void:
-	if sequence <= 0 or sequence != _guard_request_sequence or _guard_requested_seq != _sequence:
-		return
-	_guard_request_sequence = 0
-	_guard_requested_seq = -1
-	_refresh_guard(_sequence)
 
 func release() -> void:
 	board.get_node("IdentityInheritancePanel").close_panel()
@@ -425,19 +359,11 @@ func release() -> void:
 		inherit_button.pressed.disconnect(_open_identity_inheritance)
 
 	if session.server_notice_received.is_connected(_server_notice): session.server_notice_received.disconnect(_server_notice)
-	var skip:Button = board.get_node("NetworkChoices/Guard/Margin/Row/Actions/Skip")
-	var restart:Button = board.get_node("NetworkChoices/Guard/Margin/Row/Actions/Restart")
-	if skip.pressed.is_connected(_skip_guard): skip.pressed.disconnect(_skip_guard)
-	if restart.pressed.is_connected(_show_restart_choices): restart.pressed.disconnect(_show_restart_choices)
-	var choices = board.get_node("NetworkChoices/Guard/Margin/Row/RestartChoices")
-	if choices.get_node("Current").pressed.is_connected(_restart_guard): choices.get_node("Current").pressed.disconnect(_restart_guard)
-	if choices.get_node("Lobby").pressed.is_connected(_return_guard_lobby): choices.get_node("Lobby").pressed.disconnect(_return_guard_lobby)
-	if choices.get_node("Cancel").pressed.is_connected(_cancel_restart_choices): choices.get_node("Cancel").pressed.disconnect(_cancel_restart_choices)
-	if session.request_rejected.is_connected(_guard_rejected):
-		session.request_rejected.disconnect(_guard_rejected)
+	_guard.release()
 	selection.bind_session(null)
 	if selection.changed.is_connected(_selection_changed):
 		selection.changed.disconnect(_selection_changed)
+	_guard = null
 	board = null
 	session = null
 

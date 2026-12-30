@@ -22,17 +22,17 @@ const ACCENT_ATTACK := Color(1.0, 0.56, 0.30, 0.92)
 var _glow_tex: GradientTexture2D = null
 
 
-func _emit_landing_sfx(board: Control, sfx_id: String) -> void:
+func _emit_landing_sfx(board: Control, sfx_id: String, overrides: Dictionary = {}) -> void:
 	if board == null or not is_instance_valid(board) or sfx_id.is_empty():
 		return
 	var bridge := board.get_node_or_null("BattleSfxBridge")
 	if bridge != null and bridge.has_method("emit_anim_landing_sfx"):
-		bridge.call("emit_anim_landing_sfx", sfx_id)
+		bridge.call("emit_anim_landing_sfx", sfx_id, overrides)
 		return
 	# 无桥接器时回退到全局 SfxManager（但跳过无 autoload 的孤立节点场景）
 	var sfx := board.get_node_or_null("/root/SfxManager")
 	if sfx != null and sfx.has_method("play"):
-		sfx.call("play", sfx_id)
+		sfx.call("play", sfx_id, overrides)
 
 
 func _build_fly_actor(board: Control, slot: Control, card_size: Vector2, accent: Color, is_concealed: bool) -> Control:

@@ -59,7 +59,7 @@ static func invalidate_generation(reason:StringName) -> Dictionary:
 	_collect_dead_records()
 	return {"ok":true, "token":null, "reason":&"invalidated"}
 
-static func bind_origin(subject:Object, token:Variant, origin:StringName) -> Dictionary:
+static func bind_origin(subject:Object, token:Variant, origin:StringName, shared:SessionContext = null) -> Dictionary:
 	if in_private_frame(): return _context_failure(&"private_origin_registration_unsupported")
 	# Explicit trusted production boundary, not a consumer fallback or origin whitelist.
 	var valid:Dictionary = validate_token(token)
@@ -68,13 +68,15 @@ static func bind_origin(subject:Object, token:Variant, origin:StringName) -> Dic
 	var candidate:Object = _resolve_object(subject)
 	if candidate == null or origin == &"":
 		return _context_failure(&"unbound_origin")
+	if shared != null and (not validate_context(shared).ok or not is_same(shared.token(),token) or shared.origin() != origin):
+		return _context_failure(&"invalid_context")
 	var existing:Dictionary = _binding_record(candidate)
 	if not existing.is_empty():
-		if not is_same(existing.token, _resolve_object(token)) or existing.origin != origin:
+		if not is_same(existing.token, _resolve_object(token)) or existing.origin != origin or (shared != null and not is_same(existing.context,shared)):
 			return _context_failure(&"origin_rebind_denied")
 		return {"ok":true, "context":existing.context, "reason":&"current"}
 	_collect_dead_records()
-	var context:SessionContext = _issue_context(_resolve_object(token) as SessionToken, origin)
+	var context:SessionContext = shared if shared != null else _issue_context(_resolve_object(token) as SessionToken, origin)
 	if context == null:
 		return _context_failure(&"unbound_origin")
 	# Commit once, after all validation/allocation; retained old records are never erased.

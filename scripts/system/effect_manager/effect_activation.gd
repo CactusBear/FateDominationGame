@@ -194,21 +194,25 @@ func _resume_after_choice(choice:BaseEffect) -> void:
 
 func _finish_effect(effect:BaseEffect, applied:bool, state_before:Dictionary, run:Dictionary) -> bool:
 	if not rt.mod_execution_origin._accept_run_source(run): return false
+	var changes: Array = RuleDiffFormatter.diff_rule_state(state_before, RuleDiffFormatter.capture_rule_state()) if not state_before.is_empty() else []
+	var source = effect.from.get_ref() if effect.from is WeakRef else effect.from
+	var keep_source_hidden: bool = not effect._reveal_source_on_effect and source is BaseCard and not (source as BaseCard)._is_revealed
+	# 在结算时固定可公开的文案，后续翻牌或重选不应改写历史。
+	var text: String = rt.mod_announcements.public_effect_text(effect) if (applied or effect._is_manual) and not keep_source_hidden else ""
+	var hidden_passive: bool = changes.is_empty() and rt.mod_matching_filter._hidden_passive_source(effect) != null
 	#日志：这个效果本局触发过了。"每局限一次"的判断也从这里查，
 	#不再另外维护一份 used_once_effects
 	GameLog.record("effect", rt.mod_announcements._effect_fact_actor_id(effect), -1, "", effect, ["effect"],
 		{"effect_name": effect._name, "shown_effect": str(effect._shown_name),
+		 "public_effect": "" if hidden_passive else text,
 		 "source_name": rt.mod_announcements._effect_source_name(effect), "applied": applied,
 		 "trigger_time_points": effect._trigger_time_points.duplicate()})
 	if not rt.mod_execution_origin._accept_run_source(run): return false
 	# 手动发动即使没有产生即时数值变化，也要给玩家交代结算结果。
 	# applied 只表示执行了写入型函数，不表示玩家没有确认发动。
-	var changes: Array = RuleDiffFormatter.diff_rule_state(state_before, RuleDiffFormatter.capture_rule_state()) if not state_before.is_empty() else []
-	var source = effect.from.get_ref() if effect.from is WeakRef else effect.from
-	var keep_source_hidden: bool = not effect._reveal_source_on_effect and source is BaseCard and not (source as BaseCard)._is_revealed
-	if (applied or effect._is_manual) and not keep_source_hidden:
+	if not text.is_empty():
 		if effect._is_manual or not run.get("standalone_message", false):
-			rt.mod_announcements._announce_effect(effect, changes if effect._is_manual else [])
+			rt.mod_announcements._announce_effect(effect, text, changes if effect._is_manual else [])
 		if not rt.mod_execution_origin._accept_run_source(run): return false
 	#隐藏牌的纯「被动：」只在这次执行真的改变了规则局面时才展示（没变就不暴露、不推消息）
 	if not changes.is_empty() and not keep_source_hidden:

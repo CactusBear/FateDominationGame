@@ -2,7 +2,7 @@ extends RefCounted
 
 const Schema = preload("res://scripts/match/replay_state_schema.gd")
 const Waiting = preload("res://scripts/match/replay_waiting_state.gd")
-const FORMAT := "fate-initial/11"
+const FORMAT := "fate-initial/12"
 const POSITION_BEFORE_GAME_START := "before_game_start"
 const POSITION_WAITING_CHOICE := "waiting_choice"
 const POSITIONS := [POSITION_BEFORE_GAME_START, POSITION_WAITING_CHOICE]
@@ -225,7 +225,7 @@ static func validate(table) -> Dictionary:
 		max_id = maxi(max_id,int(row[0]))
 	bad.path = "execution.runtime_objects"
 	var execution = table.get("execution")
-	if not execution is Dictionary or execution.size() != 2 or not execution.get("runtime_objects") is Array or not execution.has("waiting"): return bad
+	if not execution is Dictionary or execution.size() != 3 or not execution.get("runtime_objects") is Array or not execution.has("waiting") or not execution.get("context_groups") is Array: return bad
 	seen.clear()
 	var runtime:Dictionary = {}
 	for code in execution.runtime_objects:
@@ -234,6 +234,14 @@ static func validate(table) -> Dictionary:
 		if type_name != "BaseFunc" and not Schema.inherits_type(type_name,"BaseObject"): return bad
 		seen[int(code[1])] = true
 		runtime[int(code[1])] = true
+	bad.path = "execution.context_groups"
+	var expected:Dictionary = {}
+	for id in runtime:
+		if ids[id] in ["BaseEffect","BaseFunc"]: expected[id] = true
+	for pair in execution.context_groups:
+		if not pair is Array or pair.size() != 2 or not _index(pair[0],max_id) or not _index(pair[1],max_id): return bad
+		if not expected.erase(int(pair[0])): return bad
+	if not expected.is_empty(): return bad
 	bad.path = "execution.waiting"
 	if table.position == POSITION_BEFORE_GAME_START:
 		if execution.waiting != null: return bad

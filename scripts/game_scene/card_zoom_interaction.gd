@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 战板卡面放大交互：左键锁定与关闭、越层点击消费、Alt 穿透、悬浮保活与查看元数据绑定。
+## 战板卡面放大交互：左键锁定与关闭、越层点击消费、快捷键放大、悬浮保活与查看元数据绑定。
 ## 状态与节点仍由战板持有；本类只收敛交互步骤，不读取或修改对局规则数据。
 
 const InactiveFrame = preload("res://scripts/game_scene/inactive_card_frame.gd")
@@ -66,7 +66,7 @@ static func update_hover_zoom_keepalive(board, delta: float, hover_delay: float,
 	var opening := _advance_hover_zoom(board, delta, hover_delay, keepalive_seconds, instant)
 	ZoomProgress.update_ring(board, OPENING_PROGRESS, opening, board._zoom_hover_elapsed / hover_delay, true)
 	var closing: Control = null
-	if not instant and not board._zoom_locked and board._zoom_hide_remaining >= 0.0 and not board._native_modal_visible():
+	if not board._zoom_locked and board._zoom_hide_remaining >= 0.0 and not board._native_modal_visible():
 		closing = board._hover_zoom if board._hover_zoom.visible else board._hover_desc
 	ZoomProgress.update_ring(board, CLOSING_PROGRESS, closing, 1.0 - board._zoom_hide_remaining / keepalive_seconds, false)
 
@@ -74,13 +74,17 @@ static func update_hover_zoom_keepalive(board, delta: float, hover_delay: float,
 static func _advance_hover_zoom(board, delta: float, hover_delay: float, keepalive_seconds: float, instant: bool) -> Control:
 	if board._hover_zoom == null:
 		return null
-	# 快捷键浏览时让鼠标穿过大图，松开后恢复右键查看说明。
-	board._hover_zoom.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED if instant else Control.MOUSE_BEHAVIOR_INHERITED
 	if board._native_modal_visible():
 		return null
 	if board._hover_zoom.visible and (not is_instance_valid(board._hover_zoom_source) or board._hover_zoom_source.is_queued_for_deletion() \
 			or not board._hover_zoom_source.is_visible_in_tree() or bool(board._hover_zoom_source.get_meta("zoom_disabled", false))):
+		board._hover_zoom.set_meta("opened_by_zoom_key", false)
 		board._hide_event_zoom(true)
+	if not instant and board._hover_zoom.visible and not board._zoom_locked and bool(board._hover_zoom.get_meta("opened_by_zoom_key", false)):
+		board._zoom_dismissed_id = board._hover_zoom_source.get_instance_id() if is_instance_valid(board._hover_zoom_source) else 0
+		board._hover_zoom.set_meta("opened_by_zoom_key", false)
+		board._hide_event_zoom(true)
+		return null
 	if board._zoom_locked and board._hover_zoom.visible:
 		return null
 	var hovered: Control = board.get_viewport().gui_get_hovered_control()
@@ -120,6 +124,7 @@ static func _advance_hover_zoom(board, delta: float, hover_delay: float, keepali
 			# 同一张展示位被二次悬浮时也要重新打开（上次可能是被别处关掉的）
 			if not board._hover_zoom.visible or board._hover_zoom_source != candidate:
 				board._show_zoom_for(candidate)
+			board._hover_zoom.set_meta("opened_by_zoom_key", instant)
 			board._zoom_hide_remaining = -1.0
 			return null
 		if not str(candidate.get_meta("zoom_img", "")).is_empty():
@@ -157,6 +162,10 @@ static func on_played_card_input(event: InputEvent, board, slot: Control) -> voi
 		return
 	if not bool(group.get_meta("expanded", false)) and slot.get_parent().get_child_count() > 1:
 		board._set_group_spread(group, true)
+		slot.accept_event()
+		return
+	if int(slot.get_meta("card_owner", -1)) == board._local_player_id and board._can_resume_effect_from(slot):
+		board._on_held_effect_pressed(slot)
 		slot.accept_event()
 		return
 	if board._held_input_available() and int(slot.get_meta("card_owner", -1)) == board._local_player_id:

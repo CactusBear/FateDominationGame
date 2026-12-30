@@ -48,11 +48,12 @@ func _subject_context(subject: Object, requested: Variant) -> SessionContext:
 	return candidate
 
 
-func submit_group(player_id: int, cards: Array, hidden: Array, context: Variant = null) -> bool:
+func submit_group(player_id: int, cards: Array, hidden: Array, context: Variant = null, receipt: Dictionary = {}) -> bool:
 	var source: SessionContext = _action_context(context)
 	if source == null:
+		receipt["outcome"] = &"stale"
 		return false
-	return RegularPlay.submit_group(player_id, cards, hidden, false, source)
+	return RegularPlay.submit_group(player_id, cards, hidden, false, source, receipt)
 
 
 func request_manual_activation(effect: BaseEffect, player_id: int, context: Variant = null) -> bool:

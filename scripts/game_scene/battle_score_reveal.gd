@@ -27,7 +27,7 @@ func _play_sfx(sfx_id: String, overrides: Dictionary = {}) -> void:
 	if mgr != null and mgr.has_method("play"):
 		mgr.call("play", sfx_id, overrides)
 
-func play(strips: Control, select: Callable, previous: int, details: Dictionary, font: Font, player_name: Callable) -> void:
+func play(strips: Control, select: Callable, previous: int, details: Dictionary, font: Font, player_name: Callable, top_bar: Control) -> void:
 	name = "ScoreReveal"
 	z_index = 120
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -39,11 +39,14 @@ func play(strips: Control, select: Callable, previous: int, details: Dictionary,
 	_player_name = player_name
 	var skip := Button.new()
 	skip.name = "Skip"
-	skip.text = "跳过"
+	skip.text = "跳过动画"
 	skip.theme_type_variation = &"GoldButtonV"
-	skip.size = Vector2(150, 58)
+	skip.size = Vector2(150, 44)
 	add_child(skip)
-	skip.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT, PRESET_MODE_KEEP_SIZE, 44)
+	skip.set_anchors_and_offsets_preset(PRESET_CENTER_TOP, PRESET_MODE_KEEP_SIZE)
+	var top := top_bar.get_global_rect().end.y - global_position.y + 8.0
+	skip.offset_top = top
+	skip.offset_bottom = top + 44.0
 	skip.pressed.connect(func() -> void:
 		_play_sfx(SfxIds.UI_CONFIRM_SFX)
 		finished.emit()

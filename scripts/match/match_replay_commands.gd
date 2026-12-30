@@ -1,10 +1,10 @@
 extends RefCounted
 
 
-static func perform(r, kind: String, args: Array = []):
+static func perform(r, kind: String, args: Array = [], receipt: Dictionary = {}):
 	if not begin_perform(r, kind, args): return null
 	var serial:int = r._recording_serial
-	var result = execute(r, kind, args, r._context)
+	var result = execute(r, kind, args, r._context, receipt)
 	finish_perform(r, serial)
 	return result
 
@@ -92,7 +92,7 @@ static func subject_source(args: Array, source: SessionContext) -> SessionContex
 	return own if own != null and is_same(own.token(), source.token()) else source
 
 
-static func execute(r, kind: String, args: Array, source_context: SessionContext = null):
+static func execute(r, kind: String, args: Array, source_context: SessionContext = null, receipt: Dictionary = {}):
 	var source: SessionContext = source_context if source_context != null else r._context
 	if not SessionGeneration.validate_context(source).get("ok", false):
 		r.error = "存档来源已失效"
@@ -106,6 +106,8 @@ static func execute(r, kind: String, args: Array, source_context: SessionContext
 		var forwarded: Array = args.duplicate()
 		if kind in ["submit_group", "request_manual_activation", "set_card_concealed", "deploy", "move", "deploy_to_area", "submit_option_choice", "submit_active_choice", "cancel_pending_choice", "submit_card_selection", "submit_player_selection", "submit_location_selection"]:
 			forwarded.append(subject_source(args, source))
+		if kind == "submit_group":
+			forwarded.append(receipt)
 		return r.commands.callv(kind, forwarded)
 	if kind in ["guard_skip", "guard_continue"]:
 		var before:Dictionary = EffectManager.runtime_guard_status()

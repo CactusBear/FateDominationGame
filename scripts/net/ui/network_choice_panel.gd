@@ -100,11 +100,9 @@ func _render() -> void:
 			var declaration: Dictionary = _prompt.duplicate(true)
 			preload("res://scripts/game_scene/native_choice_renderer.gd").active(_board,_prompt,_pick.bind(declaration,_player_choice_generation),_pick_quantity.bind(declaration,_player_choice_generation))
 			var confirm: Button = _board._effect_modal.get_node("Box/ButtonsRow/BtnConfirm")
-			var cancel: Button = _board._effect_modal.get_node("Box/ButtonsRow/BtnCancel")
 			for connection in confirm.pressed.get_connections(): confirm.pressed.disconnect(connection.callable)
-			for connection in cancel.pressed.get_connections(): cancel.pressed.disconnect(connection.callable)
 			confirm.pressed.connect(_confirm_active.bind(declaration,_player_choice_generation))
-			cancel.pressed.connect(_cancel_active.bind(declaration,_player_choice_generation))
+			preload("res://scripts/game_scene/native_choice_renderer.gd").bind_active_dismissal(_board, declaration, _cancel_active.bind(declaration,_player_choice_generation))
 		"card_choice":
 			# Card dictionaries are already filtered by the authority. No local templates.
 			_board._show_card_select_panel({"cards":_prompt.get("card_views",[]),"required_cards":_required_cards(),"shown_name":_prompt.label,"source_name":_prompt.get("source_name",""),"min":_prompt.min,"max":_prompt.max,"allow_cancel":_prompt.allow_cancel,"verb":_prompt.get("verb","选择"),"secret":_prompt.get("secret",false),"confirm_text":_prompt.get("confirm_text","确认选择")})

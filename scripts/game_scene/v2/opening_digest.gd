@@ -5,6 +5,7 @@ const MAX_LIST_HEIGHT := 260.0
 const PANEL_WIDTH := 640.0
 const FOLD_TEXT_LEN := 54
 const AUTO_EXPAND_LIMIT := 5
+const AUTO_DISMISS_SECONDS := 10.0
 
 
 static func should_fold_single(text: String) -> bool:
@@ -13,6 +14,7 @@ static func should_fold_single(text: String) -> bool:
 
 var _items: Array[String] = []
 var _pending_batches: Array[Dictionary] = []
+var _auto_dismiss_tween: Tween = null
 var _expanded := false
 var _always_expanded := false
 var _toggle_button: Button = null
@@ -187,18 +189,35 @@ func add_items(texts: Array, effect_batch: bool = true) -> void:
 func _show_batch(items: Array[String], always_expanded: bool) -> void:
 	_items = items
 	_always_expanded = always_expanded
+	var header := _body.get_node("Header") as Control
+	header.visible = _items.size() > AUTO_EXPAND_LIMIT
 	for index in _items.size():
 		_append_item_row(index + 1, _items[index])
-	if _items.size() == 1 and not _always_expanded:
-		var single := _items[0].replace("\n", " ").strip_edges()
-		_count_label.text = (single.substr(0, 26) + "…") if single.length() > 26 else single
-	else:
-		_count_label.text = "已触发 %d 项效果" % _items.size()
+	if not header.visible:
+		_close_button.reparent(_list_box.get_child(0), false)
+	_count_label.text = "已触发 %d 项效果" % _items.size()
 	visible = true
+	_count_label.visible = header.visible
 	_toggle_button.disabled = _always_expanded
 	_toggle_label.visible = not _always_expanded
 	_sync_close_button()
-	_set_expanded(_always_expanded)
+	_set_expanded(_always_expanded or not header.visible)
+	_start_auto_dismiss()
+
+
+func _start_auto_dismiss() -> void:
+	_stop_auto_dismiss()
+	if not is_inside_tree():
+		return
+	_auto_dismiss_tween = create_tween()
+	_auto_dismiss_tween.tween_interval(AUTO_DISMISS_SECONDS)
+	_auto_dismiss_tween.tween_callback(_advance_batch)
+
+
+func _stop_auto_dismiss() -> void:
+	if _auto_dismiss_tween != null:
+		_auto_dismiss_tween.kill()
+		_auto_dismiss_tween = null
 
 
 func _sync_close_button() -> void:
@@ -215,14 +234,14 @@ func _advance_batch() -> void:
 
 
 func toggle_expanded() -> void:
-	if not _always_expanded:
+	if not _always_expanded and _items.size() > AUTO_EXPAND_LIMIT:
 		_set_expanded(not _expanded)
 
 
 func _set_expanded(expanded: bool) -> void:
 	_expanded = expanded
 	_toggle_label.text = "收起 ▴" if _expanded else "展开 ▾"
-	_divider.visible = _expanded
+	_divider.visible = _expanded and _items.size() > AUTO_EXPAND_LIMIT
 	_scroll.visible = _expanded
 	_sync_layout()
 
@@ -233,8 +252,12 @@ func dismiss() -> void:
 
 
 func _clear_batch() -> void:
+	_stop_auto_dismiss()
 	_expanded = false
 	_items = []
+	var header := _body.get_node("Header")
+	if _close_button.get_parent() != header:
+		_close_button.reparent(header, false)
 	if _list_box != null:
 		for ch in _list_box.get_children():
 			_list_box.remove_child(ch)

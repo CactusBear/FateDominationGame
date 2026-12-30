@@ -27,6 +27,7 @@ var enabled: bool = false
 var _codec = Codec.new()
 var _next_object_id: int = 1
 var _number_source = null
+var context_ids:Dictionary = {}
 var _object_ids: Dictionary = {}
 var _objects: Dictionary = {}
 var _container_content: Dictionary = {}
@@ -102,6 +103,9 @@ func start(dictionaries: Dictionary = {}, allocation: Dictionary = {}, number_so
 	_next_object_id = int(allocation.get("next_id", 1))
 	_initial_next_id = _next_object_id
 	_number_source = number_source
+	context_ids = {}
+	if number_source != null and number_source.get("context_ids") is Dictionary:
+		context_ids = number_source.context_ids
 	_writer = writer
 	_written_entries = prefix_change_entries
 	_stack.clear()

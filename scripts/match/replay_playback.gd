@@ -37,8 +37,8 @@ func open(path:String) -> bool:
 	if not initial.get("ok", false): return _fail(str(initial.get("error", "无法装载录像初始局面")))
 	var graph = _reader.InstallLifetime.publication_backing().get("result")
 	if graph == null: return _fail("录像缺少初始对象表")
-	var finish := func(born:Dictionary) -> String:
-		var why:String = _reader.BirthOrigins.finish(born, _context)
+	var finish := func(born:Dictionary, groups:Dictionary) -> String:
+		var why:String = _reader.BirthOrigins.finish(born, groups, _context, graph.context_groups)
 		if why.is_empty(): graph.remember_restored_births(born)
 		return why
 	_cursor = Changes.prepare(records, graph.objects, graph.globals, true, finish)

@@ -68,8 +68,8 @@ static func line(e: Dictionary) -> String:
 			return "%s %s 完成常规出牌，打出%s" % [tag, actor_name, str(e.get("data", {}).get("count", 0))]
 		"effect":
 			var data: Dictionary = e.get("data", {})
-			var shown_effect: String = str(data.get("shown_effect", ""))
-			if shown_effect == "" or not bool(data.get("applied", false)):
+			var shown_effect: String = str(data.get("public_effect", ""))
+			if shown_effect == "" or e.get("tags", []).has("secret_choice"):
 				return ""
 			var source_name: String = str(data.get("source_name", ""))
 			var points: Array = data.get("trigger_time_points", [])
@@ -79,8 +79,8 @@ static func line(e: Dictionary) -> String:
 				if shown_point != "" and not shown_points.has(shown_point):
 					shown_points.append(shown_point)
 			var when: String = " · " + "、".join(shown_points) if not shown_points.is_empty() else ""
-			var source_text: String = "【%s】" % source_name if source_name != "" else ""
-			return "%s %s%s发动%s：%s" % [tag, actor_name, when, source_text if source_text != "" else "效果", shown_effect]
+			var source_text: String = "【%s】" % source_name if source_name != "" and source_name != actor_name else "效果"
+			return "%s%s %s发动%s：%s" % [tag, when, actor_name, source_text, shown_effect]
 		"option_used":
 			#秘密选择只进规则日志，战报不公开选了哪一项（公开与否由发起选择的效果决定）
 			if (e.get("tags", []) as Array).has("secret_choice"):
@@ -93,4 +93,3 @@ static func line(e: Dictionary) -> String:
 			return "%s 【%s】完成战斗结算" % [tag, place]
 		_:
 			return ""
-

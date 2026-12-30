@@ -15,7 +15,7 @@ const DictionaryOrder = preload("res://scripts/match/replay_dictionary_order.gd"
 
 
 ## existing：已有编号表（只读，用于解码「引用旧对象」的 ["r",号]）。
-## finish：Callable(born:Dictionary)->String，整批造完、填完后只调一次；返回空串＝成功，非空串＝失败原因。
+## finish：Callable(born:Dictionary, groups:Dictionary)->String，整批造完、填完后只调一次；返回空串＝成功，非空串＝失败原因。
 ##         调用方在这里发来源、登记总表/效果池等。传空 Callable 表示不需要收尾。
 ## 返回 {ok, error, born, order}：born={编号:对象或容器}，order=出生顺序（编号数组）。
 static func build(entries: Array, dictionaries: Dictionary, existing: Dictionary, finish: Callable = Callable()) -> Dictionary:
@@ -41,11 +41,15 @@ static func build(entries: Array, dictionaries: Dictionary, existing: Dictionary
 	bindings.merge(born, true)
 	# 容器键依赖：容器当字典键时 hash 依赖内容，先填键可达的字典。
 	var parsed: Dictionary = {}
+	var groups:Dictionary = {}
 	for id in order:
 		var fields: Dictionary = _fields(rows[id], dictionaries)
 		if not fields.ok:
 			return _failed("%s: objects[%d]" % [fields.error, id], born)
 		parsed[id] = fields.fields
+		var group:int = _context_group(born[id],rows[id].type_name,fields.fields,decoder)
+		if group < 0: return _failed("出生上下文组无效: objects[%d]" % id, born)
+		if group > 0: groups[id] = group
 	var nodes: Dictionary = {}
 	for id in order:
 		nodes[id] = rows[id].get("type_name", "") in ["Dictionary", "PlayerData"]
@@ -79,10 +83,22 @@ static func build(entries: Array, dictionaries: Dictionary, existing: Dictionary
 		if locked == true:
 			made.make_read_only()
 	if finish.is_valid():
-		var reason: String = str(finish.call(born))
+		var reason:String = str(finish.call(born,groups))
 		if not reason.is_empty():
 			return _failed("出生收尾失败: " + reason, born)
 	return {"ok": true, "error": "", "born": born, "order": order}
+
+
+# 分组是不可写的出生元数据。只解标量号，禁止沿对象引用取来源。
+static func _context_group(value, type_name:String, fields:Dictionary, decoder) -> int:
+	if not (value is BaseEffect or value is BaseFunc):
+		return -1 if fields.has("context_group") else 0
+	if fields.get("__owner__context_group") != type_name or fields.get("__kind__context_group") != "value": return -1
+	var code = fields.get("context_group")
+	if not code is Array or code.size() != 2 or code[0] != "v" or not code[1] is int or code[1] <= 0: return -1
+	var group = decoder.resolve(code,{})
+	if not decoder.error.is_empty() or not group is int or group < 1 or group > 2147483647: return -1
+	return group
 
 
 ## 造壳：容器按声明造带类型空容器；规则对象走 Types.create（只分配，不执行规则）。
@@ -169,7 +185,7 @@ static func _fill(made, type_name: String, fields: Dictionary, decoder, bindings
 		if name.begins_with("__owner__") or name.begins_with("__kind__"):
 			continue
 		var kind: String = str(fields.get("__kind__" + name, "value"))
-		if kind == "operation" or kind == "declaration" and not made is Object:
+		if name == "context_group" or kind == "operation" or kind == "declaration" and not made is Object:
 			continue
 		var value = decoder.resolve(fields[name], bindings)
 		if not decoder.error.is_empty():

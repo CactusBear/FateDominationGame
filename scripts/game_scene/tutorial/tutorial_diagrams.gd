@@ -81,7 +81,7 @@ static func review() -> Array:
 			_card("res://data/attacks/basic/physical_attack_0_2/physical_attack_0_2.png", "基础攻击牌 · 迫击", [
 				_note(6, [0.79, 0.925, 0.185, 0.05], GOLD, "right", "Basic 标记", "这是一张基础攻击牌。明置打出通常花 0 魔力，提供 2 基本威力。"),
 			]),
-		], "按住 {zoom_key} 划过牌面即可放大。松开 {zoom_key}，右键点大图查看说明。右键点手牌本身会翻面。"),
+		], "按住 {zoom_key} 划过牌面即可放大。继续按住 {zoom_key}，移到大图上右键查看说明。右键点手牌本身会翻面。"),
 		_pair("不打出技能牌，也能发动能力吗？", "先看能力前面有没有【被动】，再看阶段和条件。", [
 			_card(SABER + "mana_resistance.png", "对魔力", [
 				_note(1, [0.04, 0.812, 0.92, 0.095], VIOLET, "left", "被动/战斗阶段", "满足条件时可从技能区发动，无需打出这张牌，也不受 8 魔力门槛限制。"),

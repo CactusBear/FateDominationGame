@@ -6,12 +6,44 @@ extends "res://scripts/game_scene/v2/card_play_anim_fx.gd"
 ## - 落地瞬间触发：槽位挤压回弹（squash & stretch）+ 暖金/主题色扩散波纹与四角星芒脉冲；
 ##   暗置盖牌与明置攻/技牌自动区分光效色调（不写死卡名或特定角色）。
 ## - 在途飞牌动态追踪目标槽位全局坐标与尺寸，飞行中切换战区卷轴仍能准确落位且不重影。
+## - 自己打牌到非当前展开战区时，飞牌同样可见并飞入目标折叠卷轴条，触发卷轴高亮脉冲反馈。
 
 var _active_count: int = 0
 
 
 func is_busy() -> bool:
 	return _active_count > 0
+
+
+func _strip_target_center(strip: Control, vp_rect: Rect2) -> Vector2:
+	if strip == null or not is_instance_valid(strip):
+		return vp_rect.get_center()
+	var rect := strip.get_global_rect()
+	var tx := clampf(rect.get_center().x, vp_rect.position.x + 28.0, vp_rect.end.x - 28.0)
+	var ty := clampf(lerpf(rect.position.y, rect.end.y, 0.44), vp_rect.position.y + 110.0, vp_rect.end.y - 110.0)
+	return Vector2(tx, ty)
+
+
+func _pulse_collapsed_strip(strip: Control, accent: Color) -> void:
+	if strip == null or not is_instance_valid(strip):
+		return
+	var flash := Panel.new()
+	flash.name = "_StripHitPulse"
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	flash.z_index = 20
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(accent.r, accent.g, accent.b, 0.16)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.95)
+	sb.set_border_width_all(2)
+	sb.shadow_color = Color(accent.r, accent.g, accent.b, 0.50)
+	sb.shadow_size = 10
+	flash.add_theme_stylebox_override("panel", sb)
+	strip.add_child(flash)
+	var tw := flash.create_tween()
+	tw.tween_property(flash, "modulate:a", 0.0, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.chain()
+	tw.tween_callback(flash.queue_free)
 
 
 func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: int, strip_idx: int, start_center: Vector2) -> void:
@@ -30,8 +62,11 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 	var target_size: Vector2 = slot.get_meta("layout_size_target", slot.size)
 	if target_size.x < 12.0 or target_size.y < 12.0:
 		target_size = Vector2(100.0, 140.0)
-	var end_center := slot.get_global_rect().get_center()
+	var vp_init := board.get_viewport_rect()
+	var strip_init: Control = board._strip_by_index(strip_idx)
 	var is_local := (pid == int(board._local_player_id))
+	var strip_open_init := bool(board._strip_open(strip_init))
+	var end_center := slot.get_global_rect().get_center() if strip_open_init else _strip_target_center(strip_init, vp_init)
 	var is_concealed := _is_card_concealed(board, card, is_local)
 	var accent := _card_accent(card, is_concealed)
 
@@ -43,10 +78,11 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 	root.set_meta("spawn_at", Time.get_ticks_msec() / 1000.0)
 	root.set_meta("strip_idx", strip_idx)
 	root.set_meta("card_target_size", target_size)
+	root.set_meta("always_visible_local", is_local)
 	root.global_position = start_center - target_size * 0.5
 	root.scale = Vector2.ONE * START_SCALE
 	root.modulate.a = 0.0
-	root.visible = board._strip_open(board._strip_by_index(strip_idx))
+	root.visible = strip_open_init or is_local
 	fly_layer.add_child(root)
 
 	# 依据起落距离与方向计算二次贝塞尔弧线控制点
@@ -54,7 +90,6 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 	var dist := delta.length()
 	var arc_h := clampf(dist * ARC_HEIGHT_DIST_RATIO, ARC_HEIGHT_MIN, ARC_HEIGHT_MAX)
 	var side_bias := clampf(delta.x * 0.14, -72.0, 72.0)
-	var ctrl_pt := (start_center + end_center) * 0.5 + Vector2(side_bias, -arc_h)
 	var src_img := slot.get_node_or_null("Img") as TextureRect
 	var card_tex: Texture2D = src_img.texture if src_img != null else null
 	var shadow := root.get_node_or_null("Shadow") as Control
@@ -96,15 +131,24 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 				var l_bk := actor.get_node_or_null("Backing") as CanvasItem
 				if l_bk != null:
 					l_bk.visible = true
-		var live_end := live_slot.get_global_rect().get_center() if is_instance_valid(live_slot) else end_center
+		var live_strip: Control = bd._strip_by_index(strip_idx)
+		var is_shown := bool(bd._strip_open(live_strip))
 		var vp_rect := actor.get_viewport_rect()
+		var live_end: Vector2
+		var to_collapsed_strip := (not is_shown) and is_local
+		if is_shown and is_instance_valid(live_slot):
+			live_end = live_slot.get_global_rect().get_center()
+		elif to_collapsed_strip:
+			live_end = _strip_target_center(live_strip, vp_rect)
+		else:
+			live_end = live_slot.get_global_rect().get_center() if is_instance_valid(live_slot) else end_center
 		var inside_vp := (live_end.x > -10.0 and live_end.x < vp_rect.size.x + 10.0) and (live_end.y > -10.0 and live_end.y < vp_rect.size.y + 10.0)
-		# 若槽位被折叠进侧边抽屉或滑出屏幕外，提前收起残影与飞行体
-		if not inside_vp:
+		# 若非本地玩家且目标槽位被收起或滑出视口，提前隐去
+		if not to_collapsed_strip and (not inside_vp or not is_shown):
 			actor.visible = false
 			return
 		var live_sz: Vector2 = actor.get_meta("card_target_size", target_size)
-		if is_instance_valid(live_slot):
+		if is_instance_valid(live_slot) and is_shown:
 			var next_sz: Vector2 = live_slot.get_meta("layout_size_target", live_slot.size)
 			if next_sz.x >= 12.0 and next_sz.y >= 12.0:
 				live_sz = live_sz.lerp(next_sz, 0.22)
@@ -117,12 +161,18 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 		var live_ctrl := (start_center + live_end) * 0.5 + Vector2(side_bias, -arc_h)
 		var center := _quad_bezier(start_center, live_ctrl, live_end, t)
 
-		# 高度弧决定立体抬升感（阴影偏移、缩放起伏与外发光强弱）
+		# 高度弧决定立体抬升感；飞向未展开卷轴条时末段自然缩小吸入
 		var lift := sin(raw_t * PI)
 		var sc := _flight_scale(raw_t)
+		if to_collapsed_strip and raw_t > 0.55:
+			var absorb := (raw_t - 0.55) / 0.45
+			sc *= lerpf(1.0, 0.42, absorb * absorb)
 		actor.global_position = center - live_sz * 0.5
 		actor.scale = Vector2.ONE * sc
-		actor.modulate.a = clampf(raw_t / 0.14, 0.0, 1.0)
+		var alpha := clampf(raw_t / 0.14, 0.0, 1.0)
+		if to_collapsed_strip and raw_t > 0.80:
+			alpha *= clampf((1.0 - raw_t) / 0.20, 0.0, 1.0)
+		actor.modulate.a = alpha
 
 		# 按飞行切线计算自然倾角（bank/tilt），落位时稳稳回正至 0°
 		var prev_center: Vector2 = prev_pos[0]
@@ -142,9 +192,8 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 		if is_instance_valid(fr):
 			fr.modulate.a = 0.65 + lift * 0.35
 
-		var is_shown := bool(bd._strip_open(bd._strip_by_index(strip_idx)))
-		actor.visible = is_shown and inside_vp
-		if actor.visible and card_tex != null and raw_t > 0.06 and raw_t < 0.90 and (raw_t - last_ghost_t[0]) >= GHOST_INTERVAL:
+		actor.visible = (is_shown and inside_vp) or to_collapsed_strip
+		if actor.visible and card_tex != null and raw_t > 0.06 and raw_t < 0.88 and (raw_t - last_ghost_t[0]) >= GHOST_INTERVAL:
 			last_ghost_t[0] = raw_t
 			var ly := instance_from_id(layer_id) as Control
 			if is_instance_valid(ly):
@@ -153,23 +202,32 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 
 	await tw.finished
 
-	var final_center := end_center
-	var final_size := target_size
 	var live_slot_end := instance_from_id(slot_id) as Control
 	var live_layer := instance_from_id(layer_id) as Control
 	var live_board := instance_from_id(board_id) as Control
-	var vp_w := live_board.get_viewport_rect().size.x if is_instance_valid(live_board) else 1920.0
-	var end_inside := (final_center.x > -10.0 and final_center.x < vp_w + 10.0)
-	var show_fx := is_instance_valid(live_board) and bool(live_board._strip_open(live_board._strip_by_index(strip_idx))) and end_inside
-
-	if is_instance_valid(live_slot_end):
+	var live_strip_end: Control = live_board._strip_by_index(strip_idx) if is_instance_valid(live_board) else null
+	var open_end := is_instance_valid(live_board) and bool(live_board._strip_open(live_strip_end))
+	var vp_end := live_board.get_viewport_rect() if is_instance_valid(live_board) else vp_init
+	var final_center := end_center
+	var final_size := target_size
+	if open_end and is_instance_valid(live_slot_end):
 		final_center = live_slot_end.get_global_rect().get_center()
 		final_size = live_slot_end.get_meta("layout_size_target", live_slot_end.size)
-		if int(live_slot_end.get_meta("fly_anim_seq", 0)) == anim_seq:
-			_play_slot_landing_bounce(live_slot_end, accent, show_fx)
+	elif not open_end and is_local and is_instance_valid(live_strip_end):
+		final_center = _strip_target_center(live_strip_end, vp_end)
+		final_size = Vector2(72.0, 100.0)
+	var end_inside := (final_center.x > -10.0 and final_center.x < vp_end.size.x + 10.0)
+	var show_fx := open_end and end_inside
 
-	if is_instance_valid(live_layer) and show_fx:
-		_spawn_landing_fx(live_layer, final_center, final_size, accent)
+	if is_instance_valid(live_slot_end) and int(live_slot_end.get_meta("fly_anim_seq", 0)) == anim_seq:
+		_play_slot_landing_bounce(live_slot_end, accent, show_fx)
+
+	if is_instance_valid(live_layer):
+		if show_fx:
+			_spawn_landing_fx(live_layer, final_center, final_size, accent)
+		elif (not open_end) and is_local and is_instance_valid(live_strip_end):
+			_spawn_landing_fx(live_layer, final_center, final_size, accent)
+			_pulse_collapsed_strip(live_strip_end, accent)
 	if is_instance_valid(live_board):
 		_emit_landing_sfx(live_board, SfxIds.CARD_SET_HIDDEN if is_concealed else SfxIds.CARD_PLAY_SLAM)
 

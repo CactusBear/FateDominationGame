@@ -12,6 +12,7 @@ var roots: Dictionary = {}
 var position = ""
 var allocation: Dictionary = {}
 var execution:Dictionary = {}
+var context_groups:Dictionary = {}
 var values:Array = []
 var _created_objects:Dictionary = {}
 var _restored_births:Dictionary = {}

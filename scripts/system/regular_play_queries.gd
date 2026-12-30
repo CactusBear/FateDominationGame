@@ -414,19 +414,26 @@ static func minimum_group(id: int, payment: Dictionary) -> Dictionary:
 		if not group.is_empty(): return group
 	return {}
 
-static func find_pending_group(id:int, cards:Array, hidden_flags:Array, ordered:Array, payment:Dictionary, max_cards:int = -1) -> Dictionary:
+static func find_pending_group(id:int, cards:Array, hidden_flags:Array, ordered:Array, payment:Dictionary, max_cards:int = -1, selectable: Callable = Callable(), budget: Dictionary = {}) -> Dictionary:
 	if cards.size() < ordered.size() and (max_cards < 0 or cards.size() < max_cards):
 		for card in ordered:
 			if cards.has(card):
 				continue
+			if not budget.is_empty():
+				if int(budget.remaining) <= 0:
+					budget["hit_limit"] = true
+					break
+				budget.remaining -= 1
 			for hidden in pending_modes(id, cards, hidden_flags, card, payment):
 				var next_cards := cards.duplicate()
 				var next_hidden := hidden_flags.duplicate()
 				next_cards.append(card)
 				next_hidden.append(hidden)
-				var found := find_pending_group(id, next_cards, next_hidden, ordered, payment, max_cards)
+				var found := find_pending_group(id, next_cards, next_hidden, ordered, payment, max_cards, selectable, budget)
 				if not found.is_empty():
 					return found
-	if can_submit_group(id, cards, hidden_flags, false, payment):
+				if budget.get("hit_limit", false):
+					break
+	if (not selectable.is_valid() or selectable.call(cards, hidden_flags)) and can_submit_group(id, cards, hidden_flags, false, payment):
 		return {"cards":cards, "hidden":hidden_flags}
 	return {}

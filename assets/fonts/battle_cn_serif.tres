@@ -1,0 +1,11 @@
+[gd_resource type="FontVariation" load_steps=2 format=3]
+
+[sub_resource type="SystemFont" id="CnSys"]
+font_names = PackedStringArray("Noto Serif SC", "Source Han Serif SC", "SimSun")
+subpixel_positioning = 0
+
+[resource]
+base_font = SubResource("CnSys")
+variation_opentype = {
+2003265652: 400
+}

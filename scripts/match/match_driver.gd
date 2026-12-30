@@ -7,6 +7,7 @@ const EffectPlanner = preload("res://scripts/system/ai/effect_planner.gd")
 const BotWorker = preload("res://scripts/system/ai/bot_worker.gd")
 const BotJobBridge = preload("res://scripts/system/ai/bot_job_bridge.gd")
 const BotMovePlanner = preload("res://scripts/system/ai/bot_move_planner.gd")
+const BotShortPlan = preload("res://scripts/system/ai/bot_short_plan.gd")
 const GroupSearchRef = preload("res://scripts/system/ai/group_search.gd")
 
 signal state_changed
@@ -25,6 +26,10 @@ var source_context: SessionContext = null
 var _seat_query: MatchSeatQuery
 var _ai_worker := BotWorker.new()
 var _effect_force_map: Dictionary = {}
+var _ai_regular_play_fault := false
+var _regular_play_attempt_signature: Array = []
+var _rejected_regular_play_groups: Dictionary = {}
+var _short_plan := BotShortPlan.new()
 # AI 每次出牌搜索的节点预算；默认与正式 AI 相同，调用方可调小（测试墙钟）。
 var ai_search_budget: int = GroupSearchRef.NODE_BUDGET
 var ai_search_timeout_usec: int = GroupSearchRef.TIMEOUT_USEC
@@ -105,35 +110,78 @@ func ai_worker_busy() -> bool:
 func cancel_ai_work() -> void:
 	_ai_worker.cancel()
 	_effect_force_map.clear()
+	_short_plan.clear()
+
+func stop_ai_regular_play(bot_id: int, reason: String = "regular play submission failed") -> void:
+	_ai_regular_play_fault = true
+	push_warning("AI seat %d: %s; automatic actions suspended" % [bot_id, reason])
+
+func clear_regular_play_rejections() -> void:
+	_regular_play_attempt_signature = []
+	_rejected_regular_play_groups.clear()
+	_short_plan.clear()
+
+func sync_short_plan(bot_id: int) -> bool:
+	return _short_plan.sync_for_player(bot_id, source_context)
+
+func short_plan_snapshot() -> Dictionary:
+	return _short_plan.snapshot()
+
+func regular_play_attempt(bot_id: int) -> Dictionary:
+	var scope := BotJobBridge.regular_play_attempt_scope(bot_id, source_context)
+	var signature: Array = scope.get("signature", [])
+	if signature != _regular_play_attempt_signature:
+		_rejected_regular_play_groups.clear()
+		_regular_play_attempt_signature = signature
+	scope["excluded"] = _rejected_regular_play_groups.duplicate()
+	return scope
+
+func remember_regular_play_rejection(bot_id: int, attempt: Dictionary, key: String) -> void:
+	var current := regular_play_attempt(bot_id)
+	if current.has("signature") and current.signature == attempt.get("signature", []):
+		_rejected_regular_play_groups[key] = true
+	_short_plan.invalidate("regular_play_rejected")
 
 func start_ai_regular_play(bot_id: int) -> bool:
 	var data: Dictionary = GameDataManager.find_player_data(bot_id)
 	if _ai_worker.is_busy() or not _source_is_current() or ai_fast_mode or data.is_empty() or bool(data.get("is_out", false)) or RegularPlay.completed(bot_id):
 		return false
 	var bot = _bot()
-	var job: Dictionary = BotJobBridge.prepare_regular_play_job(bot, bot_id)
+	var attempt := regular_play_attempt(bot_id)
+	var job: Dictionary = BotJobBridge.prepare_regular_play_job(bot, bot_id, attempt)
 	if not job.is_empty():
-		return _ai_worker.start(bot_id, job.snapshot, job.token)
-	var candidates: Array = RegularPlay.candidates(bot_id)
-	var baseline: int = int(GetPlayerTotalPower.breakdown(bot_id).get("total", 0))
-	var token: Dictionary = BotJobBridge.build_regular_play_token(bot_id, RegularPlay.payment_quote(bot_id, source_context), candidates, data, baseline, ai_search_budget, ai_search_timeout_usec)
-	return _ai_worker.start_sliced(bot_id, bot.make_search(bot_id), token)
+		job.snapshot["excluded_groups"] = attempt.excluded
+		if _ai_worker.start(bot_id, job.snapshot, job.token):
+			return true
+	var candidates: Array = attempt.get("candidates", [])
+	var baseline: int = int(attempt.baseline) if attempt.has("baseline") else int(GetPlayerTotalPower.breakdown(bot_id).get("total", 0))
+	var payment: Dictionary = attempt.get("payment", {})
+	if payment.is_empty():
+		payment = RegularPlay.payment_quote(bot_id, source_context)
+	var token: Dictionary = BotJobBridge.build_regular_play_token(bot_id, payment, candidates, data, baseline, ai_search_budget, ai_search_timeout_usec, {}, attempt)
+	return _ai_worker.start_sliced(bot_id, bot.make_search(bot_id, attempt.excluded, attempt), token)
 
 func poll_ai_work() -> Dictionary:
-	return _ai_worker.poll(source_context)
+	var polled: Dictionary = _ai_worker.poll(source_context)
+	if polled.state == "done":
+		var token: Dictionary = polled.token
+		if not seats.is_ai(int(token.get("bot_id", -1))):
+			clear_effect_force(token.get("effect"))
+			return {"state": "stale", "token": token}
+	return polled
 
 func start_ai_effect_plan(effect: BaseEffect, force: bool = false) -> bool:
 	if _ai_worker.is_busy() or not _source_is_current() or ai_fast_mode or effect == null or not effect.has_options():
 		return false
-	var origin = SessionGeneration.origin_of(effect)
-	if origin == null or not SessionGeneration.validate_context(origin).ok or not is_same(origin.get("session"), source_context.get("session")):
+	if not _can_answer_effect(effect):
 		return false
 	var bid: int = effect._trigger_player_id
-	var budget: int = mini(ai_search_budget, 16) if ai_fast_mode else GroupSearchRef.NODE_BUDGET
-	var snap: Dictionary = EffectPlanner.try_build_option_snapshot(effect, bid, force, budget)
-	if snap.is_empty():
+	if GameDataManager.find_player_data(bid).get("is_out", true):
 		return false
-	var token: Dictionary = BotJobBridge.build_effect_token(bid, effect, force)
+	var snap: Dictionary = EffectPlanner.try_build_option_snapshot(effect, bid, force, GroupSearchRef.NODE_BUDGET)
+	if snap.is_empty() or not BotWorker.freeze_value_input(snap):
+		return false
+	var token: Dictionary = BotJobBridge.build_effect_token(bid, effect, force, snap)
 	return _ai_worker.start_callable(func(cbox: Dictionary):
 		return EffectPlanner.run_option_snapshot(snap, cbox)
 	, token, "AI effect option plan")
@@ -143,7 +191,7 @@ func step(delta: float) -> bool:
 		cancel_ai_work()
 		return false
 	if _ai_worker.is_busy():
-		var polled: Dictionary = _ai_worker.poll(source_context)
+		var polled: Dictionary = poll_ai_work()
 		if polled.state == "done":
 			var token: Dictionary = polled.get("token", {})
 			if str(polled.get("kind", "")) == BotWorker.KIND_EFFECT_OPTION:
@@ -167,23 +215,29 @@ func step(delta: float) -> bool:
 		var pid: int = GameProgress.current_player_id
 		var data: Dictionary = GameDataManager.find_player_data(pid)
 		if not ai_fast_mode and not bool(data.get("is_out", false)) and GameProgress.is_phase_for(pid, "action") and not RegularPlay.completed(pid):
+			sync_short_plan(pid)
 			var prereq: Dictionary = take_action_prereq(pid)
 			if not prereq.is_empty():
+				if not _short_plan.check_step("prereq", data, source_context):
+					return false
 				var force: bool = bool(prereq.get("force", false))
-				remember_effect_force(prereq.effect, force)
 				if EffectManager.request_manual_activation(prereq.effect, pid):
+					remember_effect_force(prereq.effect, force)
+					_short_plan.record_done("prereq", data)
 					if prereq.effect.has_options() and start_ai_effect_plan(prereq.effect, force):
 						return false
-					clear_effect_force(prereq.effect)
-					_bot().resolve_active_effect(prereq.effect, pid)
+					answer_effect(prereq.effect)
 				return true
 			var move_intent: Dictionary = take_action_move(pid)
 			if not move_intent.is_empty():
-				BotMovePlanner.mark_attempted(pid)
-				var outcome: Variant = MatchCommands.new().move(move_intent, pid, source_context)
-				if BotMovePlanner.move_succeeded(outcome, data, move_intent):
-					refresh_all_ui()
-					return true
+				if _short_plan.check_step("move", data, source_context):
+					BotMovePlanner.mark_attempted(pid)
+					var outcome: Variant = MatchCommands.new().move(move_intent, pid, source_context)
+					if BotMovePlanner.move_succeeded(outcome, data, move_intent):
+						_short_plan.record_done("move", data)
+						refresh_all_ui()
+						return true
+					_short_plan.record_failed("move", "move_failed", data)
 			if start_ai_regular_play(pid):
 				return false
 		run_bot_turn(pid)
@@ -196,6 +250,8 @@ func prepare_step(delta: float) -> String:
 		return ""
 	var id: int = GameProgress.current_player_id
 	if id < 0 or seats.kind_of(id) not in [Seats.LOCAL, Seats.REMOTE, Seats.AI]:
+		return ""
+	if _ai_regular_play_fault and seats.is_ai(id) and GameProgress.is_phase_for(id, "action"):
 		return ""
 	# 复用既有推进节奏，不在每个绘制帧重新枚举动作与整组出牌。
 	_cooldown -= delta
@@ -243,21 +299,26 @@ func run_bot_turn_async(player_id:int, tree:SceneTree) -> void:
 	await _bot().step_async(self,player_id,tree)
 	_acting = false
 
+func _can_answer_effect(pending: BaseEffect) -> bool:
+	return pending != null and _source_is_current() and seats.is_ai(pending._trigger_player_id) \
+		and not GameProgress.is_game_over and not EffectManager.runtime_guard_status().paused \
+		and is_same(EffectManager.get_pending_active_effect(), pending) and _pending_source_is_current({"effect": pending})
+
 func answer_effect_async(pending:BaseEffect,tree:SceneTree) -> bool:
-	if _acting or _answering_effect or not _source_is_current() or pending == null or not seats.is_ai(pending._trigger_player_id): return false
-	if not _pending_source_is_current({"effect":pending}): return false
+	if _acting or _answering_effect or not _can_answer_effect(pending): return false
 	_answering_effect = true
-	await _bot().resolve_active_effect_async(pending,pending._trigger_player_id,tree)
+	await _bot().resolve_active_effect_async(pending,pending._trigger_player_id,tree,pending_effect_force(pending))
+	if not is_same(EffectManager.get_pending_active_effect(), pending):
+		clear_effect_force(pending)
 	_answering_effect = false
 	return true
 
 func answer_effect(pending: BaseEffect) -> bool:
-	if not _source_is_current() or pending == null or not seats.is_ai(pending._trigger_player_id):
+	if not _can_answer_effect(pending):
 		return false
-	var origin: Dictionary = SessionGeneration.origin_of(pending)
-	if not origin.get("ok", false) or not SessionGeneration.validate_context(origin.get("context")).get("ok", false):
-		return false
-	_bot().resolve_active_effect(pending, pending._trigger_player_id)
+	var force := pending_effect_force(pending)
+	clear_effect_force(pending)
+	_bot().resolve_active_effect(pending, pending._trigger_player_id, force)
 	return true
 
 func answer_selection_async(kind:String,pending:Dictionary,tree:SceneTree) -> bool:
@@ -314,10 +375,13 @@ func _bot_owns_request(pending: Dictionary) -> bool:
 	return effect != null and seats.is_ai(effect._trigger_player_id)
 
 func answer_pending_for_bots() -> bool:
-	if not _source_is_current():
+	if not _source_is_current() or ai_worker_busy() or EffectManager.runtime_guard_status().paused:
 		return false
 	# 每次提交后重新读下一个等待项，不能提前快照四份请求。
-	var changed := answer_effect(EffectManager.get_pending_active_effect())
+	var effect := EffectManager.get_pending_active_effect()
+	if start_ai_effect_plan(effect, pending_effect_force(effect)):
+		return false
+	var changed := answer_effect(effect)
 	changed = answer_card(EffectManager.get_pending_card_selection()) or changed
 	changed = answer_player(EffectManager.get_pending_player_selection()) or changed
 	changed = answer_location(EffectManager.get_pending_location_selection()) or changed

@@ -46,18 +46,21 @@ func sync(board: Control) -> void:
 	var master_slot := board.get_node_or_null("Self/MasterCard") as Control
 	var situation_slot := board.get_node_or_null("Situation/SituCard") as Control
 	var skills := board.get_node_or_null("Self/SelfSkillBar") as Control
-	sync_slot(master_slot, cards[0], actions, board._bind_effect_button, true)
-	sync_slot(situation_slot, cards[1], actions, board._bind_effect_button)
+	var can_resume := Callable(board, "_can_resume_effect_from")
+	sync_slot(master_slot, cards[0], actions, board._bind_effect_button, true, can_resume)
+	sync_slot(situation_slot, cards[1], actions, board._bind_effect_button, false, can_resume)
 	if skills != null:
 		var master_effects: Array = master_slot.get_meta("manual_effects", []) if master_slot != null else []
-		_sync_skill_bar(skills, not master_effects.is_empty())
+		var master_resume: bool = master_slot != null and bool(can_resume.call(master_slot))
+		_sync_skill_bar(skills, not master_effects.is_empty() or master_resume)
 
 
-static func sync_slot(slot: Control, card: Dictionary, actions: Dictionary, bind_button: Callable, decorate: bool = false) -> void:
+static func sync_slot(slot: Control, card: Dictionary, actions: Dictionary, bind_button: Callable, decorate: bool = false, can_resume: Callable = Callable()) -> void:
 	if slot == null:
 		return
 	var effects: Array = _source_effects([card], actions).values() if slot.is_visible_in_tree() else []
-	var available := not effects.is_empty()
+	var resume: bool = slot.is_visible_in_tree() and can_resume.is_valid() and bool(can_resume.call(slot))
+	var available := resume or not effects.is_empty()
 	slot.set_meta("manual_effects", effects)
 	if slot.get_meta("card", {}) != card:
 		slot.set_meta("card", card)

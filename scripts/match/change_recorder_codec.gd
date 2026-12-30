@@ -63,7 +63,8 @@ func field_id(owner: String, name: String, append: bool = true, kind: String = "
 	var key: String = owner + "." + name
 	if field_ids.has(key):
 		return int(field_ids[key])
-	if not append or not (Schema.known_field(owner, name) or ([owner, name, kind] in Schema.declared_fields(owner))):
+	var group:bool = owner in ["BaseEffect","BaseFunc"] and name == "context_group" and kind == "value"
+	if not append or not (group or Schema.known_field(owner, name) or ([owner, name, kind] in Schema.declared_fields(owner))):
 		return 0
 	dicts.fields.append([owner, name, kind])
 	field_ids[key] = dicts.fields.size()

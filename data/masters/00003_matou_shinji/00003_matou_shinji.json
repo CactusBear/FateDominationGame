@@ -1734,7 +1734,31 @@
       "card_img": "00003_matou_shinji_false_servant_book.png",
       "zoom_kind": "card",
       "effects": [],
-      "relate_buff": "false_servant_book"
+      "relate_buff": "false_servant_book",
+      "faces": [
+        {
+          "shown_thing_name": "伪臣之书（间桐樱不在场）",
+          "card_img": "00003_matou_shinji_false_servant_book.png",
+          "shown_notes": [
+            "替代品 - 间桐樱不在场时，当你第一次失去所有令咒，该回合结束时将你的御主替换为【间桐樱】，重置魔力，获得2令咒，保持战果不变"
+          ],
+          "active_when": {
+            "master_present": "matou_sakura",
+            "negate": true
+          }
+        },
+        {
+          "shown_thing_name": "伪臣之书（间桐樱在场）",
+          "card_img": "00003_matou_shinji_false_servant_book_sakura.png",
+          "shown_notes": [
+            "契约再续 - 间桐樱在场时，当你第一次失去所有令咒，该回合结束时将从者替换为一个随机的、未被使用的从者，重新获得3令咒"
+          ],
+          "active_when": {
+            "master_present": "matou_sakura",
+            "negate": false
+          }
+        }
+      ]
     }
   ]
 }

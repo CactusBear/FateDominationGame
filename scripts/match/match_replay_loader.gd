@@ -297,8 +297,8 @@ static func install_and_apply(r, records:Array, header:Dictionary, pf:Dictionary
 	var result = r.InstallLifetime.publication_backing().get("result")
 	if result == null:
 		return {"ok":true, "error":"", "applied":{"steps":0, "applied":0, "step_index":0, "error":"", "bindings":{}, "dictionaries":{}}}
-	var finish := func(born:Dictionary) -> String:
-		var error:String = r.BirthOrigins.finish(born, r._context)
+	var finish := func(born:Dictionary, groups:Dictionary) -> String:
+		var error:String = r.BirthOrigins.finish(born, groups, r._context, result.context_groups)
 		if error.is_empty(): result.remember_restored_births(born)
 		return error
 	return {"ok":true, "error":"", "applied":r.ChangeApply.apply_all(records, result.objects, result.globals, true, finish)}

@@ -31,12 +31,13 @@ const Schema = preload("res://scripts/match/replay_state_schema.gd")
 const HashOps = preload("res://scripts/match/match_replay_hash.gd")
 const LoaderOps = preload("res://scripts/match/match_replay_loader.gd")
 const CommandOps = preload("res://scripts/match/match_replay_commands.gd")
+const SessionOps = preload("res://scripts/match/match_replay_session.gd")
 const COMMANDS: Array = ["submit_group", "request_manual_activation", "set_card_concealed", "deploy", "deploy_to_area", "move", "submit_option_choice", "submit_active_choice", "cancel_pending_choice", "submit_card_selection", "submit_player_selection", "submit_location_selection", "confirm_battle_broadcast", "end_current_player_action"]
 # 单文件存档 format 7（D90.19-35、D90.19-70）：撤回步骤（kind=undo）入档、事实收回条目；format 6 及更早拒读。
 # 原 format 6 说明：存档头、文件块（data/ 下的 json 全文与初始表）、逐条变化都在一个文件里。
 # 5 及更早的目录式存档一律拒绝，不转换。
 const AiPoint = preload("res://scripts/match/replay_ai_point.gd")
-const LOG_FORMAT:int = 11 # 根步保存 AI 尝试记忆；初始表版本独立。
+const LOG_FORMAT:int = 12 # 出生与删除记录携带会话上下文组号。
 const INITIAL_FILE := "initial.var"
 const DATA_PREFIX := "data/"
 ## 变化流的记录类别；其余类别都是附属记录（恢复身份、战报确认等，由写它的调用方定义），读档写回与续录另存都不经过它们（D90.19-47）。
@@ -186,7 +187,7 @@ func _begin(path:String, start:Dictionary, maintenance:Callable, initial_random:
 	# 捕获成功的同一个同步点写存档、装记录器，然后才允许派发 GAME_START。
 	_initial_capture.on_captured = Callable(self, "_on_initial_captured").bind(path, header, collected.jsons)
 	LoadHelper.image_fallback_root = image_root if not image_root.is_empty() else _source_data
-	if not _start(built, archive, _initial_capture, maintenance, initial_random):
+	if not SessionOps.start(self, built, archive, _initial_capture, maintenance, initial_random):
 		_close_unchecked()
 		return false
 	_begin_stage("rules_exit")
@@ -303,55 +304,6 @@ func _release_written_steps() -> void:
 	# take_steps 自带系统步收尾；不再先 steps() 复制一份再丢弃。
 	_changes.take_steps()
 
-func _prepare_session(header: Dictionary, archive: String):
-	LoadHelper.session_data_dir = archive
-	GameStart.end_session()
-	GameData.player_id = int(header.local_id)
-	GameData.default_master = str(header.default_master)
-	GameData.default_servant = str(header.default_servant)
-	DummyBot.clear_attempts()
-	driver = Driver.new()
-	if header.has("seat_kinds"):
-		driver.seats.default_kind = driver.seats.VACANT
-		for pid in header.seat_kinds: driver.seats.set_kind(pid, header.seat_kinds[pid])
-	ids = Ids.new()
-	ids.data_root = archive
-	var assignments: Dictionary = {}
-	for id in header.assignments:
-		var declared: Dictionary = header.assignments[id]
-		var master = _template(GameData.loaded_masters, str(declared.get("master", "")))
-		var servant = _template(GameData.loaded_servants, str(declared.get("servant", "")))
-		if master == null or servant == null:
-			error = "存档阵容模板不存在"
-			return null
-		assignments[id] = {"master": master, "servant": servant}
-	_entropy.seed = int(header.seed)
-	RuleRandom.start_seed(int(header.seed))
-	return assignments
-
-func _start(built: Dictionary, archive: String, initial_state_capture, maintenance:Callable, initial_random:Dictionary) -> bool:
-	var header: Dictionary = built.value
-	var assignments = _prepare_session(header, archive)
-	if assignments == null: return false
-	if not initial_random.is_empty() and not RuleRandom.restore(initial_random):
-		error = "无法恢复选人后的随机流"
-		return false
-	var start_guard: Dictionary = header.get("runtime_guard", {}) if initial_state_capture != null else {}
-	if not GameStart.game_start(header.players, assignments, header.order, start_guard, initial_state_capture, maintenance, {}, header.match_choice.mode, built.definition):
-		error = "存档开局参数无效"
-		return false
-	return _bind_driver(Driver.capture_runtime_context())
-
-func _bind_driver(context:SessionContext) -> bool:
-	_context = context
-	if not SessionGeneration.validate_context(_context).get("ok", false):
-		error = "存档开局未建立可验证的规则来源"
-		GameStart.end_session()
-		return false
-	UndoWiring.attach_context(_undo, _context)
-	driver = Driver.new(driver.seats, _context)
-	return true
-
 ## 变化账本的单对象根域：录制登记与恢复绑定共用这一份表，避免两边不一致。
 static func _change_roots() -> Array:
 	return [["GameProgress", GameProgress], ["GameData", GameData], ["EffectManager", EffectManager], ["TimePointChecker", TimePointChecker]]
@@ -375,8 +327,8 @@ func _on_fact_recorded(fact: Dictionary) -> void:
 	if not _changes.record_fact(fact):
 		error = _changes.error
 
-func perform(kind: String, args: Array = []):
-	return CommandOps.perform(self, kind, args)
+func perform(kind: String, args: Array = [], receipt: Dictionary = {}):
+	return CommandOps.perform(self, kind, args, receipt)
 
 func perform_async(kind:String, args:Array, tree:SceneTree):
 	return await CommandOps.perform_async(self, kind, args, tree)
@@ -470,13 +422,13 @@ func _open_resumed(target: String, numbers, dictionaries: Dictionary, maintenanc
 func _begin_loaded_session(header: Dictionary, archive: String, resources:RefCounted) -> Variant:
 	_close_unchecked()
 	if not Journal.reset_audit_memory(): return null
-	var assignments = _prepare_session(header, archive)
+	var assignments = SessionOps.prepare(self, header, archive)
 	if assignments == null: return null
 	var context:SessionContext = GameStart.begin_restore_session(header.players, assignments, header.order, resources)
 	if context == null:
 		error = "存档未能建立恢复会话"
 		return null
-	if not _bind_driver(context): return null
+	if not SessionOps.bind_driver(self, context): return null
 	return _context
 
 func close() -> bool:

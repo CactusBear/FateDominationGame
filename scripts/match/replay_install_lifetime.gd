@@ -21,7 +21,12 @@ static func detach_for_cleanup() -> bool:
 	var domain = Domain.new()
 	var previous = _state.result
 	for write in _state.baseline:
-		if domain.stage_slot(write.target,write.key,write.value,&"runtime").status != "COMPLETED":
+		var staged: Dictionary
+		if write.has("container"):
+			staged = domain.stage_container_contents(write.target, write.container, &"runtime")
+		else:
+			staged = domain.stage_slot(write.target, write.key, write.value, &"runtime")
+		if staged.status != "COMPLETED":
 			Domain.release_publication_window(window)
 			return false
 	for key in ["result","baseline"]:

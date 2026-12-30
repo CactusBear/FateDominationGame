@@ -8,6 +8,7 @@ extends RefCounted
 
 var error: String = ""
 var _next_id: int = 1
+var context_ids:Dictionary = {}
 var _identity: Object
 var _objects: Dictionary = {}  # instance_id -> [WeakRef, 编号]
 var _groups: Dictionary = {}   # 集合身份键 -> [[容器, 编号], ...]

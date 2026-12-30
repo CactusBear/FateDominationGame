@@ -4,10 +4,10 @@ const MapView = preload("res://scripts/match/map_view.gd")
 # 只从内置表选图，网络投影不能指定本机路径。原作参考图发布前须核验授权。
 const ROOT := "res://assets/images/game_scene/v2/board_alternatives/"
 const ART := {
-	"magic_workshop":["summoning.png", "MAGIC WORKSHOP", "魔术工房"],
-	"miyama":["bridge.png", "MIYAMA", "深山町"],
+	"magic_workshop":["magic_workshop.png", "MAGIC WORKSHOP", "魔术工房"],
+	"miyama":["miyama.png", "MIYAMA", "深山町"],
 	"shinto":["shinto.png", "SHINTO", "新都"],
-	"scout":["castle.png", "SCOUT", "侦察"]
+	"scout":["scout.png", "SCOUT", "侦察"]
 }
 
 static func image(area: Dictionary) -> String:

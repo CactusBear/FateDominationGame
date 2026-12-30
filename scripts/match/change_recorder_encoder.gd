@@ -185,6 +185,15 @@ static func field_items(rec, object: Object, type_str: String, skip_runtime: boo
 			rec.error += " @ " + type_str + "." + name
 			return []
 		items.append([field_id, code])
+	if object is BaseEffect or object is BaseFunc:
+		var handle:SessionContext = object.runtime_context()
+		if handle != null and not object.runtime_source_status().ok:
+			rec.error = "运行上下文无效 @ " + context_label(object)
+			return []
+		# 构造函数可能先登记出生再领来源，此时记录独立组。
+		if handle != null and not rec.context_ids.has(handle): rec.context_ids[handle] = known_id(rec,object)
+		var group_field:int = rec._codec.field_id(type_str,"context_group",true)
+		items.append([group_field,value_code(rec,rec.context_ids.get(handle,known_id(rec,object)),false)])
 	return items
 
 

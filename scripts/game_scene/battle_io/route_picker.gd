@@ -110,7 +110,8 @@ func dismiss() -> void:
 	if is_queued_for_deletion(): return
 	if is_instance_valid(digest):
 		digest.visibility_changed.disconnect(_hide_digest)
-		if restore_digest: digest.show()
+		if restore_digest and (not digest.has_method("item_count") or digest.item_count() > 0):
+			digest.show()
 	board._tactical_confirm.visibility_changed.disconnect(_visibility)
 	if is_instance_valid(confirm): confirm.disabled = false
 	if is_instance_valid(undo):

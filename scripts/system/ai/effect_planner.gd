@@ -38,6 +38,63 @@ static func declared_power(funcs:Array, effect:BaseEffect, quantities:Dictionary
 		elif value is int or value is float: total += int(value) * weight
 	return total
 
+## 只将公开争胜结果改变产生的战果差记为收益。未知威力和胜者替代由现有结算预览处理。
+static func power_option_value(effect: BaseEffect, bot_id: int, index: int) -> int:
+	var funcs: Array = effect._options[index].get("funcs", [])
+	var power_funcs := funcs.filter(func(fn): return fn is BaseFunc and fn._name != "edit_magic")
+	var power_delta := declared_power(power_funcs, effect)
+	if power_delta <= 0:
+		return 0
+	var data := GameDataManager.find_player_data(bot_id)
+	var base := int(GetPlayerTotalPower.breakdown(bot_id).total)
+	var evaluator = load("res://scripts/system/ai/bot_tactical_evaluator.gd")
+	var ctx: Dictionary = evaluator.build_context(bot_id, data, GameProgress.current_round, base)
+	if not ctx.use_score_core or not ctx.area_spec.needs_win or ctx.area_spec.players.size() < 2:
+		return 0
+	var estimate = preload("res://scripts/system/ai/bot_score_estimator.gd")
+	var powers: Dictionary = ctx.baseline_powers.duplicate()
+	var before: Dictionary = estimate.estimate_area_outcome(ctx.area_spec, powers, ctx.battle_scoring, bot_id)
+	powers[bot_id] = base + power_delta
+	var after: Dictionary = estimate.estimate_area_outcome(ctx.area_spec, powers, ctx.battle_scoring, bot_id)
+	if not before.ok or not after.ok or before.degraded or after.degraded:
+		return 0
+	return maxi(0, int(after.my_gain) - int(before.my_gain))
+
+
+static func relocation_gain(effect: BaseEffect, bot_id: int, spec: Dictionary) -> int:
+	var source: Dictionary = SessionGeneration.origin_of(effect)
+	if not source.ok:
+		return 0
+	const Seats = preload("res://scripts/match/match_seat_query.gd")
+	const Builder = preload("res://scripts/match/view_builder.gd")
+	const Move = preload("res://scripts/system/ai/bot_move_planner.gd")
+	var query = Seats.new(Builder.new(), source.context)
+	var best := 0
+	for slot in query.location_candidates({"effect": effect, "spec": spec}).values():
+		best = maxi(best, Move.relocation_value(bot_id, slot))
+	return floori(best / 100.0)
+
+
+static func _spell_gains(effect: BaseEffect, bot_id: int, force: bool) -> Dictionary:
+	var gate = preload("res://scripts/system/ai/bot_action_gate.gd")
+	if force or not gate.effect_spends_command_spell(effect) or effect._max_choices != 1:
+		return {}
+	var data := GameDataManager.find_player_data(bot_id)
+	var gains := {}
+	for index in effect._options.size():
+		if not EffectManager.is_option_available(effect, index, 1):
+			continue
+		var funcs: Array = effect._options[index].get("funcs", [])
+		var magic: float = gate._sum_edit_magic(funcs, effect)
+		if magic > 0.0:
+			gains[index] = 1 if gate.command_spell_unlocks_play(bot_id, data, data.magic.number, magic) else 0
+		elif effect._options[index].get("select_location") is Dictionary:
+			gains[index] = relocation_gain(effect, bot_id, effect._options[index].select_location)
+		else:
+			gains[index] = power_option_value(effect, bot_id, index)
+	return gains
+
+
 static func prepare(effect:BaseEffect, bot_id:int, force:bool = false, node_budget:int = Search.NODE_BUDGET) -> Dictionary:
 	var baseline:int = int(GetPlayerTotalPower.breakdown(bot_id).total)
 	var empty := {"activate":false, "selection":{}, "quantities":{}, "estimate":baseline, "tier":"B"}
@@ -67,9 +124,13 @@ static func prepare(effect:BaseEffect, bot_id:int, force:bool = false, node_budg
 		var selection:Dictionary = {}
 		for i in cards.size(): selection[cards[i]] = int(flags[i].count)
 		return EffectManager.validate_selection(effect,selection)
+	var gains := _spell_gains(effect, bot_id, force)
 	var score_query:Callable = func(cards:Array, flags:Array) -> float:
 		var value:int = baseline
 		for i in cards.size():
+			if gains.has(cards[i]):
+				value += int(gains[cards[i]])
+				continue
 			value += declared_power(effect._options[cards[i]].get("funcs",[]), effect, {cards[i]:flags[i].quantity}, RESOURCE_VALUES) * int(flags[i].count) if flags[i] is Dictionary else 0
 		return value
 	var search = Search.new(items,mode_query,legal_query,score_query,Callable(),Callable(),Callable(),node_budget)
@@ -139,7 +200,10 @@ static func selection_search(candidates:Array,low:int,high:int,required:Array,va
 		var total:float = 0
 		for card in cards: total += float(value.call(card))
 		return total
-	return Search.new(candidates,modes,legal,score)
+	var search := Search.new(candidates,modes,legal,score)
+	if low == 0 and required.is_empty():
+		search.seed_empty()
+	return search
 
 static func choose(candidates:Array,low:int,high:int,required:Array,value:Callable) -> Array:
 	return selection_search(candidates,low,high,required,value).run_sync().group.get("cards",[])
@@ -165,6 +229,7 @@ static func try_build_option_snapshot(effect:BaseEffect, bot_id:int, force:bool 
 			total_cap = mini(total_cap, maxi(0, int(limit)))
 	var max_choices:int = int(effect._max_choices)
 	var options_plain:Array = []
+	var gains := _spell_gains(effect, bot_id, force)
 	for index in range(effect._options.size()):
 		var opt:Dictionary = effect._options[index]
 		var bounds:Array = opt.get("quantity_range", [0, 0])
@@ -179,7 +244,7 @@ static func try_build_option_snapshot(effect:BaseEffect, bot_id:int, force:bool 
 			if not EffectManager.is_option_available(effect, index, count):
 				break
 			for q in range(int(bounds[0]), mini(int(bounds[1]) + 1, int(bounds[0]) + node_budget)):
-				var gain:int = declared_power(opt.get("funcs", []), effect, {index: q}, RESOURCE_VALUES) * count
+				var gain:int = int(gains[index]) if gains.has(index) else declared_power(opt.get("funcs", []), effect, {index: q}, RESOURCE_VALUES) * count
 				modes.append({"count": count, "quantity": q, "gain": gain})
 				if modes.size() >= node_budget:
 					break

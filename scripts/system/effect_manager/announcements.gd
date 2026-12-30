@@ -78,9 +78,7 @@ func _should_announce_effect_start(effect:BaseEffect) -> bool:
 			return false
 	return true
 
-func _announce_effect(effect:BaseEffect, changes:Array = []) -> void:
-	if effect == null:
-		return
+func public_effect_text(effect:BaseEffect) -> String:
 	var text:String = str(effect._shown_name)  # 不用 get_shown_name：它在文案为空时退回内部英文名
 	#选项类效果（如令咒的三选一）要报出本次实际选中的选项名：效果级文案只是"令咒"这种统称，
 	#不报选项玩家无法核对刚才选的哪一项。选项名由数据声明，不按牌名/角色名分支
@@ -90,12 +88,13 @@ func _announce_effect(effect:BaseEffect, changes:Array = []) -> void:
 			continue
 		#秘密选择：公告不报选了哪一项，整条公告也不发（选没选、选了什么由发起的效果决定是否公开）
 		if (effect._options[idx].get("tags", []) as Array).has("secret_choice"):
-			return
+			return ""
 		var opt_name:String = str(effect._options[idx].get("shown_option_name", ""))
 		if opt_name != "":
 			chosen_lines.append(opt_name)
-	if !chosen_lines.is_empty():
-		text = "\n".join(chosen_lines)
+	return "\n".join(chosen_lines) if not chosen_lines.is_empty() else text
+
+func _announce_effect(effect:BaseEffect, text:String, changes:Array = []) -> void:
 	if text == "":
 		return
 	var actor:String = _effect_actor_name(effect)
@@ -139,14 +138,14 @@ func _flush_announcements() -> void:
 	#先清空再推送：push_message 不会再回头触发效果，但清空在前可避免任何重入重复推
 	rt.pending_announcements.clear()
 	#效果公布是公开事件：要让人知道"谁因为什么做了什么"，只推给触发者本人等于没公布。
-	#同一时点内触发的多条效果合并成一条，避免战斗结算时刷屏
+	#每条效果单独成一条通知，由前端摘要栏按批展示与编号，避免多条效果凝缩进同一编号条目
 	var all_lines:Array = []
 	for scope in pending.keys():
 		for line in pending[scope]:
 			if not all_lines.has(line):
 				all_lines.append(line)
-	if not all_lines.is_empty():
-		push_message("\n".join(all_lines), -1)
+	for line in all_lines:
+		push_message(line, -1)
 
 func _effect_actor_name(effect:BaseEffect) -> String:
 	var id:int = _effect_fact_actor_id(effect)

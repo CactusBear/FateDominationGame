@@ -60,7 +60,25 @@ func _ready() -> void:
 	_audio_bus = &"BGM" if AudioServer.get_bus_index(&"BGM") >= 0 else &"Master"
 	_load_manifest()
 	_setup_channels()
+	get_tree().scene_changed.connect(_on_scene_changed)
 	_refresh_scene_bgm(true)
+
+
+func _on_scene_changed() -> void:
+	var scene := get_tree().current_scene
+	_last_scene_id = scene.get_instance_id() if scene != null else 0
+	_observe_accum = 0.0
+	_refresh_scene_bgm(false)
+
+
+## 视频露出菜单时，开场场景仍是 current_scene。直到交接完成才恢复自动选曲。
+func begin_menu_reveal(next_scene: String) -> void:
+	if not _manual_override.is_empty() or next_scene.get_file() != Resolver.SCENE_MAIN_MENU:
+		return
+	var opening := get_tree().current_scene
+	if opening != null and play_slot("main_menu"):
+		_last_scene_id = opening.get_instance_id()
+		opening.set_meta("menu_bgm_started", true)
 
 
 func _exit_tree() -> void:
@@ -287,6 +305,8 @@ func _refresh_scene_bgm(force: bool) -> void:
 		return
 	var scene := get_tree().current_scene if get_tree() != null else null
 	var resolved := Resolver.resolve(scene)
+	if resolved.get("slot") == "opening" and scene.get_meta("menu_bgm_started", false):
+		return
 	var in_match := bool(resolved.get("in_match", false))
 	var match_key := int(resolved.get("match_key", 0))
 	if not in_match or match_key != _last_match_key:

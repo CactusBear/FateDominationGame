@@ -7,7 +7,31 @@ static func place(node: Control, x: float, y: float, w: float, h: float) -> void
 	node.size = Vector2(w, h)
 
 static func setup_layout(board: Control) -> void:
-	board.get_node("Master").hide()
+	var portrait := board.get_node("Master") as Control
+	portrait.hide()
+	var portrait_size := Vector2(182, 257)
+	portrait.offset_left = -portrait_size.x * 0.5
+	portrait.offset_right = portrait_size.x * 0.5
+	portrait.offset_bottom = -47.0
+	portrait.offset_top = portrait.offset_bottom - portrait_size.y
+	portrait.get_node("Frame").size = portrait_size
+	var image := portrait.get_node("Frame/Img") as TextureRect
+	var ring := portrait.get_node("OvalFrame") as TextureRect
+	# 按 SVG 内孔的近似椭圆等比对齐头像。
+	var svg_hole_center := Vector2(508.0, 400.5)
+	var svg_hole_size := Vector2(508.0, 700.0)
+	var img_h := portrait_size.y - 20.0
+	var ring_scale := img_h / svg_hole_size.y
+	var img_size := svg_hole_size * ring_scale
+	var inset := (portrait_size - img_size) * 0.5
+	image.offset_left = inset.x
+	image.offset_right = -inset.x
+	image.offset_top = inset.y
+	image.offset_bottom = -inset.y
+	ring.size = ring.texture.get_size() * ring_scale
+	ring.position = portrait_size * 0.5 - svg_hole_center * ring_scale
+	portrait.get_node("Latin").hide()
+	portrait.get_node("Name").hide()
 	var info: Control = board.get_node("Self")
 	var ops: Control = board.get_node("Ops")
 	# 左下角 Self 收紧为双栏(312×280：放大叠牌 + 数值)，零空留白；
@@ -186,7 +210,7 @@ static func setup_layout(board: Control) -> void:
 		ops.add_child(div)
 
 	var buffs: Control = ops.get_node("BuffBox")
-	buffs.position = Vector2(1536, 58) - ops.position
+	buffs.position = Vector2(1688, 58) - ops.position
 	buffs.z_index = 12
 	# 给顶部 BUFF 区加上深色典籍底板与 1px 暗金细框，与周围卷轴/面板视觉一致且读数清晰。
 	var buff_sb := StyleBoxFlat.new()
@@ -236,34 +260,37 @@ static func setup_layout(board: Control) -> void:
 			self_avatar.offset_bottom = 0.0
 	var rivals := board.get_node_or_null("Rivals") as Control
 	if rivals != null:
-		# 顶部轮次条延展至 BUFF 左侧(1520)，动态均分各玩家卡宽，彻底消除右上方空洞。
-		rivals.offset_left = 32.0
+		# 弃牌堆占用左侧 152px，顺位栏与 BUFF 同幅右移。
+		rivals.offset_left = 184.0
 		rivals.offset_top = 74.0
-		rivals.offset_right = 1520.0
+		rivals.offset_right = 1672.0
 		rivals.offset_bottom = 232.0
 		if rivals is HBoxContainer:
 			rivals.add_theme_constant_override("separation", 10)
 	var piles := board.get_node_or_null("Piles") as Control
 	if piles != null:
-		piles.offset_left = 1748.0
-		piles.offset_top = 66.0
-		piles.offset_right = 1888.0
-		piles.offset_bottom = 208.0
+		place(piles, 32, 66, 140, 142)
+		board.get_node("EventDiscardMenu").position = Vector2(32, 216)
 
 
 static func sync_self_master_and_skills(board: Control, current_view: Variant = null) -> void:
 	var master_oval := board.get_node_or_null("Master") as Control
-	if master_oval != null:
-		master_oval.hide()
 	var self_panel := board.get_node_or_null("Self") as Control
 	if self_panel == null or not self_panel.visible:
+		master_oval.hide()
 		return
 	var view: Dictionary = current_view if current_view is Dictionary else (board._source.read_view() if board._source != null else {})
 	var observer := int(view.get("observer", -1))
 	var player: Dictionary = board._view_player_in(view, observer)
-	if player.is_empty():
-		return
 	var master: Dictionary = player.get("master", {})
+	master_oval.visible = not master.is_empty()
+	if master_oval.visible:
+		var face := str(master.get("image", ""))
+		if not master_oval.has_meta("portrait_path") or master_oval.get_meta("portrait_path") != face:
+			var frame := master_oval.get_node("Frame") as Control
+			board._bind_card(frame, face)
+			board._apply_master_portrait_crop(frame.get_node("Img"), face)
+			master_oval.set_meta("portrait_path", face)
 	var mc := self_panel.get_node_or_null("MasterCard") as Control
 	if mc != null:
 		mc.visible = not master.is_empty()
@@ -292,7 +319,7 @@ static func post_bind_rivals(board: Control) -> void:
 			else:
 				n_rivals += 1
 	var sep := float(rivals.get_theme_constant("separation")) if rivals is HBoxContainer else 10.0
-	var avail := 1488.0 - sep * float(maxi(0, cards.size() - 1))
+	var avail := rivals.size.x - sep * float(maxi(0, cards.size() - 1))
 	# 顶上「我方」保持原版 84px 窄宽，剩余宽度由对手卡动态均分填满至 BUFF 左侧(1520)。
 	var self_w := 84.0 if has_self else 0.0
 	var rival_w := 224.0

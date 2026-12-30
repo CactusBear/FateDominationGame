@@ -154,7 +154,7 @@ func _bind(object_id: int, value) -> bool:
 	return true
 
 var _fact_writer: Callable = Callable()
-## 出生收尾回调：Callable(born:Dictionary)->String，空串＝成功。有效＝启用出生；收尾里发来源、进总表由调用方决定。
+## 出生收尾回调：Callable(born:Dictionary, groups:Dictionary)->String，空串＝成功。
 var _birth_finish: Callable = Callable()
 ## 类型读取：Callable(value)->String，与记录器写类型名同一口径；删除条目核类型用。
 var _type_reader: Callable = Callable()
