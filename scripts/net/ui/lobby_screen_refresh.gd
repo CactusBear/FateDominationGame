@@ -123,6 +123,8 @@ func refresh(s) -> void:
 	s._refresh_reconnect()
 	s._refresh_signal_status()
 	if not s.session.lan_restore_result.is_empty(): s.status.text = s.session.lan_restore_result
+	var wait = s.get_node_or_null("RoomMatchWait")
+	if wait != null and wait.keep_in_room(): return
 	if not s._entering_match and s._can_enter_match():
 		s._entering_match = true
 		s.call_deferred("_enter_match")

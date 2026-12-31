@@ -61,12 +61,16 @@ func _build_ui() -> void:
 	box.add_theme_constant_override("separation", 14)
 	_card.add_child(box)
 
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 16)
+	box.add_child(header)
 	_title = Label.new()
 	_title.text = "网络连接已断开"
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_title.add_theme_font_size_override("font_size", 24)
 	_title.add_theme_color_override("font_color", Color(0.95, 0.82, 0.48, 1.0))
-	box.add_child(_title)
+	header.add_child(_title)
 
 	_detail = Label.new()
 	_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -91,7 +95,8 @@ func _build_ui() -> void:
 	_leave_btn.custom_minimum_size = Vector2(156, 42)
 	_leave_btn.text = "返回主菜单" if _is_match_context else "离开房间"
 	_leave_btn.pressed.connect(func(): leave_requested.emit())
-	buttons.add_child(_leave_btn)
+	_leave_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	header.add_child(_leave_btn)
 
 func _process(_delta: float) -> void:
 	refresh()

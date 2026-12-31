@@ -27,7 +27,6 @@ func _ready() -> void:
 	%Open.pressed.connect(open_picker)
 	%EmptyOpen.pressed.connect(open_picker)
 	%Back.pressed.connect(_go_back)
-	%EmptyBack.pressed.connect(_go_back)
 	%Restart.pressed.connect(_restart)
 	%PrevStep.pressed.connect(_step_prev)
 	%Play.pressed.connect(_toggle_play)
@@ -101,6 +100,14 @@ func _mount_board() -> void:
 	var board := BattleBoardScene.instantiate() as Control
 	board.network_session = _board_session
 	%BoardHost.add_child(board)
+	# 回看顶栏共用聊天、日志和战果榜的原有空间，给常驻返回键留出最右侧。
+	var actions := [board.get_node("Top/ChatButton"), board.get_node("Top/LogButton"), board.get_node("Top/BoardButton")]
+	var x: float = actions[0].position.x
+	var step: float = (%Back.position.x - x) / actions.size()
+	for button: Button in actions:
+		button.position.x = x
+		button.size.x = step - 8.0
+		x += step
 	_board = board
 
 func _teardown_board() -> void:

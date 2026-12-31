@@ -122,25 +122,40 @@ static func make_search(bot, bot_id: int, excluded: Dictionary = {}, prepared: D
 		data = GameDataManager.find_player_data(bot_id)
 	var baseline: int = int(prepared.baseline) if prepared.has("baseline") else int(GetPlayerTotalPower.breakdown(bot_id).get("total", 0))
 	var eval_ctx: Dictionary = Evaluator.build_context(bot_id, data, round_id, baseline)
-	var card_info: Array = []
+	var options := Snapshot.try_build_play_options(bot_id, payment, candidates, data, prepared.get("contract", {}))
+	var queries := Snapshot.play_queries(options) if not options.is_empty() else {}
+	var card_info: Array = options.get("cards", [])
 	var positions: Dictionary = {}
-	for card in candidates:
-		positions[card] = card_info.size()
-		card_info.append(Evaluator.capture_candidate(card, data))
+	for i in candidates.size():
+		positions[candidates[i]] = i
+		if options.is_empty():
+			card_info.append(Evaluator.capture_candidate(candidates[i], data))
 	var indices_for := func(cards: Array) -> Array:
 		return cards.map(func(card): return positions[card])
 	var counts := CardCountsPower.new()
 	var dynamic: bool = not data.get("power_modifiers", []).is_empty() or Snapshot.has_dynamic_board_power()
-	var score_query: Callable = func(cards: Array, flags: Array) -> float:
+	# 评分后会立即比较同一组合的常规与压力战果。仅在本次比较内复用动态威力。
+	var preview := {}
+	var power_query := func(cards: Array, flags: Array) -> float:
 		var preview_power: int = 0
 		for i in range(cards.size()):
 			if counts.counts_when_played(cards[i], flags[i], bot_id): preview_power += int(cards[i]._power.number)
-		var raw_total: float = float(GetPlayerTotalPower.breakdown(bot_id, preview_power, cards, flags).get("total", -INF))
-		return Evaluator.evaluate_group_plain(eval_ctx, raw_total, indices_for.call(cards), flags, card_info)
+		return float(GetPlayerTotalPower.breakdown(bot_id, preview_power, cards, flags).get("total", -INF))
+	var score_query: Callable = func(cards: Array, flags: Array) -> float:
+		var indices: Array = indices_for.call(cards)
+		var total: float = power_query.call(cards, flags)
+		preview.indices = indices
+		preview.hidden = flags.duplicate()
+		preview.total = total
+		return Evaluator.evaluate_group_plain(eval_ctx, total, indices, flags, card_info)
 	var modes_query: Callable = func(cards: Array, flags: Array, card) -> Array:
+		if not queries.is_empty():
+			return queries.modes.call(indices_for.call(cards), flags, positions[card])
 		return RegularPlay.pending_modes(bot_id, cards, flags, card, payment)
 	var legal_query: Callable = func(cards: Array, flags: Array) -> bool:
-		if not excluded.is_empty() and excluded.has(str([JobBridge.group_positions(candidates, cards), flags])): return false
+		if not excluded.is_empty() and excluded.has(str([indices_for.call(cards), flags])): return false
+		if not queries.is_empty():
+			return queries.legal.call(indices_for.call(cards), flags)
 		return RegularPlay.can_submit_group(bot_id, cards, flags, false, payment)
 	var upper_query: Callable = func(cards: Array, flags: Array, start: int) -> float:
 		if dynamic: return INF
@@ -155,11 +170,10 @@ static func make_search(bot, bot_id: int, excluded: Dictionary = {}, prepared: D
 	var current_query: Callable = func() -> bool:
 		return RegularPlay.payment_quote_is_current(bot_id, payment) and GameProgress.current_player_id == bot_id and GameProgress.current_round == round_id and GameProgress.current_phase_index == phase and not GameProgress.is_game_over and not data.get("is_out", false) and not EffectManager.is_waiting_for_choice()
 	var power_idx_fn := func(idx_arr: Array, flags: Array) -> float:
+		if preview.get("indices") == idx_arr and preview.hidden == flags:
+			return preview.total
 		var sel_cards: Array = idx_arr.map(func(i): return candidates[int(i)])
-		var preview_p := 0
-		for i in range(sel_cards.size()):
-			if counts.counts_when_played(sel_cards[i], flags[i], bot_id): preview_p += int(sel_cards[i]._power.number)
-		return float(GetPlayerTotalPower.breakdown(bot_id, preview_p, sel_cards, flags).get("total", -INF))
+		return power_query.call(sel_cards, flags)
 	var base_frontier_fn := SamplingSelector.make_frontier_hook(eval_ctx, card_info, bot.search_budget, power_idx_fn)
 	var frontier_query := Callable()
 	if base_frontier_fn.is_valid():

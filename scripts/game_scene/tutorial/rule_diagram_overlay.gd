@@ -122,13 +122,13 @@ func _build_shell() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(spacer)
 
-	_skip_btn.text = "关闭图解"
+	_skip_btn.custom_minimum_size = Vector2(112, 36)
 	_skip_btn.focus_mode = Control.FOCUS_NONE
 	_skip_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_skip_btn.add_theme_font_override("font", FONT_CN)
 	_skip_btn.add_theme_font_size_override("font_size", 15)
 	_skip_btn.add_theme_color_override("font_color", TEXT_SUB)
-	_skip_btn.pressed.connect(func() -> void: _finish(false))
+	_skip_btn.pressed.connect(func() -> void: _finish(_index == _slides.size() - 1))
 	top.add_child(_skip_btn)
 
 	_title.add_theme_font_override("font", FONT_CN)
@@ -187,9 +187,12 @@ func _build_shell() -> void:
 	rs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nav.add_child(rs)
 
+	var next_slot := MarginContainer.new()
+	next_slot.custom_minimum_size.x = _prev_btn.custom_minimum_size.x
+	nav.add_child(next_slot)
 	_style_nav_button(_next_btn, true)
 	_next_btn.pressed.connect(next_slide)
-	nav.add_child(_next_btn)
+	next_slot.add_child(_next_btn)
 
 func _rebuild_slide() -> void:
 	if _slides.is_empty() or _index < 0 or _index >= _slides.size():
@@ -202,10 +205,13 @@ func _rebuild_slide() -> void:
 	_subtitle.visible = not _subtitle.text.is_empty()
 	_footer.text = DisplayText.format(str(slide.get("footer_note", "")))
 	_footer.visible = not _footer.text.is_empty()
-	_skip_btn.visible = _allow_skip
+	var last := _index == _slides.size() - 1
+	_skip_btn.visible = _allow_skip or last
+	_skip_btn.text = _finish_label if last else "关闭图解"
 	_prev_btn.disabled = _index == 0
 	_prev_btn.modulate.a = 0.45 if _index == 0 else 1.0
-	_next_btn.text = _finish_label if _index >= _slides.size() - 1 else "下一页 →"
+	_next_btn.text = "下一页 →"
+	_next_btn.visible = not last
 	_rebuild_dots()
 	_rebuild_slide_body_only()
 	_last_canvas_size = _canvas.size

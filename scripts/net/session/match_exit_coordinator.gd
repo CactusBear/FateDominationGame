@@ -36,7 +36,12 @@ func _current_bindings(s) -> Dictionary:
 	var identities:Dictionary = {}
 	_actors.clear()
 	_membership.clear()
+	# 终局改由录像归档和房主回房请求收尾，迟到的保存投票不能再暂停回房。
+	if GameProgress.is_game_over: return bindings
 	var seats:Array = s.match_authority.controllers.keys()
+	# 联机已淘汰者可以回房，不再等其表决。仍控制其他在场座位的成员照常计一人。
+	if not s.local_solo:
+		seats = seats.filter(func(seat): return not GameData.player_data_library.get(seat, {}).get("is_out", false))
 	seats.sort()
 	var members:Array = s.room.members.keys()
 	members.sort()
@@ -78,7 +83,8 @@ func synchronize(s) -> bool:
 		authority.set_exit_vote_paused(false)
 		return true
 	var current:Dictionary = _current_bindings(s)
-	if phase in ["pending", "ready", "saving"] and (_membership != _voted_membership or not vote.check_bindings(generation, current)):
+	# 先让 vote 同步取消，避免成员变化时短路而留下 ready 状态。
+	if phase in ["pending", "ready", "saving"] and (not vote.check_bindings(generation, current) or _membership != _voted_membership):
 		phase = "cancelled"
 		reason = "参与对局的玩家有变化，本次%s投票已取消" % _label()
 		_bindings = current

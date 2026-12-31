@@ -111,21 +111,6 @@ theme_override_styles/panel = SubResource("TopBarStyle")
 layout_mode = 2
 theme_override_constants/separation = 14
 
-[node name="BackToMainMenu" type="Button" parent="Margin/Content/TopBar/Row"]
-unique_name_in_owner = true
-layout_mode = 2
-custom_minimum_size = Vector2(118, 38)
-theme_type_variation = &"LobbyGhost"
-text = "返回主菜单"
-
-[node name="LeaveHeader" type="Button" parent="Margin/Content/TopBar/Row"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-custom_minimum_size = Vector2(118, 38)
-theme_type_variation = &"LobbyDanger"
-text = "离开房间"
-
 [node name="TitleBlock" type="VBoxContainer" parent="Margin/Content/TopBar/Row"]
 layout_mode = 2
 size_flags_vertical = 4
@@ -174,6 +159,21 @@ layout_mode = 2
 custom_minimum_size = Vector2(0, 38)
 theme_type_variation = &"LobbyGhost"
 text = "玩家  · 设置用户名"
+
+[node name="LeaveHeader" type="Button" parent="Margin/Content/TopBar/Row"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(118, 38)
+theme_type_variation = &"LobbyDanger"
+text = "离开房间"
+
+[node name="BackToMainMenu" type="Button" parent="Margin/Content/TopBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(118, 38)
+theme_type_variation = &"LobbyGhost"
+text = "返回主菜单"
 
 [node name="NoticeWrap" type="MarginContainer" parent="Margin/Content"]
 layout_mode = 2

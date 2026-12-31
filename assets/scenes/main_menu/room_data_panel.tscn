@@ -128,9 +128,17 @@ text = "检查并使用所选内容"
 title = "本局内容检查完成"
 theme = ExtResource("2")
 ok_button_text = "在本局使用"
-cancel_button_text = "返回选择"
 
-[node name="Report" type="RichTextLabel" parent="RiskConfirmation"]
+[node name="Content" type="VBoxContainer" parent="RiskConfirmation"]
 custom_minimum_size = Vector2(760, 360)
+
+[node name="Back" type="Button" parent="RiskConfirmation/Content"]
+layout_mode = 2
+size_flags_horizontal = 8
+text = "返回选择"
+
+[node name="Report" type="RichTextLabel" parent="RiskConfirmation/Content"]
+layout_mode = 2
+size_flags_vertical = 3
 theme_override_font_sizes/normal_font_size = 20
 autowrap_mode = 3

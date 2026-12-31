@@ -206,14 +206,15 @@ var _ai_play_prompt_round: int = -1
 var _ai_play_prompt_node: Button = null
 var _current_waiting_effect: BaseEffect = null
 var _game_over_shown := false
-var _match_settlement: Control
+var _outcome = preload("res://scripts/game_scene/battle_io/battle_outcome.gd").new()
+var _match_settlement: Control:
+	get: return _outcome.panel
 ## 打牌入场动画：逐张从来源飞向卷轴出牌区
 var _fly_layer: Control = null
 ## 出牌区当前统一卡尺寸：在途飞牌每帧跟随它，飞行途中尺寸再变也有过渡
 var _play_card_target_size := Vector2.ZERO
 var _fly_armed := false          ## 首次刷新只登记不飞，避免进界面时已有牌乱飞
 ## 飞行队列按战场分组：每个战场一条队列、一个飞行泵，互不阻塞、并行计时。
-## 其他战场的牌也照常推进（飞牌不可见但 tween 实时跑），切过去时时间到的牌已落位。
 var _fly_queues: Dictionary = {}  ## strip_idx(int) -> Array[Dictionary{slot,card,pid}]
 var _fly_busy: Dictionary = {}    ## strip_idx(int) -> bool（该战场的飞行泵是否在跑）
 var _takeoff_done: Dictionary = {}
@@ -328,6 +329,7 @@ func _ready() -> void:
 			btn_oog.pressed.connect(_on_drawer_out_of_game_pressed)
 	if network_session != null:
 		_source = preload("res://scripts/game_scene/battle_io/network_battle_source.gd").new(network_session)
+		_source.changed.connect(_capture_final_result)
 		_opening_digest = OpeningDigest.new()
 		_opening_digest.attach(self)
 		_bind_event_discard_controls("公共事件弃牌 · %s", false)
@@ -414,11 +416,6 @@ func _default_area_index() -> int:
 	return MapPresentation.MapView.focus(_source.read_view())
 
 
-func _return_to_network_lobby() -> void:
-	if _host_lifecycle != null and _host_lifecycle.lobby_available():
-		_host_lifecycle.request_lobby()
-
-
 ## 组合根显式声明协议/场景以及两种查询；组件不猜 UI 或规则状态。
 func _bind_host_lifecycle() -> void:
 	if network_session == null:
@@ -430,11 +427,13 @@ func _bind_host_lifecycle() -> void:
 	_host_lifecycle.notice.connect(_say)
 	_host_lifecycle.transferring.connect(_stop_battle_commands)
 
-func _network_lobby_available() -> bool:
-	return _host_lifecycle != null and _host_lifecycle.lobby_available()
+func _capture_final_result() -> void:
+	if _source != null and is_inside_tree():
+		_outcome.capture(_source.read_view())
 
 func _read_network_lobby_state() -> bool:
 	if _save_exit_ui != null and _save_exit_ui.has_confirmed_unsaved_leave(): return false
+	if _outcome.waiting_for_return(): return false
 	return network_session != null and network_session.view.get("phase", "") == "lobby" and network_session.read_match().is_empty()
 
 func _read_finished_lobby_request() -> Dictionary:
@@ -446,8 +445,7 @@ func _read_finished_lobby_request() -> Dictionary:
 	return {"view_seq":state.seq}
 
 func _request_finished_lobby() -> void:
-	if _host_lifecycle != null:
-		_host_lifecycle.request_lobby()
+	_outcome.return_from_match(self, _host_lifecycle)
 
 
 func _bind_board_return_controls() -> void:
@@ -466,20 +464,7 @@ func _update_board_return_controls() -> void:
 	var ended: bool = bool(network_session.read_match().get("game_over", false)) if network_session != null else GameProgress.is_game_over
 	if _host_lifecycle != null and (_host_lifecycle.pending() or _host_lifecycle.outcome_unknown()):
 		ended = ended or _game_over_shown
-	var main_menu := _board.get_node_or_null("ReturnActions/ReturnToMainMenu") as Button
-	if main_menu != null:
-		main_menu.visible = ended
-	var lobby := _board.get_node_or_null("ReturnActions/ReturnToLobby") as Button
-	if lobby != null:
-		var completed:bool = _network_lobby_available()
-		var owner:bool = network_session != null and network_session.view.get("owner") == network_session.peer_id()
-		var pending:bool = _host_lifecycle != null and _host_lifecycle.pending()
-		var unknown:bool = _host_lifecycle != null and _host_lifecycle.outcome_unknown()
-		# 本机单机局没有「房间大厅」可回（会话显式声明 local_solo）；只留「返回主菜单」。
-		var solo: bool = network_session != null and network_session.local_solo
-		lobby.visible = not solo and (completed or (network_session != null and ended))
-		lobby.disabled = not completed and (not owner or pending or unknown or network_session.view.get("phase") != "playing" or network_session.read_actions().get("management_paused",false))
-		lobby.text = "返回房间大厅" if completed or (owner and not pending and not unknown) else ("执行结果未知" if unknown else ("正在返回大厅…" if owner else "等待房主返回大厅"))
+	_outcome.refresh_buttons(_board, network_session, _host_lifecycle, ended)
 
 func _process(delta: float) -> void:
 	if not _deferred_effect_prompt.is_empty():
@@ -491,6 +476,10 @@ func _process(delta: float) -> void:
 	_refresh_card_modification_history()
 	if network_session != null:
 		if _host_lifecycle == null or not _host_lifecycle.poll(delta):
+			return
+		if _outcome.waiting_for_return() and network_session.read_match().is_empty():
+			_check_game_over()
+			_update_board_return_controls()
 			return
 		_rebuild_battle_commands()
 		_network_presenter.refresh()
@@ -1947,6 +1936,12 @@ func _bind_strips() -> void:
 			flow.visible = pending.get("areas", []).has(area.get("id")) if pending.get("kind") == "location_choice" else actions.get("deploy_areas", []).has(area.get("id")) or actions.get("move_areas", []).has(area.get("id"))
 			_bind_flow_border(flow)
 		_layout_scroll(strip, float(strip.get_meta("open", 0.0)))
+	# 牌离场后可再次起飞。跨战区移动或保留残留牌时沿用原身份。
+	_takeoff_done.clear()
+	for player in view.get("players", []):
+		for card in player.get("played_cards", []):
+			_takeoff_done[card.id] = true
+	_fly_armed = not view.is_empty()
 	if previous_count > 0 and (previous_count != areas.size() or selected != _main_area_index or (selected >= 0 and $AreaTitle/Name.text != areas[selected].name)):
 		_main_area_index = -2
 		_select_scroll(selected)
@@ -2983,7 +2978,7 @@ func _bind_board() -> void:
 	_update_board_return_controls()
 	if not _board.visible:
 		return
-	var view: Dictionary = _source.read_view() if _source != null else {}
+	var view: Dictionary = _outcome.result_or(_source.read_view() if _source != null else {})
 	var players: Array = view.get("players", []).duplicate()
 	players.sort_custom(func(a, b): return a.get("score", 0) > b.get("score", 0))
 	var rows := _board.get_node("Rows") as Control
@@ -3122,14 +3117,11 @@ func _card_choice_ids(cards: Array) -> Array:
 
 
 # --- 终局展示 ---
-## 对局结束时打开战果榜一次并报出胜者；只展示一次，不会被刷新重复弹出
 func _check_game_over() -> void:
-	var view: Dictionary = _source.read_view() if _source != null else {}
+	var view: Dictionary = _outcome.result_or(_source.read_view() if _source != null else {})
+	_outcome.sync(self, view)
 	if not view.get("game_over", false):
 		_game_over_shown = false
-		if is_instance_valid(_match_settlement):
-			_match_settlement.get_parent().queue_free()
-			_match_settlement = null
 		return
 	if _game_over_shown:
 		return
@@ -3142,14 +3134,6 @@ func _check_game_over() -> void:
 		if player.get("is_victory", false):
 			winners.append(str(player.get("master", {}).get("name", player.get("player_name", ""))))
 	_say("对局结束" if winners.is_empty() else "对局结束 · 胜者 " + "、".join(winners))
-	if not is_instance_valid(_match_settlement) and int(view.get("observer", -1)) >= 0 and (network_session == null or network_session.get("read_only_replay") != true):
-		var layer := CanvasLayer.new()
-		layer.layer = 90
-		add_child(layer)
-		_match_settlement = preload("res://scripts/game_scene/v2/match_settlement.gd").new()
-		layer.add_child(_match_settlement)
-		_match_settlement.continued.connect(layer.queue_free)
-		_match_settlement.setup(view)
 
 
 # --- 调试控制台（与旧控制器同源） ---
@@ -4925,10 +4909,10 @@ func _on_residue_toggle(pile: Control) -> void:
 
 func _bind_residue_piles() -> void:
 	var view: Dictionary = _source.read_view() if _source != null else {}
-	_bind_residue_entries(view.get("players", []), int(view.get("observer", -1)), true)
+	_bind_residue_entries(view.get("players", []), int(view.get("observer", -1)))
 
 ## 只接已判定牌区；网络输入为权威过滤卡视图，布局与输入仍走原模板。
-func _bind_residue_entries(entries: Array, observer: int, network: bool) -> void:
+func _bind_residue_entries(entries: Array, observer: int) -> void:
 	_local_player_id = observer
 	var active: Array = []
 	for entry in entries:
@@ -4951,7 +4935,7 @@ func _bind_residue_entries(entries: Array, observer: int, network: bool) -> void
 		var pile := _residue_pile(parent, node_name)
 		pile.visible = not cards.is_empty()
 		pile.set_meta("player_id", id)
-		_bind_played_cards_row(pile.get_node("Cards/Row"), cards, id, network)
+		_bind_played_cards_row(pile.get_node("Cards/Row"), cards, id)
 		if cards.is_empty():
 			pile.set_meta("expanded", false)
 			continue
@@ -5029,7 +5013,6 @@ func _bind_groups(area: Dictionary, content: Control) -> void:
 		if not active_keys.has(str(grp.name)):
 			region.remove_child(grp)
 			grp.queue_free()
-	_fly_armed = true
 
 
 ## 一位玩家占一整排：头像在左、牌在右，按实际出牌顺序逐张平铺。
@@ -5234,19 +5217,18 @@ func _slot_battlefield_open(slot: Control) -> bool:
 
 ## 新打出的牌登记一次入场动画：只有"这张牌第一次出现在场上"才播。
 ## 不再等待该牌所属战场展开——牌打出即入队，其战场的飞行泵独立计时并行推进；
-## 其他战场的牌照常在后台飞，切换过去时时间到的牌已经落位。
+## 未展开战区也会飞向对应卷轴，切换过去时已落位的牌不会重播。
 func _note_played_card_takeoff(slot: Control, card, pid: int) -> void:
 	var cid: int = int(card.id) if card is Dictionary else card.get_instance_id()
 	if _takeoff_done.has(cid):
 		return
 	if not is_instance_valid(slot) or not slot.is_inside_tree() or slot.is_queued_for_deletion():
 		return
-	_takeoff_done[cid] = true
-	# 首次刷新（_fly_armed 为假）只登记不播，避免进入对局时先把已有牌全飞一遍
-	if not _fly_armed:
-		return
 	var strip_idx := _slot_strip_index(slot)
 	if strip_idx < 0:
+		return
+	_takeoff_done[cid] = true
+	if not _fly_armed:
 		return
 	# 入队就隐藏：等到开始飞行才隐藏的话，中间那一帧牌已经出现在出牌区了
 	# （表现为"牌飞过去之前出牌区就有牌"）
@@ -5276,11 +5258,6 @@ func _update_fly_sizes(delta: float) -> void:
 		if age > _v2_enhancements.card_play_duration() * 4.0:
 			fc.queue_free()
 			continue
-		# 飞牌可见性跟随其所属战场：后台战场不可见，但 tween 仍在实时推进时间；
-		# 自己打出的牌(always_visible_local)始终保持可见，飞向折叠卷轴条并触发高亮反馈
-		var strip_idx: int = int(fc.get_meta("strip_idx", -1))
-		if strip_idx >= 0 and not bool(fc.get_meta("always_visible_local", false)):
-			fc.visible = _strip_open(_strip_by_index(strip_idx))
 		if fc.has_meta("card_target_size"):
 			continue
 		if _play_card_target_size == Vector2.ZERO:
@@ -5452,9 +5429,7 @@ func _restore_played_slots(strip_idx: int) -> void:
 			(slot as Control).modulate.a = 1.0
 
 ## 一张牌的入场动画：飞行期间真实槽位隐去，落位后再显示，避免"先出现再瞬移"。
-## 飞牌节点记录所属战场（strip_idx），可见性随战场：后台战场不可见但 tween 实时推进，
-## 切换过去时牌已推进到正确的时间位置；落位点每帧朝 slot 当前全局坐标插值，
-## 这样飞行途中切换战场（卷轴移动）时，飞牌会追着正确落位点而不是飞向旧坐标。
+## 飞行途中切换战区时，由动画控制器逐帧追踪当前展开的卡槽或折叠卷轴。
 func _play_takeoff(slot: Control, card, pid: int, strip_idx: int) -> void:
 	await _v2_enhancements.play_card_takeoff(self, _fly_layer, slot, card, pid, strip_idx, _takeoff_origin(pid, card))
 

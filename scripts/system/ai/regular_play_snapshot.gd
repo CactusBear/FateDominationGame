@@ -62,11 +62,37 @@ static func state_signature(bot_id: int, data: Dictionary, candidates: Array, ba
 ## 将纯值场面修正与安全追加牌/词条的常规出牌局面快照成纯值字典，
 ## 供 WorkerThreadPool 在后台线程中零全局依赖执行 GroupSearch。
 static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data: Dictionary, eval_ctx: Dictionary, baseline: int, prebuilt_contract: Dictionary = {}) -> Dictionary:
+	if not data.get("power_modifiers", []).is_empty():
+		return {}
+	var snapshot := try_build_play_options(bot_id, payment, candidates, data, prebuilt_contract)
+	if snapshot.is_empty():
+		return {}
+	var counts := CardCountsPower.new()
+	var bm: Dictionary = Plain.try_capture_board_mods(bot_id, data, counts)
+	if not bool(bm.get("ok", false)):
+		return {}
+	for i in range(candidates.size()):
+		var card = candidates[i]
+		var info: Dictionary = snapshot.cards[i]
+		info["counts_faceup"] = bool(counts.counts_when_played(card, false, bot_id))
+		info["counts_hidden"] = bool(counts.counts_when_played(card, true, bot_id))
+		if not bm.mods.is_empty():
+			info["equiv_key"] = null
+	snapshot.merge({
+		"baseline": baseline,
+		"board_mods": bm.mods,
+		"existing_played": bm.existing,
+		"base_subtotal": int(bm.base_subtotal),
+		"benefit": int(bm.benefit),
+		"eval_ctx": eval_ctx.duplicate(true),
+	})
+	return snapshot
+
+## 动态威力需要在主线程逐组查询，但不影响同一轮搜索的费用、明暗置与追加牌条件。
+static func try_build_play_options(bot_id: int, payment: Dictionary, candidates: Array, data: Dictionary, prebuilt_contract: Dictionary = {}) -> Dictionary:
 	if data.is_empty() or bool(data.get("is_out", false)) or RegularPlay.completed(bot_id):
 		return {}
 	if GameProgress.current_player_id != bot_id or not GameProgress.is_phase_for(bot_id, "action"):
-		return {}
-	if not data.get("power_modifiers", []).is_empty():
 		return {}
 	if PlayerBuffsHaveEffect.new().exec(CannotPlayCardsEffect.EFFECT_NAME, bot_id):
 		return {}
@@ -79,11 +105,6 @@ static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data:
 		return {}
 	var start_magic: float = RegularPlay.Rules.start_magic(bot_id)
 	var immune: bool = bool(data.get("is_magic_immune", false))
-	var counts := CardCountsPower.new()
-	var bm: Dictionary = Plain.try_capture_board_mods(bot_id, data, counts)
-	if not bool(bm.get("ok", false)):
-		return {}
-	var has_mods: bool = not bm.mods.is_empty()
 	var contract: Dictionary = prebuilt_contract if not prebuilt_contract.is_empty() else RegularPlay.Queries.group_contract(bot_id, payment)
 	var has_extra := false
 	var card_info: Array = []
@@ -121,8 +142,6 @@ static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data:
 			"index": i,
 			"power": int(card._power.number),
 			"is_base_slot": card is BaseAttack or card is BaseSkill,
-			"counts_faceup": bool(counts.counts_when_played(card, false, bot_id)),
-			"counts_hidden": bool(counts.counts_when_played(card, true, bot_id)),
 			"allow_faceup": faceup_any,
 			"allow_faceup_strict": faceup_strict,
 			"allow_faceup_opt": faceup_opt,
@@ -132,7 +151,7 @@ static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data:
 			"can_ever_be_extra": can_be_extra,
 			"attrs": card_attrs,
 			"category": str(card_cat) if card_cat != null else "",
-			"equiv_key": null if (has_mods or can_be_extra) else card_equiv_key(card, in_play),
+			"equiv_key": null if can_be_extra else card_equiv_key(card, in_play),
 		})
 		card_info.append(info)
 	return {
@@ -145,22 +164,12 @@ static func try_build(bot_id: int, payment: Dictionary, candidates: Array, data:
 		"limit": int(contract.get("limit", RegularPlay.limit(bot_id))),
 		"require_faceup": bool(contract.get("require_faceup", false)),
 		"has_extra": has_extra,
-		"baseline": baseline,
-		"board_mods": bm.mods,
-		"existing_played": bm.existing,
-		"base_subtotal": int(bm.base_subtotal),
-		"benefit": int(bm.benefit),
-		"eval_ctx": eval_ctx.duplicate(true),
 	}
 
-## 纯线程安全：只读取传入的纯值 snapshot，不触碰任何全局单例或场景树。
-static func run_search(snapshot: Dictionary, node_budget: int, timeout_usec: int, cancel_box: Dictionary = {}) -> Dictionary:
-	var started: int = Time.get_ticks_usec()
+## 两种搜索共享同一套纯值出牌查询，输入牌均用快照下标表示。
+static func play_queries(snapshot: Dictionary) -> Dictionary:
 	var card_info: Array = snapshot.get("cards", [])
 	var n: int = card_info.size()
-	var items: Array = []
-	for i in range(n):
-		items.append(i)
 	var magic: float = float(snapshot.get("magic", 0.0))
 	var immune: bool = bool(snapshot.get("is_magic_immune", false))
 	var played_count: int = int(snapshot.get("played_count", 0))
@@ -169,14 +178,6 @@ static func run_search(snapshot: Dictionary, node_budget: int, timeout_usec: int
 	var max_limit: int = int(snapshot.get("limit", 0))
 	var require_faceup: bool = bool(snapshot.get("require_faceup", false))
 	var has_extra: bool = bool(snapshot.get("has_extra", false))
-	var baseline: int = int(snapshot.get("baseline", 0))
-	var board_mods: Array = snapshot.get("board_mods", [])
-	var existing_played: Array = snapshot.get("existing_played", [])
-	var base_subtotal: int = int(snapshot.get("base_subtotal", 0))
-	var benefit: int = int(snapshot.get("benefit", 0))
-	var has_mods: bool = not board_mods.is_empty()
-	var eval_ctx: Dictionary = snapshot.get("eval_ctx", {})
-	var excluded: Dictionary = snapshot.get("excluded_groups", {})
 
 	var prefix_ok := func(indices: Array, flags: Array) -> bool:
 		if indices.size() != flags.size():
@@ -291,6 +292,23 @@ static func run_search(snapshot: Dictionary, node_budget: int, timeout_usec: int
 			if can_extend.call(ni, nf, left, ext_holder):
 				res.append(hidden)
 		return res
+	return {"modes": modes_fn, "legal": legal_fn}
+
+## 纯线程安全：只读取传入的纯值 snapshot，不触碰任何全局单例或场景树。
+static func run_search(snapshot: Dictionary, node_budget: int, timeout_usec: int, cancel_box: Dictionary = {}) -> Dictionary:
+	var started: int = Time.get_ticks_usec()
+	var card_info: Array = snapshot.get("cards", [])
+	var n: int = card_info.size()
+	var items: Array = range(n)
+	var queries := play_queries(snapshot)
+	var baseline: int = int(snapshot.get("baseline", 0))
+	var board_mods: Array = snapshot.get("board_mods", [])
+	var existing_played: Array = snapshot.get("existing_played", [])
+	var base_subtotal: int = int(snapshot.get("base_subtotal", 0))
+	var benefit: int = int(snapshot.get("benefit", 0))
+	var has_mods: bool = not board_mods.is_empty()
+	var eval_ctx: Dictionary = snapshot.get("eval_ctx", {})
+	var excluded: Dictionary = snapshot.get("excluded_groups", {})
 
 	var SamplingSelector := preload("res://scripts/system/ai/bot_sampling_selector.gd")
 	var power_fn := func(indices: Array, flags: Array) -> float:
@@ -329,7 +347,7 @@ static func run_search(snapshot: Dictionary, node_budget: int, timeout_usec: int
 	var equiv_fn := func(item) -> Variant:
 		return card_info[int(item)].equiv_key if excluded.is_empty() else null
 	var selectable_fn := func(indices: Array, flags: Array) -> bool:
-		return (excluded.is_empty() or not excluded.has(str([indices, flags]))) and legal_fn.call(indices, flags)
+		return (excluded.is_empty() or not excluded.has(str([indices, flags]))) and queries.legal.call(indices, flags)
 
 	var current_fn := Callable()
 	if not cancel_box.is_empty():
@@ -337,7 +355,7 @@ static func run_search(snapshot: Dictionary, node_budget: int, timeout_usec: int
 			return not bool(cancel_box.get("cancelled", false))
 
 	var frontier_fn := SamplingSelector.make_frontier_hook(eval_ctx, card_info, node_budget, power_fn)
-	var search := Search.new(items, modes_fn, selectable_fn, score_fn, upper_fn, equiv_fn, current_fn, node_budget, timeout_usec)
+	var search := Search.new(items, queries.modes, selectable_fn, score_fn, upper_fn, equiv_fn, current_fn, node_budget, timeout_usec)
 	if frontier_fn.is_valid():
 		search.frontier_hook = frontier_fn
 	var res: Dictionary = search.run_sync()

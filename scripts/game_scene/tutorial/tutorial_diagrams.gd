@@ -16,7 +16,7 @@ const SABER := "res://data/servants/00001_artoria_pendragon/00001_artoria_pendra
 const TIE := "并列第一的人中，若恰有一人赢下最后一回合的深山町，那个人夺杯。否则圣杯溢出，全员判负。"
 const CUTOFF := "本局规则设有淘汰线时，低于界线的玩家会淘汰，踩线同分的玩家都留下。留意战果榜。"
 const SKILL := "从技能区打出牌默认要先有 8 点魔力，牌面或效果可以豁免。例如已有 8 点、出牌预览的两张牌合计花 3 点，提交后剩 5 点。直接发动可用的【被动／阶段】能力只看其条件和费用，纯被动满足条件会自动处理。"
-const FACE := "暗置手牌通常不耗魔力，也不计威力或发动效果。战场上至少明置一张。"
+const FACE := "暗置手牌通常不耗魔力，也不计威力或发动效果。" + preload("res://scripts/game_scene/tutorial/first_round.gd").FACE_RULE
 const MOVE := "交战时通常不能移走。离开会失去席位地利，移动进入也拿不到地利。"
 
 static func _note(id: int, rect: Array, color: String, side: String, title: String, text: String) -> Dictionary:

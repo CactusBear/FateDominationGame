@@ -71,8 +71,8 @@ static func evaluate_areas(bot_id: int, data: Dictionary, areas: Array) -> Array
 			else:
 				# 已有强敌且当前可见战力落后：大幅下调争胜预期，避免白送高战果战场
 				total_units += int(base_score * 25 / 100) + public_event_score + benefit * 20 + win_margin * 20
-			# 战场必须至少打出一张明置牌（除非全部暗置），魔力不足且无法明置时降权
-			if not can_afford_faceup and not bool(data.get("is_magic_immune", false)):
+			# 只有交战且无法明置时才需要展示手牌。
+			if rival_count > 0 and not can_afford_faceup and not bool(data.get("is_magic_immune", false)):
 				total_units -= 120
 		else:
 			# 非争胜区（魔术工房/侦察等）：保底收益稳定

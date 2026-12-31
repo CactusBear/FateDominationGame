@@ -124,12 +124,6 @@ layout_mode = 2
 theme_type_variation = &"LobbyReady"
 text = "选择录像"
 
-[node name="EmptyBack" type="Button" parent="EmptyState/Card/Box/Buttons"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(140, 42)
-layout_mode = 2
-text = "返回主菜单"
-
 [node name="Overlay" type="CanvasLayer" parent="."]
 layer = 110
 
@@ -261,9 +255,19 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "换录像"
 
-[node name="Back" type="Button" parent="Overlay/DockRoot/ControlBar/Rows/BottomRow"]
+[node name="Back" type="Button" parent="Overlay/DockRoot"]
 unique_name_in_owner = true
-layout_mode = 2
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -150.0
+offset_top = 5.0
+offset_right = -40.0
+offset_bottom = 41.0
+grow_horizontal = 0
+theme_type_variation = &"LobbyGhost"
+theme_override_font_sizes/font_size = 15
 text = "返回主菜单"
 
 [node name="CollapsedPill" type="PanelContainer" parent="Overlay/DockRoot"]

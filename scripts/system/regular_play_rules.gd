@@ -148,7 +148,7 @@ static func path_exists(id: int, cards: Array, magic: float, count: int, faceup:
 	var d: Dictionary = GameDataManager.find_player_data(id)
 	if d.is_empty(): return false
 	var contract: Dictionary = preload("res://scripts/system/regular_play_queries.gd").group_contract(id, payment)
-	if count >= int(contract.get("min", minimum(id))) and (not bool(contract.get("require_faceup", battlefield(d))) or faceup): return true
+	if count >= int(contract.min) and (not contract.require_faceup or faceup): return true
 	if count >= int(contract.get("limit", limit(id))): return false
 	for card in cards:
 		if card is BaseHandCard and card._need_extra_play: continue

@@ -139,11 +139,11 @@ static func evaluate_moves(player_id: int, context: Variant, max_destinations: i
 		var after_magic: float = magic_num if immune else magic_num - float(cost)
 		var target_area: BaseMapArea = intent.target
 		var hand_est := _estimate_affordable_play_summary(player_id, data, after_magic, immune, bool(target_area._score_need_win))
-		# 保守比较：扣费后无法在目标争胜区打出任何明置牌，或失去了原有关键高威力牌，计入惩罚；
+		# 扣费后若将在目的地交战却无法明置，计入展示手牌的惩罚；
 		# 免费移动（eff_cost == 0）不扣魔力代价，仅比较地利丢失与区域收益。
 		var target_area_units: int = _area_score_units(player_id, target_area, 0)
 		var penalty_units: int = eff_cost * 85
-		if target_area._score_need_win and not bool(hand_est.can_play_faceup) and not immune:
+		if target_area._score_need_win and not bool(hand_est.can_play_faceup) and not immune and Evaluator.rival_count_in_area(player_id, target_area) > 0:
 			penalty_units += 160
 		var target_units: int = target_area_units + int(hand_est.play_bonus_units) - penalty_units
 		var gain: int = target_units - stay_units

@@ -93,6 +93,8 @@ func configure(board:Control, session, menu:Control) -> void:
 	if wait_row != null:
 		var leave_button := _button(wait_row, "返回主菜单", _ask_leave.bind(false))
 		leave_button.name = "LeaveLocal"
+		leave_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+		wait_row.move_child(leave_button, 0)
 		leave_button.hide()
 	_start = _button(menu.get_node("Box"), "保存并退出", _send_start)
 	menu.get_node("Box").move_child(_start, 3)

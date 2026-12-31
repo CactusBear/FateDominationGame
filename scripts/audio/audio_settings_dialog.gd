@@ -87,6 +87,7 @@ static func attach_to_pause_menu(pause_menu: Control) -> Button:
 		AudioSettingsDialog.open(pause_menu)
 	)
 	pause_menu.visibility_changed.connect(_on_pause_menu_visibility_changed.bind(pause_menu))
+	box.minimum_size_changed.connect(_on_pause_menu_visibility_changed.bind(pause_menu))
 	return btn
 
 
@@ -107,7 +108,7 @@ static func _place_and_resize_pause_menu(pause_menu: Control, box: VBoxContainer
 		if btn.get_index() != target_idx:
 			box.move_child(btn, target_idx)
 	var needed_h := box.get_combined_minimum_size().y + 48.0
-	if needed_h > pause_menu.size.y:
+	if not is_equal_approx(needed_h, pause_menu.size.y):
 		var center_y := pause_menu.position.y + pause_menu.size.y * 0.5
 		pause_menu.size.y = needed_h
 		var vp := pause_menu.get_viewport_rect().size
@@ -230,11 +231,20 @@ func _build_ui() -> void:
 	margin.add_child(vbox)
 
 	# 头部标题
+	var top := HBoxContainer.new()
+	vbox.add_child(top)
 	var header := VBoxContainer.new()
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_theme_constant_override("separation", 2)
-	vbox.add_child(header)
+	top.add_child(header)
 	header.add_child(_make_label("AUDIO SETTINGS", 13, C_GOLD, _latin_font))
 	header.add_child(_make_label("音频设置", 28, C_TEXT, _cn_font))
+	var close_btn := _make_button("完成", true)
+	close_btn.name = "BtnCloseAudio"
+	close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	close_btn.set_meta(&"sfx_id", SfxIds.UI_CONFIRM_SFX)
+	close_btn.pressed.connect(dismiss)
+	top.add_child(close_btn)
 
 	var sep := ColorRect.new()
 	sep.color = Color(C_GOLD, 0.45)
@@ -289,12 +299,6 @@ func _build_ui() -> void:
 	reset_btn.set_meta(&"sfx_id", SfxIds.UI_CONFIRM_SFX)
 	reset_btn.pressed.connect(_on_reset_pressed)
 	btn_bar.add_child(reset_btn)
-
-	var close_btn := _make_button("完成", true)
-	close_btn.name = "BtnCloseAudio"
-	close_btn.set_meta(&"sfx_id", SfxIds.UI_CONFIRM_SFX)
-	close_btn.pressed.connect(dismiss)
-	btn_bar.add_child(close_btn)
 
 
 func _build_slider_row(cn_title: String, en_tag: String, with_preview: bool) -> Dictionary:

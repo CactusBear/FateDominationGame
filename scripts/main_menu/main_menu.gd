@@ -164,17 +164,19 @@ func _build_nav(root: Control) -> void:
 	var nav := Control.new()
 	nav.name = "Nav"
 	nav.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	nav.position = NAV_RECT.position
-	nav.size = Vector2(NAV_RECT.size.x, NAV_ITEM_HEIGHT * _entries.size() + QUIT_GAP)
+	nav.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(nav)
-	var y := 0.0
+	var y := NAV_RECT.position.y
 	for i in _entries.size():
 		if _entries[i].get("quit", false):
 			y += QUIT_GAP
 		var item := _make_nav_item(_entries[i], i)
-		item.position = Vector2(0, y)
 		nav.add_child(item)
 		_nav_items.append(item)
+		if _entries[i].get("back", false):
+			item.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 24)
+			continue
+		item.position = Vector2(NAV_RECT.position.x, y)
 		y += NAV_ITEM_HEIGHT
 
 
@@ -182,7 +184,7 @@ func _build_nav(root: Control) -> void:
 func _make_nav_item(entry: Dictionary, index: int) -> Control:
 	var item := Control.new()
 	item.name = "Item%d" % index
-	item.custom_minimum_size = Vector2(NAV_RECT.size.x, NAV_ITEM_HEIGHT)
+	item.custom_minimum_size = Vector2(188 if entry.get("back", false) else NAV_RECT.size.x, NAV_ITEM_HEIGHT)
 	item.size = item.custom_minimum_size
 	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -204,7 +206,7 @@ func _make_nav_item(entry: Dictionary, index: int) -> Control:
 	body.name = "Body"
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.position = Vector2(NAV_BODY_X, 0)
-	body.size = Vector2(NAV_RECT.size.x - NAV_BODY_X, NAV_ITEM_HEIGHT)
+	body.size = Vector2(item.size.x - NAV_BODY_X_SELECTED, NAV_ITEM_HEIGHT)
 	item.add_child(body)
 
 	var cn := _label(entry["cn"], 46, C_DIM, _cn_bold, 8)

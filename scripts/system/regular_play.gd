@@ -107,9 +107,8 @@ static func submit_group(id:int, cards:Array, hidden_flags:Array, allow_magic_ov
 	var d:Dictionary = GameDataManager.get_player_data(id)
 	if GameLog.query({"type":"regular_play_start", "actor":id}, 0).is_empty():
 		GameLog.record("regular_play_start", id, -1, "", null, [], {"magic":d.magic.number})
-	# 规则（墨水修订1版 P157）：位于战场且因其他影响无法明置打出任何牌时，
-	# 玩家须先展示所有手牌，再以暗置方式进行常规出牌。
-	if battlefield(d) and not _has_faceup(id) and not hidden_flags.has(false):
+	# 交战时只有无法明置的例外能通过全暗置校验，此时才展示手牌（墨水修订1版 P157）。
+	if not hidden_flags.has(false) and not _has_faceup(id) and IsEngaged.new().exec(id):
 		var shown_hand:Array = d.hand_cards.duplicate()
 		for hand_card in shown_hand:
 			if hand_card is BaseCard:
@@ -263,7 +262,7 @@ static func can_finalize(id: int) -> bool:
 	var count: int = played_count(id)
 	if eff_min == 0 and count == 0:
 		return true
-	return count >= eff_min and (not bool(contract.get("require_faceup", battlefield(d))) or _has_faceup(id))
+	return count >= eff_min and (not contract.require_faceup or _has_faceup(id))
 
 static func finalize(id: int, forced: bool = false, source:Variant = null) -> bool:
 	if not SessionGeneration.validate_context(source).ok: return false

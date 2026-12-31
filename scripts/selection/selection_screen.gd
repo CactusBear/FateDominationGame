@@ -55,7 +55,7 @@ func _ready() -> void:
 		player_count.editable = false
 		begin_button.text = "开始教程 · 掷骰定顺位"
 	%Back.pressed.connect(_back)
-	%BackMenu.pressed.connect(_back)
+	ritual_stage.visibility_changed.connect(func(): %RestartSetup.visible = ritual_stage.visible)
 	%RestartSetup.pressed.connect(_return_to_setup)
 	begin_button.pressed.connect(begin_selection)
 	mode_picker.item_selected.connect(func(_index): _refresh_map_choices())

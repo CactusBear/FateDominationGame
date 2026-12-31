@@ -103,7 +103,8 @@ func build(observer: int = -1, after_serial: int = -1) -> Dictionary:
 			region["score"] = number(area._score)
 		areas.append(region)
 	var situation := card_view(MapData.active_situation, false)
-	var view := {"v": 1, "seq": sequence, "observer": observer, "round": GameProgress.current_round, "phase": str(GameProgress.get_current_phase().get("name", "")), "current_player": GameProgress.current_player_id, "game_over": GameProgress.is_game_over, "players": players, "areas": areas, "map_images": MapData.map_images.duplicate(), "situation": situation, "public_log": public_log(), "event_discard": cards(MapData.event_discard, false), "event_discard_by_source": event_discard_by_source(), "situation_discard": cards(MapData.situation_discard, false), "battle_result": public_battle_result(), "state": timeline_state(), "notifications": notifications, "battle_broadcast": broadcast_view()}
+	var uses := []
+	var view := {"v": 1, "seq": sequence, "observer": observer, "round": GameProgress.current_round, "phase": str(GameProgress.get_current_phase().get("name", "")), "current_player": GameProgress.current_player_id, "game_over": GameProgress.is_game_over, "players": players, "areas": areas, "map_images": MapData.map_images.duplicate(), "situation": situation, "public_log": public_log(uses), "command_spell_uses": uses, "event_discard": cards(MapData.event_discard, false), "event_discard_by_source": event_discard_by_source(), "situation_discard": cards(MapData.situation_discard, false), "battle_result": public_battle_result(), "state": timeline_state(), "notifications": notifications, "battle_broadcast": broadcast_view()}
 	if situation.get("visible", false) and not situation.get("concealed", true):
 		view["situation_magic"] = number(MapData.active_situation._magic)
 	return view
@@ -247,8 +248,8 @@ func held_cards(data: Dictionary, pid: int, observer: int = -1) -> Array:
 	result.sort_custom(func(a, b): return _held_origins[a.card.id].order < _held_origins[b.card.id].order)
 	return result
 
-## 只输出公开事实的格式化文本；效果只取结算时确认公开的文案和展示信息。
-func public_log() -> Array:
+## 公开战报与令咒使用者序列共享同一过滤。
+func public_log(uses: Array = []) -> Array:
 	var result: Array = []
 	var labels := MapView.labels(MapData.areas)
 	var allowed := ["deploy", "move", "command_spell_used", "draw", "refill_hand", "reshuffle_discard", "magic_add", "magic_decrease", "score_add", "score_decrease", "eliminated", "true_name_release", "true_name_hidden", "game_end", "play", "regular_play", "battle", "effect"]
@@ -272,9 +273,10 @@ func public_log() -> Array:
 				public_entry.data["winners"] = []
 				for winner in facts.winners:
 					if winner is int and GameData.player_data_library.has(winner): public_entry.data.winners.append(winner)
-		if entry.get("type") == "play":
-			public_entry["object"] = null
-			public_entry["data"] = {"concealed": bool(entry.get("data", {}).get("concealed", false))}
+		if entry.type == "play":
+			public_entry.data = {"concealed": bool(facts.get("concealed", false))}
+		elif entry.type == "command_spell_used" and GameDataManager.is_independent(public_entry.actor):
+			uses.append(public_entry.actor)
 		var line: String = LogFormatter.line(public_entry)
 		if not line.is_empty():
 			result.append(line)

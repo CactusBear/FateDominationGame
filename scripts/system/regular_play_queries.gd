@@ -122,9 +122,8 @@ static func _greedy_affordable_count(cards:Array, budget:float, d:Dictionary) ->
 	return count
 
 # 动态计算当前玩家常规出牌的可达契约：
-# 1. 战场存在至少一种明置方案时，维持必须至少 1 张明置，必打下限收敛为 min(minimum, 可达基础张数)；
-# 2. 战场没有任何牌可明置时，退入“展示所有手牌后全暗置出牌”，放开明置要求并尽力暗置打出；
-# 3. 非战场时放开明置要求，必打下限收敛为 min(minimum, 可达基础张数)。
+# 交战时，有明置方案须至少明置一张，否则展示所有手牌后尽力暗置。
+# 未交战时可自由暗置，即使该区域稍后仍会结算胜负和事件战果。
 static func group_contract(id:int, payment:Dictionary = {}) -> Dictionary:
 	if payment.is_empty():
 		payment = Rules.payment_quote(id)
@@ -159,7 +158,7 @@ static func group_contract(id:int, payment:Dictionary = {}) -> Dictionary:
 			non_hidden_faceup.append(c)
 
 	var max_any_base:int = committed + hidden_base.size() + _greedy_affordable_count(non_hidden_faceup, cur_magic, d)
-	if not Rules.battlefield(d):
+	if not IsEngaged.new().exec(id):
 		return {
 			"min": mini(raw_min, mini(max_limit, max_any_base)),
 			"limit": max_limit,

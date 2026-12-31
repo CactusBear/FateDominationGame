@@ -6,7 +6,7 @@ extends "res://scripts/game_scene/v2/card_play_anim_fx.gd"
 ## - 落地瞬间触发：槽位挤压回弹（squash & stretch）+ 暖金/主题色扩散波纹与四角星芒脉冲；
 ##   暗置盖牌与明置攻/技牌自动区分光效色调（不写死卡名或特定角色）。
 ## - 在途飞牌动态追踪目标槽位全局坐标与尺寸，飞行中切换战区卷轴仍能准确落位且不重影。
-## - 自己打牌到非当前展开战区时，飞牌同样可见并飞入目标折叠卷轴条，触发卷轴高亮脉冲反馈。
+## - 所有视角均按当前槽位的公开贴图飞入目标战区，折叠时改为高亮卷轴条。
 
 var _active_count: int = 0
 
@@ -76,13 +76,10 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 
 	var root := _build_fly_actor(board, slot, target_size, accent, is_concealed)
 	root.set_meta("spawn_at", Time.get_ticks_msec() / 1000.0)
-	root.set_meta("strip_idx", strip_idx)
 	root.set_meta("card_target_size", target_size)
-	root.set_meta("always_visible_local", is_local)
 	root.global_position = start_center - target_size * 0.5
 	root.scale = Vector2.ONE * START_SCALE
 	root.modulate.a = 0.0
-	root.visible = strip_open_init or is_local
 	fly_layer.add_child(root)
 
 	# 依据起落距离与方向计算二次贝塞尔弧线控制点
@@ -109,8 +106,7 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 	var prev_pos := [start_center]
 
 	# 起手爆出一小圈微光，强调卡牌“脱离手牌/玩家席”
-	if root.visible:
-		_spawn_burst_ring(fly_layer, start_center, target_size.x * 0.42, Color(accent.r, accent.g, accent.b, 0.58), 0.24)
+	_spawn_burst_ring(fly_layer, start_center, target_size.x * 0.42, Color(accent.r, accent.g, accent.b, 0.58), 0.24)
 
 	var tw := root.create_tween()
 	tw.tween_method(func(raw_t: float) -> void:
@@ -135,7 +131,7 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 		var is_shown := bool(bd._strip_open(live_strip))
 		var vp_rect := actor.get_viewport_rect()
 		var live_end: Vector2
-		var to_collapsed_strip := (not is_shown) and is_local
+		var to_collapsed_strip := not is_shown and is_instance_valid(live_strip)
 		if is_shown and is_instance_valid(live_slot):
 			live_end = live_slot.get_global_rect().get_center()
 		elif to_collapsed_strip:
@@ -143,7 +139,7 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 		else:
 			live_end = live_slot.get_global_rect().get_center() if is_instance_valid(live_slot) else end_center
 		var inside_vp := (live_end.x > -10.0 and live_end.x < vp_rect.size.x + 10.0) and (live_end.y > -10.0 and live_end.y < vp_rect.size.y + 10.0)
-		# 若非本地玩家且目标槽位被收起或滑出视口，提前隐去
+		# 已移除的卷轴和展开后滑出视口的槽位不再显示。
 		if not to_collapsed_strip and (not inside_vp or not is_shown):
 			actor.visible = false
 			return
@@ -213,7 +209,7 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 	if open_end and is_instance_valid(live_slot_end):
 		final_center = live_slot_end.get_global_rect().get_center()
 		final_size = live_slot_end.get_meta("layout_size_target", live_slot_end.size)
-	elif not open_end and is_local and is_instance_valid(live_strip_end):
+	elif not open_end and is_instance_valid(live_strip_end):
 		final_center = _strip_target_center(live_strip_end, vp_end)
 		final_size = Vector2(72.0, 100.0)
 	var end_inside := (final_center.x > -10.0 and final_center.x < vp_end.size.x + 10.0)
@@ -225,7 +221,7 @@ func play_takeoff(board: Control, fly_layer: Control, slot: Control, card, pid: 
 	if is_instance_valid(live_layer):
 		if show_fx:
 			_spawn_landing_fx(live_layer, final_center, final_size, accent)
-		elif (not open_end) and is_local and is_instance_valid(live_strip_end):
+		elif not open_end and is_instance_valid(live_strip_end):
 			_spawn_landing_fx(live_layer, final_center, final_size, accent)
 			_pulse_collapsed_strip(live_strip_end, accent)
 	if is_instance_valid(live_board):

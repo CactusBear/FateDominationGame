@@ -156,12 +156,6 @@ layout_mode = 2
 theme_override_constants/separation = 14
 alignment = 2
 
-[node name="Back" type="Button" parent="SetupLayer/Card/Content/Actions"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(140, 44)
-layout_mode = 2
-text = "返回主菜单"
-
 [node name="Begin" type="Button" parent="SetupLayer/Card/Content/Actions"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(210, 44)
@@ -188,27 +182,30 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="TopControls" type="PanelContainer" parent="RitualStage"]
+[node name="TopControls" type="PanelContainer" parent="."]
 layout_mode = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -290.0
+offset_left = -24.0
 offset_top = 24.0
 offset_right = -24.0
 offset_bottom = 78.0
+grow_horizontal = 0
 theme_override_styles/panel = SubResource("TopBarStyle")
 
-[node name="Buttons" type="HBoxContainer" parent="RitualStage/TopControls"]
+[node name="Buttons" type="HBoxContainer" parent="TopControls"]
 layout_mode = 2
 theme_override_constants/separation = 10
 alignment = 2
 
-[node name="RestartSetup" type="Button" parent="RitualStage/TopControls/Buttons"]
+[node name="RestartSetup" type="Button" parent="TopControls/Buttons"]
 unique_name_in_owner = true
+visible = false
 layout_mode = 2
 text = "重新配置"
 
-[node name="BackMenu" type="Button" parent="RitualStage/TopControls/Buttons"]
+[node name="Back" type="Button" parent="TopControls/Buttons"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 44)
 layout_mode = 2
 text = "返回主菜单"

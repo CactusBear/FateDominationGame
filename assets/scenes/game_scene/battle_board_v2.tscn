@@ -2668,12 +2668,10 @@ color = Color(0.7882, 0.6431, 0.3608, 1)
 
 [node name="Title" type="PanelContainer" parent="Board" unique_id=18702745]
 layout_mode = 1
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_top = -11.0
-offset_bottom = 9.0
-grow_horizontal = 2
+offset_left = 12.0
+offset_top = 9.0
+offset_right = 94.0
+offset_bottom = 35.0
 grow_vertical = 2
 mouse_filter = 2
 theme_type_variation = &"TitleTag"
@@ -2690,7 +2688,7 @@ vertical_alignment = 1
 [node name="Rows" type="VBoxContainer" parent="Board" unique_id=344051474]
 layout_mode = 0
 offset_left = 12.0
-offset_top = 20.0
+offset_top = 44.0
 offset_right = 408.0
 offset_bottom = 80.0
 mouse_filter = 2
@@ -2698,13 +2696,14 @@ theme_override_constants/separation = 0
 
 [node name="ReturnActions" type="HBoxContainer" parent="Board"]
 layout_mode = 1
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = 12.0
-offset_top = -31.0
-offset_right = 408.0
-offset_bottom = 0.0
-grow_vertical = 0
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -312.0
+offset_top = 6.0
+offset_right = -12.0
+offset_bottom = 37.0
+grow_horizontal = 0
 theme_override_constants/separation = 8
 alignment = 2
 
@@ -2712,14 +2711,14 @@ alignment = 2
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
-size_flags_horizontal = 3
+custom_minimum_size = Vector2(140, 0)
 theme_override_font_sizes/font_size = 12
 text = "返回房间大厅"
 
 [node name="ReturnToMainMenu" type="Button" parent="Board/ReturnActions"]
 unique_name_in_owner = true
 layout_mode = 2
-size_flags_horizontal = 3
+custom_minimum_size = Vector2(112, 0)
 theme_override_font_sizes/font_size = 12
 text = "返回主菜单"
 
@@ -2888,6 +2887,32 @@ theme_override_constants/margin_bottom = 14
 layout_mode = 2
 theme_override_constants/separation = 24
 
+[node name="RestartChoices" type="HBoxContainer" parent="NetworkChoices/Guard/Margin/Row"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="Current" type="Button" parent="NetworkChoices/Guard/Margin/Row/RestartChoices"]
+custom_minimum_size = Vector2(240, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "当前阵容重开"
+
+[node name="Cancel" type="Button" parent="NetworkChoices/Guard/Margin/Row/RestartChoices"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "取消"
+
+[node name="Spacer" type="Control" parent="NetworkChoices/Guard/Margin/Row/RestartChoices"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Lobby" type="Button" parent="NetworkChoices/Guard/Margin/Row/RestartChoices"]
+custom_minimum_size = Vector2(280, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "返回大厅重新选人"
+
 [node name="Message" type="Label" parent="NetworkChoices/Guard/Margin/Row" unique_id=600517582]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -2916,28 +2941,6 @@ custom_minimum_size = Vector2(160, 48)
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "重开"
-
-[node name="RestartChoices" type="HBoxContainer" parent="NetworkChoices/Guard/Margin/Row"]
-visible = false
-layout_mode = 2
-theme_override_constants/separation = 24
-
-[node name="Current" type="Button" parent="NetworkChoices/Guard/Margin/Row/RestartChoices"]
-custom_minimum_size = Vector2(240, 48)
-layout_mode = 2
-theme_override_font_sizes/font_size = 22
-text = "当前阵容重开"
-
-[node name="Lobby" type="Button" parent="NetworkChoices/Guard/Margin/Row/RestartChoices"]
-custom_minimum_size = Vector2(280, 48)
-layout_mode = 2
-theme_override_font_sizes/font_size = 22
-text = "返回大厅重新选人"
-
-[node name="Cancel" type="Button" parent="NetworkChoices/Guard/Margin/Row/RestartChoices"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 22
-text = "取消"
 
 [node name="Hand" type="Control" parent="." unique_id=1525987025]
 layout_mode = 1
@@ -3471,6 +3474,18 @@ offset_bottom = 600.0
 theme = SubResource("Theme")
 theme_type_variation = &"GoldPanel"
 
+[node name="Title" type="Label" parent="PauseLayer/PauseMenu" unique_id=1909445684]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 20.0
+offset_right = 180.0
+offset_bottom = 64.0
+theme_type_variation = &"Gold"
+theme_override_fonts/font = SubResource("CnR2")
+theme_override_font_sizes/font_size = 22
+text = "暂停"
+vertical_alignment = 1
+
 [node name="Box" type="VBoxContainer" parent="PauseLayer/PauseMenu" unique_id=160728172]
 layout_mode = 1
 anchors_preset = 15
@@ -3484,13 +3499,14 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/separation = 12
 
-[node name="Title" type="Label" parent="PauseLayer/PauseMenu/Box" unique_id=1909445684]
+[node name="BtnMainMenu" type="Button" parent="PauseLayer/PauseMenu/Box" unique_id=134029911]
+custom_minimum_size = Vector2(144, 44)
 layout_mode = 2
-theme_type_variation = &"Gold"
+size_flags_horizontal = 8
+theme_type_variation = &"GhostButton"
 theme_override_fonts/font = SubResource("CnR2")
-theme_override_font_sizes/font_size = 22
-text = "暂停"
-horizontal_alignment = 1
+theme_override_font_sizes/font_size = 18
+text = "返回主菜单"
 
 [node name="Hint" type="Label" parent="PauseLayer/PauseMenu/Box" unique_id=1641416402]
 layout_mode = 2
@@ -3508,14 +3524,6 @@ theme_type_variation = &"GoldButtonV"
 theme_override_fonts/font = SubResource("CnR2")
 theme_override_font_sizes/font_size = 18
 text = "继续"
-
-[node name="BtnMainMenu" type="Button" parent="PauseLayer/PauseMenu/Box" unique_id=134029911]
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-theme_type_variation = &"GhostButton"
-theme_override_fonts/font = SubResource("CnR2")
-theme_override_font_sizes/font_size = 18
-text = "返回主菜单"
 
 [node name="BtnQuit" type="Button" parent="PauseLayer/PauseMenu/Box" unique_id=1817592829]
 custom_minimum_size = Vector2(0, 44)

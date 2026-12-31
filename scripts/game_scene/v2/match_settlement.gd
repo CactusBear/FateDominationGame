@@ -1,6 +1,7 @@
 extends Control
 
 signal continued
+signal return_requested
 
 const StageShader := preload("res://assets/shaders/match_settlement.gdshader")
 const CardShader := preload("res://assets/shaders/match_settlement_card.gdshader")
@@ -43,17 +44,16 @@ var _cursor_target := Vector2.ZERO
 var _cursor := Vector2.ZERO
 
 
-func setup(view: Dictionary) -> void:
+func setup(view: Dictionary, return_label := "") -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_STOP
 
 	var player: Dictionary = {}
-	var has_winner := false
 	for candidate in view.get("players", []):
-		has_winner = has_winner or bool(candidate.get("is_victory", false))
 		if candidate.get("id", -2) == view.get("observer", -1):
 			player = candidate
-	_decided = not player.is_empty() and has_winner
+			break
+	_decided = not player.is_empty() and (view.get("game_over", false) or player.get("is_out", false))
 	_lost = _decided and not bool(player.get("is_victory", false))
 
 	var servant: Dictionary = player.get("servant", {})
@@ -62,7 +62,7 @@ func setup(view: Dictionary) -> void:
 	if card_tex == null:
 		card_tex = SettlementUI.load_texture(str(servant.get("back_image", "")))
 
-	var palette := SettlementUI.build_palette(card_tex, _lost)
+	var palette := SettlementUI.build_palette(_lost)
 	_accent = palette["accent"]
 	_accent_light = palette["accent_light"]
 	_accent_deep = palette["accent_deep"]
@@ -188,6 +188,17 @@ func setup(view: Dictionary) -> void:
 		dismiss,
 		_set_button_hover
 	)
+	_title_parts.button.text = "查看战果" if view.get("game_over", false) else "继续观战"
+	if not return_label.is_empty():
+		var back := Button.new()
+		back.name = "Return"
+		back.text = return_label
+		back.theme_type_variation = &"GoldButtonV"
+		back.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+		back.pressed.connect(_return_pressed)
+		add_child(back)
+		back.set_anchors_preset(PRESET_TOP_RIGHT)
+		_title_parts["back"] = back
 
 	_flash = ColorRect.new()
 	_flash.mouse_filter = MOUSE_FILTER_IGNORE
@@ -221,6 +232,12 @@ func _set_button_hover(value: bool) -> void:
 	if bg != null:
 		bg.set("hovered", value)
 		bg.queue_redraw()
+
+
+func _return_pressed() -> void:
+	if not is_queued_for_deletion():
+		return_requested.emit()
+		dismiss()
 
 
 func dismiss() -> void:
@@ -275,6 +292,11 @@ func _layout() -> void:
 
 	SettlementUI.layout_master_seal(_seal_parts, size, unit)
 	SettlementUI.layout_title_block(_title_parts, size, unit)
+	if _title_parts.has("back"):
+		var back: Button = _title_parts.back
+		back.add_theme_font_size_override("font_size", maxi(14, roundi(17 * unit)))
+		back.size = Vector2(148, 44) * unit
+		back.position = Vector2(size.x - back.size.x - 32 * unit, 28 * unit)
 
 
 func _process(delta: float) -> void:

@@ -11,7 +11,6 @@ static func should_use_command_spell(bot_id: int, pl_data: Dictionary, effect: B
 	if cs_num <= 0:
 		return false
 	var magic_num: float = _num(pl_data.get("magic"), 0.0)
-	var battlefield: bool = RegularPlay.battlefield(pl_data)
 	if effect == null:
 		var available: Array = EffectManager.manual_activations(bot_id)
 		for card in GetPlCommandSpellOutGame.new().exec(bot_id):
@@ -33,19 +32,15 @@ static func should_use_command_spell(bot_id: int, pl_data: Dictionary, effect: B
 			elif _funcs_have_name(funcs, "edit_data_number") or _funcs_have_name(funcs, "edit_power"):
 				if planner.power_option_value(effect, bot_id, index) > 0:
 					return true
-	if not battlefield:
+	# 未交战时能全暗置，不为满足明置要求消耗补魔令咒。
+	if not IsEngaged.new().exec(bot_id):
 		return false
 	var spell_gain := estimate_command_spell_magic_gain(effect)
 	if not command_spell_unlocks_play(bot_id, pl_data, magic_num, spell_gain):
 		return false
-	var engaged: bool = IsEngaged.new().exec(bot_id)
 	var round_id: int = GameProgress.current_round
 	var is_climax := high_stakes_round(round_id)
 	var low_hp: bool = is_elimination_threatened(bot_id, pl_data, round_id, is_climax)
-
-	# 战场上但当前无人同格：仅当魔力枯竭至连手牌最低费明牌都出不起（否则无法满足战场至少 1 明牌）时才救急
-	if not engaged:
-		return magic_num <= 0.0 and not has_affordable_hand_faceup(pl_data, magic_num)
 
 	# 交战状态下：
 	# 第 1~2 回合为前期试探，只有魔力枯竭打不出常规手牌，或已处于淘汰濒危/高潮淘汰局时才交令咒

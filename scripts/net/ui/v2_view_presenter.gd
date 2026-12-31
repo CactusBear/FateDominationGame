@@ -180,6 +180,7 @@ func refresh() -> void:
 	board.get_node("Piles").visible = not view.is_empty()
 
 	if view.is_empty():
+		board._fly_armed = false
 		_game_over_presented = false
 		board._check_game_over()
 		_clear_phase_residue_visuals()
@@ -214,9 +215,7 @@ func refresh() -> void:
 	if board._opponent_drawer.visible:
 		update_drawer()
 	board._bind_situation_and_piles()
-	board._local_player_id = int(view.observer)
 	board._bind_strips()
-	board._fly_armed = true
 	if mine.is_empty():
 		board.get_node("Self").hide()
 		board.get_node("Master").hide()

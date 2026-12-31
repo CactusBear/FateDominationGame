@@ -124,7 +124,11 @@ static func update_held_cards(board: Control, delta: float) -> void:
 	for slot: Control in ordered:
 		hand.move_child(slot, -1)
 		if hovered == slot or (hovered != null and slot.is_ancestor_of(hovered)):
-			hovered_slot = slot
+			# 直接指向常驻发动按钮时不要把它随牌抬走。从牌面移到按钮时保持已抬起的姿态。
+			var button := slot.get_node_or_null("EffectButton")
+			var over_button := button != null and (hovered == button or button.is_ancestor_of(hovered))
+			if not over_button or slot.get_meta("held_hovered", false):
+				hovered_slot = slot
 		if slot.get_meta("held_group", "") == "hand":
 			var rest: Vector2 = slot.get_meta("rest_position")
 			over_hand = over_hand or Rect2(rest, slot.size).has_point(mouse)
@@ -232,9 +236,14 @@ static func update_always_on_effect_button(_board: Control, slot: Control, manua
 
 
 static func guard_playable_card_click(board: Control, event: InputEvent, slot: Control) -> bool:
-	# 返回 true 表示已拦截（不可打出的牌禁止被选中），返回 false 放行原有选中/取消选中逻辑
+	# 返回 true 表示已处理，返回 false 放行原有选中/取消选中逻辑。
 	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return false
+	# 收起询问后仍有待答，只有来源牌可以和它的发动按钮一样重开原询问。
+	if board._can_resume_effect_from(slot):
+		board._on_held_effect_pressed(slot)
+		slot.accept_event()
+		return true
 	if not board._held_input_available():
 		return false
 	var card = board._meta_or(slot, "card", null)

@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 结算界面静态 UI 构建与排版辅助（御主徽章、标题块、主按钮与主色提取）。
+## 结算界面静态 UI 构建与排版辅助（御主徽章、标题块、主按钮与胜负配色）。
 ## 与 match_settlement.gd 解耦，保持单文件精简且职责单一。
 
 const Layers := preload("res://scripts/game_scene/v2/match_settlement_layers.gd")
@@ -11,29 +11,7 @@ static func load_texture(path: String) -> Texture2D:
 	return LoadHelper.load_texture(path) if not path.is_empty() and LoadHelper.texture_exists(path) else null
 
 
-static func extract_card_accent(texture: Texture2D) -> Color:
-	var fallback := Color("f0cf7b")
-	if texture == null:
-		return fallback
-	var image := texture.get_image()
-	if image == null or image.is_empty():
-		return fallback
-	if image.is_compressed() and image.decompress() != OK:
-		return fallback
-	var hues := Vector2.ZERO
-	var total := 0.0
-	for y in range(1, 16):
-		for x in range(1, 16):
-			var pixel := image.get_pixel(x * image.get_width() / 16, y * image.get_height() / 16)
-			var weight := pixel.a * pixel.s * pixel.s * pixel.v
-			hues += Vector2.from_angle(pixel.h * TAU) * weight
-			total += weight
-	if total < 2.0 or hues.length() < total * 0.18:
-		return fallback
-	return Color.from_hsv(fposmod(hues.angle() / TAU, 1.0), 0.46, 0.96)
-
-
-static func build_palette(card_tex: Texture2D, lost: bool) -> Dictionary:
+static func build_palette(lost: bool) -> Dictionary:
 	if lost:
 		return {
 			"accent": Color("d64550"),
@@ -41,12 +19,11 @@ static func build_palette(card_tex: Texture2D, lost: bool) -> Dictionary:
 			"accent_deep": Color("590d16"),
 			"aura": Color("8c1d28"),
 		}
-	var accent := extract_card_accent(card_tex)
 	return {
-		"accent": accent,
-		"accent_light": accent.lerp(Color("fff8e2"), 0.68),
-		"accent_deep": accent.darkened(0.58),
-		"aura": accent.lerp(Color("68c8ff"), 0.52),
+		"accent": Color("f6bf49"),
+		"accent_light": Color("ffefb5"),
+		"accent_deep": Color("8f500d"),
+		"aura": Color("e89020"),
 	}
 
 

@@ -141,11 +141,17 @@ func _schedule_transfer() -> void:
 		_queued = true
 		call_deferred("_transfer", _generation)
 
-func _transfer(generation: int) -> void:
+## 淘汰者、已看完结算的非房主只移交本机界面，不改变整个房间的阶段。
+func return_to_running_room() -> void:
+	if _queued or pending() or _requires_acceptance or _closed or _retired or _transferred: return
+	_queued = true
+	_transfer.call_deferred(_generation, true)
+
+func _transfer(generation: int, staying := false) -> void:
 	if generation != _generation or _closed or _retired or _transferred:
 		return
 	_queued = false
-	if not lobby_available():
+	if not staying and not lobby_available():
 		return
 	var host = _host.get_ref()
 	var session = _session.get_ref()
@@ -153,6 +159,8 @@ func _transfer(generation: int) -> void:
 		return
 	var lobby = _lobby_scene.instantiate()
 	lobby.set("session", session)
+	if staying and (session.view.get("phase") == "playing" or not session.read_match().is_empty()):
+		lobby.add_child(preload("res://scripts/net/ui/room_match_wait.gd").new())
 	_transferred = true # add_child/退出回调可重入 close，必须先移交所有权。
 	_attempt = {}
 	_detach()

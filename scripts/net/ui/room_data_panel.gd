@@ -34,6 +34,8 @@ func _ready() -> void:
 	$Margin/Content/Filter/Search.text_changed.connect(_filter)
 	$RiskConfirmation.confirmed.connect(_apply_validated)
 	$RiskConfirmation.canceled.connect(cancel)
+	$RiskConfirmation.get_cancel_button().hide()
+	$RiskConfirmation/Content/Back.pressed.connect(cancel)
 	$RiskConfirmation.add_button("查看详细报告", false, "risk_details")
 	$RiskConfirmation.custom_action.connect(_risk_details_action)
 
@@ -226,7 +228,7 @@ func _confirm_checked_content(report:Dictionary) -> void:
 	_awaiting_risk_confirmation = true
 	var has_notes := _needs_risk_confirmation(report)
 	var sim_line := _sim_summary_line(report.get("random_simulation", {}))
-	$RiskConfirmation/Report.text = _risk_text(report) if has_notes else ("所选内容检查通过。" + ("\n" + sim_line if not sim_line.is_empty() else "") + "\n要在本局使用这些内容吗？")
+	$RiskConfirmation/Content/Report.text = _risk_text(report) if has_notes else ("所选内容检查通过。" + ("\n" + sim_line if not sim_line.is_empty() else "") + "\n要在本局使用这些内容吗？")
 	status.text = "检查完成，等待房主确认。"
 	if not visible: popup_centered()
 	$RiskConfirmation.popup_centered(Vector2i(800,440))
@@ -241,7 +243,7 @@ func _sim_summary_line(sim:Variant) -> String:
 func _risk_details_action(action:StringName) -> void:
 	if action != &"risk_details": return
 	var report:Dictionary = session.server_data.get("status", {}).get("report", {}) if _server_selecting else _validation.report.get("loop_analysis", {})
-	$RiskConfirmation/Report.text = _risk_text(report, true)
+	$RiskConfirmation/Content/Report.text = _risk_text(report, true)
 
 func _risk_text(report: Dictionary, detailed:bool = false) -> String:
 	var summary:Array[String] = ["内容有效性检查已通过。以下是运行检查提示，不是数据文件损坏报告。"]
