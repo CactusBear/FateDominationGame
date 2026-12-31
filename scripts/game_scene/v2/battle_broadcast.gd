@@ -110,6 +110,9 @@ static func _show_battle_broadcast(board) -> void:
 	board._score_reveal = reveal
 	board.add_child(reveal)
 	reveal.finished.connect(Callable(board, "_finish_score_reveal"))
+	var bridge := board.get_node_or_null("BattleSfxBridge") as BattleSfxBridge
+	if bridge != null:
+		bridge.bind_battle_report(reveal.finished, board._broadcast_batch_id, view)
 	reveal.play(board._strips, board._select_scroll, board._main_area_index, details, board._broadcast_style.font(true), board._player_name, board.get_node("Top"))
 
 

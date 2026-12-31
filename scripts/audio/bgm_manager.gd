@@ -47,8 +47,6 @@ var _duck_target := 1.0
 var _duck_hold_remaining := 0.0
 var _duck_attack_sec := 0.12
 var _duck_release_sec := 0.65
-var _mute_for_reveal := false
-var _reveal_gain := 1.0
 
 
 func _ready() -> void:
@@ -153,7 +151,6 @@ func is_bgm_enabled() -> bool:
 ## 强制覆盖为某个逻辑槽位；传空字符串解除覆盖并恢复自动场景跟随。
 func set_manual_override(slot: String, force_reselect: bool = false) -> void:
 	_manual_override = slot
-	_mute_for_reveal = false
 	if slot.is_empty():
 		_refresh_scene_bgm(true)
 	else:
@@ -308,7 +305,6 @@ func _refresh_scene_bgm(force: bool) -> void:
 		return
 	var scene := get_tree().current_scene if get_tree() != null else null
 	var resolved := Resolver.resolve(scene)
-	_mute_for_reveal = bool(resolved.get("mute_for_reveal", false))
 	if resolved.get("slot") == "opening" and scene.get_meta("menu_bgm_started", false):
 		return
 	var in_match := bool(resolved.get("in_match", false))
@@ -428,7 +424,7 @@ func _begin_fade(ch: Dictionary, target_gain: float, duration: float, stop_on_ze
 
 
 func _step_channels(delta: float) -> void:
-	_step_mix(delta)
+	_step_duck(delta)
 	for ch in _channels:
 		if not ch.playing:
 			continue
@@ -533,17 +529,13 @@ func _apply_all_channel_volumes() -> void:
 		_apply_channel_volume(ch)
 
 
-func _step_mix(delta: float) -> void:
-	# 地图揭晓只压低混音，保留双轨循环；战报打开时无需重播曲头的低音量前奏。
-	var target := 0.0 if _mute_for_reveal else 1.0
-	var reveal_gain := move_toward(_reveal_gain, target, delta / _switch_fade_seconds)
+func _step_duck(delta: float) -> void:
 	if _duck_hold_remaining > 0.0:
 		_duck_hold_remaining = maxf(_duck_hold_remaining - delta, 0.0)
 		if _duck_hold_remaining <= 0.0:
 			_duck_target = 1.0
-	if reveal_gain == _reveal_gain and is_equal_approx(_duck_gain, _duck_target):
+	if is_equal_approx(_duck_gain, _duck_target):
 		return
-	_reveal_gain = reveal_gain
 	var rate := 1.0 / (_duck_attack_sec if _duck_target < _duck_gain else _duck_release_sec)
 	_duck_gain = move_toward(_duck_gain, _duck_target, delta * rate)
 	_apply_all_channel_volumes()
@@ -556,7 +548,7 @@ func _apply_channel_volume(ch: Dictionary) -> void:
 	if _muted or _master_volume <= MIN_GAIN:
 		player.volume_db = SILENCE_DB
 		return
-	var effective_gain := float(ch.gain) * _master_volume * _duck_gain * _reveal_gain
+	var effective_gain := float(ch.gain) * _master_volume * _duck_gain
 	if effective_gain <= MIN_GAIN:
 		player.volume_db = SILENCE_DB
 		return

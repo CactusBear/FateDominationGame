@@ -265,6 +265,11 @@ static func resolve_battle_verdict(view: Dictionary) -> String:
 	var any_fought := false
 	var own_won := false
 	var own_fought := false
+	# 战报按参战棋子列出胜者，分身取得的胜利也归属于控制者。
+	var own_ids := [obs]
+	for player in view.get("players", []):
+		if player.get("own", false) and player.id != obs:
+			own_ids.append(player.id)
 	for area_name in details.keys():
 		var d: Dictionary = details[area_name]
 		var players: Array = d.get("players", [])
@@ -273,10 +278,12 @@ static func resolve_battle_verdict(view: Dictionary) -> String:
 			any_fought = true
 		if not winners.is_empty():
 			any_winner = true
-		if obs >= 0 and players.has(obs):
+		if obs < 0: continue
+		for pid in own_ids:
+			if not players.has(pid): continue
 			own_fought = true
-			var gained := float(d.get("score_gained", {}).get(str(obs), 0))
-			if winners.has(obs) or gained > 0.0:
+			var gained := float(d.get("score_gained", {}).get(str(pid), 0))
+			if winners.has(pid) or gained > 0.0:
 				own_won = true
 	if obs >= 0:
 		if own_won:

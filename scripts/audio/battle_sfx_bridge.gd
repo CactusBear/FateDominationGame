@@ -109,6 +109,7 @@ func _bind_session_if_needed() -> void:
 		return
 	_unbind_session()
 	_session = current
+	_report_batch = -1
 	_reset_baseline()
 	if _session == null:
 		return
@@ -195,6 +196,22 @@ func _emit_ui_sfx(sfx_id: String, overrides: Dictionary = {}) -> void:
 		_sfx.call("play", sfx_id, overrides)
 
 
+## 正常播完和跳过共用 finished。只保存本份战报的判定，不依赖下一帧的快照或弹窗可见性。
+func bind_battle_report(finished: Signal, batch: int, view: Dictionary) -> void:
+	if _is_replay(): return # 回放由快照差分发声。
+	var verdict := Differ.resolve_battle_verdict(view)
+	if not verdict.is_empty():
+		finished.connect(_on_report_revealed.bind(batch, verdict), CONNECT_ONE_SHOT)
+
+
+func _on_report_revealed(batch: int, verdict: String) -> void:
+	if _is_replay() or batch == _report_batch or batch != _board._broadcast_batch_id: return
+	if not _board._broadcast_active or not _board._broadcast_reveal_done: return
+	_report_batch = batch
+	# 胜利曲按战报批次去重，不能让上一批的时间冷却吞掉新战报。
+	_emit_match_sfx(verdict, {"ignore_cooldown": verdict == SfxIds.BATTLE_WIN})
+
+
 # ---------------- 战板 UI 实时交互观察 ----------------
 
 func _poll_board_ui(initial: bool) -> void:
@@ -243,21 +260,14 @@ func _poll_board_ui(initial: bool) -> void:
 		if not prompt_sig.is_empty() and was_empty:
 			_emit_match_sfx(SfxIds.UI_NOTIFY)
 
-	# 地图动画播放开场铃，战报揭晓时每批只播一次本方胜负音效。
+	# 地图动画播放开场铃。战报音效由动画完成信号触发。
 	if not _board.get("_broadcast_active"):
 		_intro_batch = -1
-		_report_batch = -1
 		return
 	var batch := int(_board.get("_broadcast_batch_id"))
-	if not _board.get("_broadcast_reveal_done"):
-		if batch != _intro_batch:
-			_intro_batch = batch
-			_emit_match_sfx(SfxIds.UI_NOTIFY)
-	elif batch != _report_batch:
-		_report_batch = batch
-		var verdict := Differ.resolve_battle_verdict(_prev_view)
-		if not initial and not _is_replay():
-			_emit_match_sfx(verdict)
+	if not _board.get("_broadcast_reveal_done") and batch != _intro_batch:
+		_intro_batch = batch
+		_emit_match_sfx(SfxIds.UI_NOTIFY)
 
 
 func _read_visible_toast_text() -> String:
