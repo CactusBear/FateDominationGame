@@ -35,6 +35,7 @@ const ENTRIES: Array = [
 	{"en": "DATABASE", "cn": "数据库",
 	 "scene": "res://assets/scenes/main_menu/card_database.tscn"},
 	{"en": "SETTINGS", "cn": "设置", "open_settings": true},
+	{"en": "ABOUT", "cn": "关于", "open_about": true},
 	{"en": "QUIT", "cn": "退出游戏", "quit": true},
 ]
 
@@ -50,12 +51,12 @@ const CN_FONT := "res://assets/fonts/JiangChengJianRenHei.ttf"
 const WEIGHT_AXIS := 2003265652
 
 ## 尺寸（1920×1080 舞台）
-const NAV_RECT := Rect2(128, 460, 560, 0)
-const NAV_ITEM_HEIGHT := 100
+const NAV_RECT := Rect2(128, 444, 560, 0)
+const NAV_ITEM_HEIGHT := 86
 const NAV_BODY_X := 44
 const NAV_BODY_X_SELECTED := 66
 ## 「退出游戏」与上方功能项之间的间隔
-const QUIT_GAP := 44
+const QUIT_GAP := 36
 
 const FADE_SECONDS := 0.9
 const TOAST_SECONDS := 1.6
@@ -173,9 +174,6 @@ func _build_nav(root: Control) -> void:
 		var item := _make_nav_item(_entries[i], i)
 		nav.add_child(item)
 		_nav_items.append(item)
-		if _entries[i].get("back", false):
-			item.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 24)
-			continue
 		item.position = Vector2(NAV_RECT.position.x, y)
 		y += NAV_ITEM_HEIGHT
 
@@ -184,7 +182,7 @@ func _build_nav(root: Control) -> void:
 func _make_nav_item(entry: Dictionary, index: int) -> Control:
 	var item := Control.new()
 	item.name = "Item%d" % index
-	item.custom_minimum_size = Vector2(188 if entry.get("back", false) else NAV_RECT.size.x, NAV_ITEM_HEIGHT)
+	item.custom_minimum_size = Vector2(NAV_RECT.size.x, NAV_ITEM_HEIGHT)
 	item.size = item.custom_minimum_size
 	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -198,7 +196,7 @@ func _make_nav_item(entry: Dictionary, index: int) -> Control:
 	button.pressed.connect(_activate.bind(index))
 	item.add_child(button)
 
-	var gold_line := _line(C_GOLD, Rect2(0, 34, 0, 2))
+	var gold_line := _line(C_GOLD, Rect2(0, 30, 0, 2))
 	gold_line.name = "GoldLine"
 	item.add_child(gold_line)
 
@@ -209,16 +207,16 @@ func _make_nav_item(entry: Dictionary, index: int) -> Control:
 	body.size = Vector2(item.size.x - NAV_BODY_X_SELECTED, NAV_ITEM_HEIGHT)
 	item.add_child(body)
 
-	var cn := _label(entry["cn"], 46, C_DIM, _cn_bold, 8)
+	var cn := _label(entry["cn"], 42, C_DIM, _cn_bold, 8)
 	cn.name = "Cn"
-	cn.position = Vector2(0, 6)
-	cn.size = Vector2(body.size.x, 60)
+	cn.position = Vector2(0, 2)
+	cn.size = Vector2(body.size.x, 54)
 	cn.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	body.add_child(cn)
 
-	var en := _label(entry["en"], 16, C_DIM, _latin, 6)
+	var en := _label(entry["en"], 15, C_DIM, _latin, 6)
 	en.name = "En"
-	en.position = Vector2(2, 70)
+	en.position = Vector2(2, 58)
 	body.add_child(en)
 
 	if entry.get("planned", false):
@@ -284,6 +282,10 @@ func _activate(index: int) -> void:
 	if entry.get("open_settings", false):
 		_play_menu_sfx(SfxIds.UI_CANCEL)
 		_open_audio_settings()
+		return
+	if entry.get("open_about", false):
+		_play_menu_sfx(SfxIds.UI_CONFIRM_SFX)
+		_open_about_dialog()
 		return
 	if entry.get("resume_archive", false):
 		_play_menu_sfx(SfxIds.UI_CONFIRM_SFX)
@@ -395,6 +397,30 @@ func _open_audio_settings() -> void:
 		if is_instance_valid(self):
 			_switching = false
 	)
+
+
+func _open_about_dialog() -> void:
+	_switching = true
+	var about_script := preload("res://scripts/main_menu/about_dialog.gd")
+	var dialog: CanvasLayer = about_script.open(self)
+	if dialog == null:
+		_switching = false
+		return
+	_set_menu_foreground_visible(false)
+	dialog.closed.connect(func() -> void:
+		if is_instance_valid(self):
+			_set_menu_foreground_visible(true)
+			_switching = false
+	)
+
+
+func _set_menu_foreground_visible(show_fg: bool) -> void:
+	var target_a := 1.0 if show_fg else 0.0
+	var tw := create_tween().set_parallel(true)
+	for node_name in ["Title", "Domination", "TitleRule", "Content"]:
+		var n := get_node_or_null(node_name) as CanvasItem
+		if n != null:
+			tw.tween_property(n, "modulate:a", target_a, 0.2)
 
 
 func _play_menu_sfx(sfx_id: String) -> void:

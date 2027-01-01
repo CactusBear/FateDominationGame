@@ -7,8 +7,8 @@ extends RefCounted
 const Layers = preload("res://scripts/game_scene/v2/match_settlement_layers.gd")
 const Vfx = preload("res://scripts/game_scene/v2/command_spell_vfx.gd")
 const GhostShader := preload("res://assets/shaders/command_spell_ghost.gdshader")
-const NORMAL_CARD_FACE := preload("res://data/command_spells/normal_command_spell.png")
 const SfxIdsRef = preload("res://scripts/audio/sfx_ids.gd")
+const NORMAL_CARD_REL_PATH := "command_spells/normal_command_spell.png"
 
 const DURATION := 1.82
 const BURST_AT := 0.38
@@ -74,7 +74,7 @@ func sync(board: Control, view: Dictionary, delta: float) -> void:
 		if _card_face == null:
 			_card_face = _load_card_texture(master_image)
 		if _card_face == null:
-			_card_face = NORMAL_CARD_FACE
+			_card_face = _load_normal_card_texture()
 		_face_profile = _get_profile(_card_face)
 		for mat: ShaderMaterial in [_mat_wing_l, _mat_wing_r, _mat_emblem_big, _mat_emblem_echo, _mat_hero]:
 			mat.set_shader_parameter("bg_mode", int(_face_profile.bg_mode))
@@ -83,6 +83,7 @@ func sync(board: Control, view: Dictionary, delta: float) -> void:
 			mat.set_shader_parameter("hot_tint", _face_profile.hot_tint)
 		for node: TextureRect in [_wing_left, _wing_right, _emblem_big, _emblem_echo, _hero_card]:
 			node.texture = _card_face
+			node.visible = _card_face != null
 		_caster = board._player_name(actor).strip_edges().left(18)
 		if _caster.is_empty(): _caster = "玩家 %d" % actor
 		_fg_fx.caster = _caster
@@ -243,6 +244,18 @@ func _load_card_texture(path: String) -> Texture2D:
 	if path.is_empty() or not LoadHelper.texture_exists(path):
 		return null
 	return LoadHelper.load_texture(path)
+
+func _load_normal_card_texture() -> Texture2D:
+	var card := LoadCommandSpell.get_normal()
+	if card != null:
+		var from_card := _load_card_texture(str(card._card_img))
+		if from_card != null:
+			return from_card
+	var external_path := LoadHelper.get_data_dir().path_join(NORMAL_CARD_REL_PATH)
+	var from_ext := _load_card_texture(external_path)
+	if from_ext != null:
+		return from_ext
+	return _load_card_texture("res://data/" + NORMAL_CARD_REL_PATH)
 
 func _get_profile(tex: Texture2D) -> Dictionary:
 	var key := tex.get_rid().get_id() if tex != null else 0

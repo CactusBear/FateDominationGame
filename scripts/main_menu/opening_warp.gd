@@ -37,6 +37,8 @@ signal warped
 @export_file("*.tscn") var next_scene: String = ""
 ## 预渲染视频中真实菜单开始出现的位置；到达后提前启动菜单，片尾时无缝交接。
 @export var transition_menu_start_position := -1.0
+## 预渲染视频提前截断位置（秒，如纯白满帧处）；>= 0 时到达该位置立即停播视频并切入下一场景。
+@export var transition_cut_position := -1.0
 
 var _started := false
 var _entering := false
@@ -148,6 +150,14 @@ func start_warp() -> void:
 				v.paused = true
 		var menu_revealed := false
 		while _video_transition_active and transition_video.is_playing():
+			if transition_cut_position >= 0.0 and transition_video.stream_position >= transition_cut_position:
+				if not menu_revealed and _will_change_scene():
+					menu_revealed = true
+					BgmManager.begin_menu_reveal(next_scene)
+				_video_transition_active = false
+				transition_video.stop()
+				_complete_warp()
+				return
 			if not menu_revealed and transition_menu_start_position >= 0.0 and transition_video.stream_position >= transition_menu_start_position and _will_change_scene():
 				menu_revealed = true
 				BgmManager.begin_menu_reveal(next_scene)

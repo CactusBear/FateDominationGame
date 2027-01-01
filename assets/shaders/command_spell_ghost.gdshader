@@ -20,11 +20,10 @@ uniform float emblem_boost : hint_range(0.0, 3.0) = 0.0;
 uniform float chroma_shift : hint_range(0.0, 0.08) = 0.0;
 uniform float soft_edge : hint_range(0.0, 0.3) = 0.08;
 
-float emblem_mask(sampler2D tex_src, vec2 uv) {
+float _emblem_mask_raw(vec4 tex, vec2 uv) {
 	if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > emblem_cut_y) {
 		return 0.0;
 	}
-	vec4 tex = texture(tex_src, uv);
 	float edge_fade = smoothstep(0.0, 0.04, uv.x) * smoothstep(1.0, 0.96, uv.x)
 		* smoothstep(0.0, 0.03, uv.y);
 	if (bg_mode == 1) {
@@ -44,6 +43,8 @@ float emblem_mask(sampler2D tex_src, vec2 uv) {
 	return smoothstep(0.15, 0.52, signal) * tex.a * bottom_fade * edge_fade;
 }
 
+#define EMBLEM_MASK(uv_expr) _emblem_mask_raw(texture(TEXTURE, (uv_expr)), (uv_expr))
+
 void fragment() {
 	if (mode == 0) {
 		if (bg_mode == 2) {
@@ -61,21 +62,21 @@ void fragment() {
 		} else {
 			// 将整张矩形 UV 映射到卡图有效纹章区（保留 0..emblem_cut_y 纵横范围）
 			vec2 base_uv = vec2(UV.x, UV.y * emblem_cut_y);
-			float m_c = emblem_mask(TEXTURE, base_uv);
-			float m_l = emblem_mask(TEXTURE, base_uv + vec2(-chroma_shift, chroma_shift * 0.15));
-			float m_r = emblem_mask(TEXTURE, base_uv + vec2(chroma_shift, -chroma_shift * 0.15));
+			float m_c = EMBLEM_MASK(base_uv);
+			float m_l = EMBLEM_MASK(base_uv + vec2(-chroma_shift, chroma_shift * 0.15));
+			float m_r = EMBLEM_MASK(base_uv + vec2(chroma_shift, -chroma_shift * 0.15));
 			// 双层软外发光采样，消除硬边剪纸感
 			float px1 = 0.010 + heat * 0.006;
 			float px2 = 0.024 + heat * 0.014;
 			float glow = 0.0;
-			glow += emblem_mask(TEXTURE, base_uv + vec2(px1, 0.0));
-			glow += emblem_mask(TEXTURE, base_uv + vec2(-px1, 0.0));
-			glow += emblem_mask(TEXTURE, base_uv + vec2(0.0, px1 * emblem_cut_y));
-			glow += emblem_mask(TEXTURE, base_uv + vec2(0.0, -px1 * emblem_cut_y));
-			glow += emblem_mask(TEXTURE, base_uv + vec2(px2, px2 * emblem_cut_y)) * 0.55;
-			glow += emblem_mask(TEXTURE, base_uv + vec2(-px2, px2 * emblem_cut_y)) * 0.55;
-			glow += emblem_mask(TEXTURE, base_uv + vec2(px2, -px2 * emblem_cut_y)) * 0.55;
-			glow += emblem_mask(TEXTURE, base_uv + vec2(-px2, -px2 * emblem_cut_y)) * 0.55;
+			glow += EMBLEM_MASK(base_uv + vec2(px1, 0.0));
+			glow += EMBLEM_MASK(base_uv + vec2(-px1, 0.0));
+			glow += EMBLEM_MASK(base_uv + vec2(0.0, px1 * emblem_cut_y));
+			glow += EMBLEM_MASK(base_uv + vec2(0.0, -px1 * emblem_cut_y));
+			glow += EMBLEM_MASK(base_uv + vec2(px2, px2 * emblem_cut_y)) * 0.55;
+			glow += EMBLEM_MASK(base_uv + vec2(-px2, px2 * emblem_cut_y)) * 0.55;
+			glow += EMBLEM_MASK(base_uv + vec2(px2, -px2 * emblem_cut_y)) * 0.55;
+			glow += EMBLEM_MASK(base_uv + vec2(-px2, -px2 * emblem_cut_y)) * 0.55;
 			glow /= 6.2;
 
 			float chroma_a = max(m_l, m_r) * 0.38;
@@ -104,7 +105,7 @@ void fragment() {
 			card_ghost = mix(card_ghost, tint.rgb * (0.5 + luma * 0.85), 0.38) + tint.rgb * frame_hint;
 			COLOR = vec4(card_ghost, 0.48 * tex.a * fade_x * fade_y * alpha_mult);
 		} else {
-			float em = emblem_mask(TEXTURE, UV);
+			float em = EMBLEM_MASK(UV);
 			float text_zone_fade = (emblem_cut_y < 0.96) ? smoothstep(min(1.0, emblem_cut_y + 0.12), max(0.0, emblem_cut_y - 0.10), UV.y) : 1.0;
 			vec3 ghost_col = mix(tint.rgb * (0.5 + luma * 0.9), hot_tint.rgb, em * (0.35 + heat * 0.42));
 			ghost_col += tint.rgb * frame_hint;
@@ -125,7 +126,7 @@ void fragment() {
 		}
 		// 给暗底/透明底的纹章本身加上炽燃高亮（亮底/满版不额外叠加，保持原画质感）。
 		if (bg_mode != 2) {
-			float em = emblem_mask(TEXTURE, UV);
+			float em = EMBLEM_MASK(UV);
 			col += mix(tint.rgb, hot_tint.rgb, clamp(0.20 + heat * 0.42, 0.0, 0.72)) * em * (0.28 + emblem_boost * 0.72);
 		}
 		// 斜向金属高光扫过。

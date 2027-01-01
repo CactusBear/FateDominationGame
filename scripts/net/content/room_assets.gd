@@ -112,8 +112,18 @@ func map_tree(value, encode: bool, data_dir: String = "", files: Array = []):
 					result[key] = MapImages.references(item)
 				else:
 					result["map_image_paths"] = _map_image_paths(item)
-			elif key in ["image", "back_image", "avatar"] and item is String:
+			elif key in ["image", "back_image", "avatar", "master_command_spell_image"] and item is String:
 				result[key] = encode_path(item, data_dir, files) if encode else resolve(item)
+			elif key == "command_spell_use_images" and item is Array:
+				var mapped_images: Array = []
+				mapped_images.resize(item.size())
+				for i in item.size():
+					var img_item = item[i]
+					if img_item is String:
+						mapped_images[i] = encode_path(img_item, data_dir, files) if encode else resolve(img_item)
+					else:
+						mapped_images[i] = img_item
+				result[key] = mapped_images
 			else:
 				result[key] = map_tree(item, encode, data_dir, files)
 		return result
