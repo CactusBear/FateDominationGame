@@ -104,8 +104,10 @@ static func build_seat_grid(screen, grid: GridContainer, view: Dictionary, selec
 		grid.add_child(card)
 
 	var ai_count: int = int(view.get("settings", {}).get("ai_count", 0))
+	var can_edit: bool = self_id == owner_id and view.get("phase") == "lobby"
 	for i in range(ai_count):
-		grid.add_child(_build_ai_card(i + 1))
+		var remove_button := _ai_button(screen, "移除", ai_count - 1) if can_edit else null
+		grid.add_child(_build_ai_card(i + 1, remove_button))
 
 	var capacity: int = int(view.get("settings", {}).get("capacity", 0))
 	var occupied: int = 0
@@ -120,15 +122,27 @@ static func build_seat_grid(screen, grid: GridContainer, view: Dictionary, selec
 		empty.custom_minimum_size = Vector2(0, 74)
 		empty.add_theme_stylebox_override("panel", Style.flat_box(Color(0.025, 0.04, 0.078, 0.5), Color(Style.GOLD, 0.16), 1, 2, 16.0, 12.0))
 		var elbl := Label.new()
-		elbl.text = "空座位 · 还可加入 %d 位参战玩家" % open_slots
+		var row := HBoxContainer.new()
+		empty.add_child(row)
+		elbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		elbl.text = "空座位 · 还可加入 %d 人" % open_slots
 		elbl.add_theme_font_size_override("font_size", 15)
 		elbl.add_theme_color_override("font_color", Style.MUTED)
 		elbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		elbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		empty.add_child(elbl)
+		row.add_child(elbl)
+		if can_edit:
+			row.add_child(_ai_button(screen, "添加电脑", ai_count + 1))
 		grid.add_child(empty)
 
-static func _build_ai_card(index: int) -> PanelContainer:
+static func _ai_button(screen, caption: String, count: int) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.pressed.connect(screen._ai_changed.bind(count))
+	return button
+
+static func _build_ai_card(index: int, remove_button: Button) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.custom_minimum_size = Vector2(0, 74)
@@ -155,6 +169,8 @@ static func _build_ai_card(index: int) -> PanelContainer:
 	var st := Style.badge("已就绪", "ok")
 	st.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(st)
+	if remove_button != null:
+		row.add_child(remove_button)
 	return card
 
 static func refresh_checks(screen, list: VBoxContainer, view: Dictionary) -> Dictionary:

@@ -19,7 +19,7 @@ func _init(draft_root := "user://ai_card_authoring/drafts", sources:Dictionary =
 	store = Store.new(draft_root)
 	_sources = sources.duplicate(true)
 	# 本人放入此目录的图片按文件名登记，模型不能指定来源路径。
-	var root := ProjectSettings.globalize_path("user://ai_card_authoring/images")
+	var root := Paths.authoring_root().path_join("images")
 	if Paths.resolve(root, "probe.png") == "" or not DirAccess.dir_exists_absolute(root): return
 	for file in DirAccess.get_files_at(root):
 		if file.get_extension().to_lower() in JsonMaker.IMAGE_EXTS and not _sources.has(file) and Paths.resolve(root, file) != "":

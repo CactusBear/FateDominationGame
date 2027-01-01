@@ -10,6 +10,7 @@ const ORDER := ["触发后，谁先结算？", "被动效果满足条件会自�
 const POWER := ["威力  /  先看单牌", "从基本威力开始算单牌修正，再计地利并合计，最后处理合计威力修正与指定值。例如两张牌威力 3 和 4，地利 1，无其他变化时合计 8。"]
 const SCORE := ["战果  /  先找胜者", "有资格者比合计威力。单人通常只拿事件战果。多人争夺时，深山町通常另加 2，新都另加 3。并列胜者平分，分别向上取整。"]
 const TIE := ["终局同分 · 看深山町", Diagrams.TIE]
+const SHINTO_REVEAL_RULE := "新都事件牌通常在准备阶段暗置，前哨部署时仍盖着，行动阶段一开始就会翻开并生效。"
 const PROMPT := ["现在发动能力吗？", "先看费用和目标。「稍后」只收起提醒，想用就要在可用阶段内发动。"]
 const CLIMAX := ["高潮  /  地点受限", "例如「身处地狱之门」禁止部署或进入新都和侦察，魔术工房仅限一人部署。点左侧局势牌查看本回合的实际限制。"]
 const CUTOFF := ["淘汰 · 留意战果榜", Diagrams.CUTOFF]
@@ -58,7 +59,7 @@ static func shinto_revealed(view: Dictionary) -> String:
 			continue
 		for event in area.get("events", []):
 			if event.get("visible", false) and not event.get("concealed", true) and not str(event.get("name", "")).is_empty():
-				return "新都准备阶段暗置的事件已翻开，可查看《%s》的战果和效果。" % event.name
+				return "新都事件牌已公开。出牌前可查看《%s》的战果和效果。" % event.name
 	return ""
 
 static func stakes(view: Dictionary) -> String:
@@ -87,7 +88,7 @@ static func phase_end(view: Dictionary, _effects: Array) -> Array:
 			else:
 				tip += "翻开局势牌后，右上绿阵会标示每人回复的魔力量。"
 			tip += "回复受个人上限与效果影响。正文写着本回合生效的规则。"
-			tip += "\n" + magic_status(me) + "新都事件在准备阶段暗置，行动阶段开始翻开。"
+			tip = SHINTO_REVEAL_RULE + "\n" + tip + magic_status(me)
 			if not stakes(view).is_empty():
 				tip += "\n" + stakes(view)
 		"outpost":

@@ -54,11 +54,16 @@ func start(session:RefCounted, name:String, settings:Dictionary, host_mode:Strin
 	_session = weakref(session)
 	session.authority_host_mode = host_mode
 	gateway.manager.authority_host_mode = host_mode
+	# 源码运行要先解析项目脚本，繁忙时可能在数据组装期间触及默认的 30 秒上限。
+	if host_mode == "lan" and OS.has_feature("editor"):
+		gateway.manager.startup_seconds = maxf(gateway.manager.startup_seconds, 60.0)
 	gateway.manager.storage_root = storage_root # 本机调用方指定隔离目录，不接受网络 args。
 
 	var result:Error = gateway.transport.listen(port, bind_address) if host_mode == "lan" else gateway.transport.attach_peer(peer)
 	if result != OK:
 		error = "房主直连监听失败：" + error_string(result)
+		if host_mode == "lan":
+			error = "无法监听局域网端口 %d，请检查网卡地址或改用空闲端口（%s）" % [port, error_string(result)]
 		return result
 	var authenticated_settings:Dictionary = settings.duplicate(true)
 	authenticated_settings["_gateway_identity_required"] = true

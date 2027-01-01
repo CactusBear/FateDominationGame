@@ -18,6 +18,28 @@ static func source_cards(view: Dictionary, observer: int) -> Array[Dictionary]:
 	return cards
 
 
+## 待答可能早于卷轴绑定，按本人视图中的牌面声明识别效果。
+static func declared_card_effect_ids(view: Dictionary, observer: int, spells_only: bool) -> Array:
+	var declared: Array = []
+	for player in view.get("players", []):
+		if player.get("id") != observer:
+			continue
+		var cards: Array = player.get("command_spells", [])
+		if not spells_only:
+			cards = cards.duplicate()
+			for entry in player.get("held_cards", []):
+				cards.append(entry.card)
+			cards.append_array(player.get("played_cards", []))
+			for entry in player.get("zone_hand_entries", []):
+				cards.append(entry.card)
+		for card in cards:
+			for id in card.get("effects", []):
+				if id is int and id > 0 and not declared.has(id):
+					declared.append(id)
+		break
+	return declared
+
+
 static func activation_ids(view: Dictionary, actions: Dictionary, observer: int) -> Array:
 	return _source_effects(source_cards(view, observer), actions).keys()
 

@@ -1,6 +1,6 @@
 extends Control
 
-## 卡牌编辑器总门面：持有 json_maker.tscn 场景节点与核心状态，并将具体职责委托给 json_maker/ui/*.gd。
+## 卡牌编辑器门面，具体功能见 json_maker/ui/。
 
 const Maker := preload("res://json_maker/json_maker.gd")
 const Codec := preload("res://json_maker/json_codec.gd")
@@ -187,10 +187,13 @@ func _ready() -> void:
 	card_wizard = JsonMakerCardWizard.new(self)
 	tutorial_runner = JsonMakerTutorialRunner.new(self)
 	ai_prompt_host = AiPromptPanel.attach(self)
+	preload("res://json_maker/ui/ai_mcp_guide_panel.gd").attach(self)
 	_setup_scene()
 	preload("res://json_maker/ui/map_editor.gd").attach(self)
 	preload("res://json_maker/ui/ruleset_editor.gd").attach(self)
 	preload("res://json_maker/ui/mode_editor.gd").attach(self)
+	var bar := %TutorialButton.get_parent()
+	bar.move_child(bar.get_node("MainMenuButton"), -1)
 	history_layout.load_layout()
 	if kind_button.item_count > 0:
 		kind_button.select(0)
@@ -218,6 +221,7 @@ func _setup_scene() -> void:
 func _input(event:InputEvent) -> void:
 	if not $VBoxContainer.visible: return
 	if ai_prompt_host != null and ai_prompt_host.visible: return
+	if has_node("AiMcpGuideHost") and $AiMcpGuideHost.visible: return
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo: return
 	if not (event.ctrl_pressed or event.meta_pressed) or save_dialog.visible or is_instance_valid(image_picker) or zip_dialog.visible: return
 	match event.keycode:

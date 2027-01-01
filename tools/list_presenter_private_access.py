@@ -18,7 +18,7 @@ PRESENTER = "scripts/net/ui/v2_view_presenter.gd"
 BOARD = "scripts/game_scene/battle_board_v2.gd"
 # §2.4 原口径：presenter 拆分前的字节，保留为对比基线，不当作当前数字。
 PLAN_BASELINE = {"members": 75, "references": 177,
-                 "source": "docs/refactoring-plan.md §2.4"}
+                 "source": "presenter 拆分前基线（原重构计划 §2.4）"}
 from _presenter_access_review import BOUNDARIES, CATEGORIES, RETIRED, REVIEW
 
 def mask_noncode(text: str) -> str:

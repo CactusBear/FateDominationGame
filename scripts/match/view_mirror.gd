@@ -7,8 +7,8 @@ const Validators = preload("res://scripts/match/view_mirror_validators.gd")
 var error: String = ""
 var _view: Dictionary = {}
 var _observer: int = -1
-const ROOT := ["v", "seq", "observer", "round", "phase", "current_player", "game_over", "players", "areas", "map_images", "situation", "situation_magic", "public_log", "command_spell_uses", "event_discard", "event_discard_by_source", "situation_discard", "battle_result", "state", "notifications", "battle_broadcast"]
-const PLAYER := ["id", "controller", "player_name", "avatar", "own", "magic", "magic_limit", "score", "lives", "power", "power_breakdown", "total_power", "order", "command_spell_count", "command_spells", "special_command_spells", "is_out", "is_battle", "is_victory", "master", "servant", "servant_present", "servant_class", "servant_released", "servant_release_active", "deck_count", "hand_count", "hand_cards", "discard", "buffs", "out_of_game_cards", "zone_hand_entries", "played_cards", "residue_cards", "master_skills", "servant_skills", "held_cards", "location"]
+const ROOT := ["v", "seq", "observer", "round", "phase", "current_player", "game_over", "players", "areas", "map_images", "situation", "situation_magic", "public_log", "command_spell_uses", "command_spell_use_images", "event_discard", "event_discard_by_source", "situation_discard", "battle_result", "state", "notifications", "battle_broadcast"]
+const PLAYER := ["id", "controller", "player_name", "avatar", "master_command_spell_image", "own", "magic", "magic_limit", "score", "lives", "power", "power_breakdown", "total_power", "order", "command_spell_count", "command_spells", "special_command_spells", "is_out", "is_battle", "is_victory", "master", "servant", "servant_present", "servant_class", "servant_released", "servant_release_active", "deck_count", "hand_count", "hand_cards", "discard", "buffs", "out_of_game_cards", "zone_hand_entries", "played_cards", "residue_cards", "master_skills", "servant_skills", "held_cards", "location"]
 const IDENTITY_FIELDS := ["name", "image", "visible", "concealed", "zoom_kind", "description", "id", "back_image"]
 const ROOT_TYPES := {"v": TYPE_INT, "seq": TYPE_INT, "observer": TYPE_INT, "round": TYPE_INT, "phase": TYPE_STRING, "current_player": TYPE_INT, "game_over": TYPE_BOOL, "players": TYPE_ARRAY, "areas": TYPE_ARRAY, "situation": TYPE_DICTIONARY}
 const PLAYER_TYPES := {"id": TYPE_INT, "controller": TYPE_INT, "player_name": TYPE_STRING, "avatar": TYPE_STRING, "own": TYPE_BOOL, "is_out": TYPE_BOOL, "is_battle": TYPE_BOOL, "is_victory": TYPE_BOOL, "servant_class": TYPE_STRING, "deck_count": TYPE_INT, "hand_count": TYPE_INT, "location": TYPE_INT}
@@ -101,6 +101,8 @@ func accept(view: Dictionary) -> bool:
 			return reject("从者占位视图无效")
 		if not _cards(player.get("special_command_spells", [])):
 			return reject("特殊令咒视图无效")
+		if not player.get("master_command_spell_image", "") is String:
+			return reject("御主令咒卡图无效")
 		if not _zone_entries(player.get("zone_hand_entries", []), own, history_private):
 			return reject("技能附带物视图无效")
 		for key in ["magic", "magic_limit", "score", "lives", "power", "order", "command_spell_count"]:
@@ -161,6 +163,10 @@ func accept(view: Dictionary) -> bool:
 	var uses = view.get("command_spell_uses", [])
 	if not uses is Array or uses.any(func(actor): return not actor is int or not player_ids.has(actor)):
 		return reject("令咒使用者无效")
+	if view.has("command_spell_use_images"):
+		var use_images = view.command_spell_use_images
+		if not use_images is Array or use_images.size() != uses.size() or use_images.any(func(item): return not item is String):
+			return reject("令咒卡面列表无效")
 	if not _broadcast(view.get("battle_broadcast"), player_ids):
 		return reject("播报确认投影无效")
 	var map_ids: Array = []

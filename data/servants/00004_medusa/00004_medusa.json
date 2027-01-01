@@ -907,8 +907,8 @@
 		"ignore_limit": false,
 		"effects": [
 		  {
-			"effect_name": "petrification_defeat_if_no_magic_attack",
-			"shown_effect_name": "【真名解放】行动阶段：在战斗阶段开始前，若与你进行战斗的对手本回合没有打出/加入魔术属性攻击，则其【败北】",
+			"effect_name": "petrification_defeat_if_no_special_attack",
+			"shown_effect_name": "【真名解放】行动阶段：在战斗阶段开始前，若与你进行战斗的对手本回合没有打出/加入特殊属性攻击，则其【败北】",
 			"time_points": [
               "self_action_phase"
 			],
@@ -924,7 +924,7 @@
 			"funcs": [],
 			"options": [
 			  {
-				"shown_option_name": "在战斗阶段开始前，未打出/加入魔术属性攻击的交战对手【败北】",
+				"shown_option_name": "在战斗阶段开始前，未打出/加入特殊属性攻击的交战对手【败北】",
 				"activation_requirements": [
 				  {
 					"message": "当前不在战场，无法发动",
@@ -942,7 +942,7 @@
 					"func_name": "schedule_effect_on_time_point",
 					"parameters": [
 					  [
-                        "self_battle_phase_start"
+                        "action_phase_end"
 					  ],
 					  [
 						{"func_name": "get_location_map_area", "parameters": [], "var_index": 10},
@@ -982,7 +982,7 @@
 							  {"func_name": "store_value", "parameters": [null], "var_index": 7},
 							  {"func_name": "log_field_values", "parameters": [{"actor": {"self_var": 7}, "tags": ["play", "add_to_attack"], "data": {"concealed": false}}, 0, "object"], "var_index": 8},
 							  {"func_name": "merge_arrays", "parameters": [{"self_var": 6}, {"self_var": 8}], "var_index": 9},
-							  {"func_name": "get_cards_by_attributes_fr_arr", "parameters": [["magic"], {"self_var": 9}], "var_index": 2},
+							  {"func_name": "get_cards_by_attributes_fr_arr", "parameters": [["special"], {"self_var": 9}], "var_index": 2},
 							  {
 								"func_name": "array_length",
 								"parameters": [

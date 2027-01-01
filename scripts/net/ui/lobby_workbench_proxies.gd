@@ -108,44 +108,6 @@ static func bind_proxies(screen, ui) -> void:
 				real_spec.button_pressed = p2p_spec.button_pressed
 			screen._join()
 		)
-	var lan_ip := screen.get_node_or_null("%LanAddressInput") as LineEdit
-	var lan_port := screen.get_node_or_null("%LanPortInput") as SpinBox
-	var real_addr := screen.get_node_or_null("%Connection/Address") as LineEdit
-	var real_port := screen.get_node_or_null("%Connection/Port") as SpinBox
-	if lan_ip != null and real_addr != null:
-		lan_ip.text = real_addr.text
-		lan_ip.text_changed.connect(func(v: String):
-			if real_addr.text != v:
-				real_addr.text = v
-		)
-	if lan_port != null and real_port != null:
-		lan_port.value = real_port.value
-		lan_port.value_changed.connect(func(v: float):
-			if real_port.value != v:
-				real_port.value = v
-		)
-	var srv_addr := screen.get_node_or_null("%Address") as LineEdit
-	var srv_port := screen.get_node_or_null("%Port") as SpinBox
-	if srv_addr != null and real_addr != null:
-		srv_addr.text = real_addr.text
-		srv_addr.text_changed.connect(func(v: String):
-			if real_addr.text != v:
-				real_addr.text = v
-		)
-		real_addr.text_changed.connect(func(v: String):
-			if srv_addr.text != v:
-				srv_addr.text = v
-		)
-	if srv_port != null and real_port != null:
-		srv_port.value = real_port.value
-		srv_port.value_changed.connect(func(v: float):
-			if real_port.value != v:
-				real_port.value = v
-		)
-		real_port.value_changed.connect(func(v: float):
-			if srv_port.value != v:
-				srv_port.value = v
-		)
 	var lan_bind_proxy := screen.get_node_or_null("%LanBindProxy") as LineEdit
 	var real_bind := screen.get_node_or_null("%Settings/BindAddress") as LineEdit
 	if lan_bind_proxy != null and real_bind != null:
@@ -157,13 +119,7 @@ static func bind_proxies(screen, ui) -> void:
 	var adv_addr := screen.get_node_or_null("%ServerAddressToggle") as Button
 	var srv_manual := screen.get_node_or_null("%ServerManualAddressRow") as Control
 	if adv_addr != null and srv_manual != null:
-		adv_addr.pressed.connect(func():
-			if srv_addr != null and real_addr != null:
-				srv_addr.text = real_addr.text
-			if srv_port != null and real_port != null:
-				srv_port.value = real_port.value
-			srv_manual.visible = not srv_manual.visible
-		)
+		adv_addr.pressed.connect(func(): srv_manual.visible = not srv_manual.visible)
 	var resume_ritual := screen.get_node_or_null("%SelectionResumeButton") as Button
 	if resume_ritual != null:
 		resume_ritual.pressed.connect(func():

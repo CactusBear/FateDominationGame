@@ -1,4 +1,6 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://scripts/net/ui/lan_room_browser.gd" id="8_lan"]
 
 [ext_resource type="Script" path="res://scripts/net/ui/lobby_screen.gd" id="1"]
 [ext_resource type="PackedScene" path="res://assets/scenes/main_menu/room_data_panel.tscn" id="2"]
@@ -168,6 +170,14 @@ custom_minimum_size = Vector2(118, 38)
 theme_type_variation = &"LobbyDanger"
 text = "离开房间"
 
+[node name="RoomNavigation" type="Button" parent="Margin/Content/TopBar/Row"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(118, 38)
+theme_type_variation = &"LobbyGhost"
+text = "返回大厅"
+
 [node name="BackToMainMenu" type="Button" parent="Margin/Content/TopBar/Row"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -309,7 +319,7 @@ layout_mode = 2
 theme_type_variation = &"LobbyHelp"
 theme_override_font_sizes/font_size = 12
 text = "直连流量不经中转\n手动邀请在高级选项"
-autowrap_mode = 2
+autowrap_mode = 3
 
 [node name="CenterMargin" type="MarginContainer" parent="Margin/Content/MainArea/HallView"]
 layout_mode = 2
@@ -390,7 +400,7 @@ unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
-autowrap_mode = 2
+autowrap_mode = 3
 max_lines_visible = 2
 
 [node name="ServerBrowserCard" type="PanelContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane"]
@@ -404,6 +414,7 @@ layout_mode = 2
 size_flags_vertical = 3
 
 [node name="ServerDirectCodeCard" type="PanelContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeServerPane"]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_styles/panel = SubResource("SideCard")
 
@@ -464,7 +475,7 @@ text = "通过房间码 / 邀请直连"
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
 text = "输入朋友的短房间码或粘贴完整邀请即可加入，对局流量只走玩家直连。"
-autowrap_mode = 2
+autowrap_mode = 3
 
 [node name="SvcRow" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeSignalPane/SignalJoinCard/Box"]
 layout_mode = 2
@@ -519,10 +530,38 @@ theme_type_variation = &"LobbyPrimary"
 text = "加入房间"
 
 [node name="ModeLanPane" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack"]
+script = ExtResource("8_lan")
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_override_constants/separation = 14
+
+[node name="Rooms" type="PanelContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Box" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/Rooms"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Header" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/Rooms/Box"]
+layout_mode = 2
+
+[node name="Summary" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/Rooms/Box/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 20
+autowrap_mode = 3
+text = "局域网房间"
+
+[node name="Refresh" type="Button" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/Rooms/Box/Header"]
+layout_mode = 2
+text = "刷新房间"
+
+[node name="Rows" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/Rooms/Box"]
+layout_mode = 2
+theme_override_constants/separation = 8
 
 [node name="LanJoinCard" type="PanelContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane"]
 layout_mode = 2
@@ -536,13 +575,13 @@ theme_override_constants/separation = 12
 layout_mode = 2
 theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
 theme_override_font_sizes/font_size = 20
-text = "加入局域网房间"
+text = "手动加入"
 
 [node name="Desc" type="Label" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard/Box"]
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
 text = "填写房主电脑的局域网 IP 和端口即可加入。开放网卡等网络参数在左侧「高级选项」中调整。"
-autowrap_mode = 2
+autowrap_mode = 3
 
 [node name="AddrRow" type="HBoxContainer" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeLanPane/LanJoinCard/Box"]
 layout_mode = 2
@@ -607,7 +646,7 @@ text = "手动邀请直连（高级）"
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
 text = "房主先在邀请面板生成邀请码；客机粘贴邀请码加入，把应答码回传房主导入后才能入座。对局流量只走直连。"
-autowrap_mode = 2
+autowrap_mode = 3
 
 [node name="P2pJoinProxy" type="TextEdit" parent="Margin/Content/MainArea/HallView/CenterMargin/CenterScroll/CenterStack/ModeP2pPane/P2pCard/Box"]
 unique_name_in_owner = true
@@ -649,7 +688,21 @@ theme_override_constants/margin_top = 18
 theme_override_constants/margin_right = 96
 theme_override_constants/margin_bottom = 18
 
+[node name="RetainedRoom" type="PanelContainer" parent="Margin/Content/MainArea/HallView/RightMargin"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 0
+theme_override_styles/panel = SubResource("SideCard")
+
+[node name="Summary" type="Label" parent="Margin/Content/MainArea/HallView/RightMargin/RetainedRoom"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.831, 0.573, 1)
+theme_override_font_sizes/font_size = 17
+autowrap_mode = 3
+
 [node name="QuickHostCard" type="PanelContainer" parent="Margin/Content/MainArea/HallView/RightMargin"]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 0
 theme_override_styles/panel = SubResource("SideCard")
@@ -686,8 +739,8 @@ unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
-text = "将在本机启动局域网权威进程，默认监听高级选项中的端口。"
-autowrap_mode = 2
+text = "左侧端口占用时，自动分配空闲端口。"
+autowrap_mode = 3
 
 [node name="QuickP2pHint" type="Label" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
 unique_name_in_owner = true
@@ -695,7 +748,7 @@ visible = false
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
 text = "创建后在此页打开「邀请 / 应答面板」生成邀请码；导入应答码后等待客机入座。"
-autowrap_mode = 2
+autowrap_mode = 3
 
 [node name="Settings" type="VBoxContainer" parent="Margin/Content/MainArea/HallView/RightMargin/QuickHostCard/Stack"]
 unique_name_in_owner = true
@@ -763,8 +816,8 @@ disabled = true
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
 theme_override_font_sizes/font_size = 12
-text = "进入房间后，可在右侧「高级选项」设置房间密码、规则步数与试运行限制。"
-autowrap_mode = 2
+text = "进房后可在「高级选项」设置密码、规则步数和试运行限制。"
+autowrap_mode = 3
 
 [node name="RoomView" type="HBoxContainer" parent="Margin/Content/MainArea"]
 unique_name_in_owner = true
@@ -978,7 +1031,7 @@ layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.975, 0.92, 1)
 theme_override_font_sizes/font_size = 15
 text = "正在核对开局条件…"
-autowrap_mode = 2
+autowrap_mode = 3
 
 [node name="BlockerAction" type="Button" parent="Margin/Content/MainArea/RoomView/RoomSideMargin/RoomSideScroll/SideStack/BlockerCard/Box"]
 unique_name_in_owner = true
@@ -1100,16 +1153,6 @@ layout_mode = 0
 layout_mode = 2
 text = "玩家"
 
-[node name="Address" type="LineEdit" parent="CompatHidden/Connection"]
-layout_mode = 2
-text = "127.0.0.1"
-
-[node name="Port" type="SpinBox" parent="CompatHidden/Connection"]
-layout_mode = 2
-min_value = 1.0
-max_value = 65535.0
-value = 24680.0
-
 [node name="Host" type="Button" parent="CompatHidden/Connection"]
 layout_mode = 2
 text = "创建服务器房间"
@@ -1226,7 +1269,7 @@ text = "保存用户名"
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
 text = "最多32字符，区分大小写，只允许英文字母、下划线和数字，不能以数字开头"
-autowrap_mode = 2
+autowrap_mode = 3
 
 [node name="Footer" type="HBoxContainer" parent="IdentityDialog/Margin/Box"]
 layout_mode = 2
@@ -1359,7 +1402,7 @@ text = "保存计算设置"
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
 text = "计算过久时尝试暂停并提示处理。不能保证中断所有异常效果，填 0 表示不限。"
-autowrap_mode = 2
+autowrap_mode = 3
 
 [node name="SimSection" type="PanelContainer" parent="AdvancedDialog/Margin/VBox/Scroll/Sections"]
 layout_mode = 2
@@ -1418,7 +1461,7 @@ text = "直连与邀请参数"
 [node name="Help" type="Label" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P"]
 layout_mode = 2
 theme_type_variation = &"LobbyHelp"
-autowrap_mode = 2
+autowrap_mode = 3
 text = "房主发送邀请码，客机回传应答码。每位客机使用独立邀请码，对局流量只走直连。"
 
 [node name="STUN" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P"]
@@ -1432,7 +1475,7 @@ theme_override_constants/separation = 8
 [node name="Server" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P/Signaling"]
 layout_mode = 2
 size_flags_horizontal = 3
-placeholder_text = "ws://联机服务地址:端口"
+placeholder_text = "信令地址，如 127.0.0.1 或 192.168.1.8:24680"
 
 [node name="Room" type="LineEdit" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedP2pSection/P2P/Signaling"]
 layout_mode = 2
@@ -1485,7 +1528,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"LobbyHelp"
 text = "无联机服务时可切换为手动交换邀请码/应答码的直连模式。"
-autowrap_mode = 2
+autowrap_mode = 3
 
 [node name="OpenManualP2p" type="Button" parent="AdvancedDialog/Margin/VBox/Scroll/Sections/AdvancedManualP2pSection/Row"]
 unique_name_in_owner = true

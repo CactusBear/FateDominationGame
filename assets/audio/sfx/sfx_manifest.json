@@ -812,23 +812,28 @@
       "bus": "SFX_Combat",
       "priority": "P0",
       "trigger": "御主消耗令咒发动强制指令",
-      "source": "Stable Audio 3 (已验通过)",
-      "license": "AI 自产无版权争议",
-      "source_id": "sa3_seed_2026124685",
-      "source_title": "Deep cinematic dark fantasy ritual ignition, sudden ...",
-      "source_url": "",
-      "duration_sec": 1.19,
+      "source": "Mixkit",
+      "license": "Mixkit Free (可商用免署名)",
+      "source_id": "mixkit_1347",
+      "source_title": "Fireball spell",
+      "source_url": "https://mixkit.co/free-sound-effects/spell/",
+      "duration_sec": 1.87,
       "sample_rate": 44100,
       "channels": 2,
       "peak_db": -1.0,
-      "mean_db": -12.8,
-      "edits": null,
+      "mean_db": -14.2,
+      "edits": {
+        "trim_start_sec": 0.692,
+        "trim_end_sec": 2.56,
+        "fade_in_sec": 0.003,
+        "fade_out_sec": 0.14
+      },
       "status": "final",
       "playback": {
         "cooldown_ms": 200,
         "max_polyphony": 1,
-        "duck_bgm_db": -4.0,
-        "duck_hold_sec": 1.0
+        "duck_bgm_db": -5.0,
+        "duck_hold_sec": 1.6
       }
     },
     {

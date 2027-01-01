@@ -4,9 +4,9 @@ const Paths = preload("res://scripts/ai_card/resource_paths.gd")
 const Catalog = preload("res://scripts/ai_card/catalog.gd")
 const Journal = preload("res://scripts/ai_card/transaction_journal.gd")
 
-const ROOT := "user://ai_card_authoring"
-var _lock := ProjectSettings.globalize_path(ROOT + "/publish.lock")
-var _records := ProjectSettings.globalize_path(ROOT + ("/transactions" if Catalog.isolated() else "/transactions-live"))
+var _root := Paths.authoring_root()
+var _lock := _root.path_join("publish.lock")
+var _records := _root.path_join("transactions" if Catalog.isolated() else "transactions-live")
 
 func _directory(request_id: String) -> String:
 	return _records.path_join(request_id.sha256_text())
@@ -39,6 +39,12 @@ func recover() -> Dictionary:
 	return _exclusive("", "", Callable())
 
 func _exclusive(request_id: String, fingerprint: String, recheck: Callable) -> Dictionary:
+	# 锁是目录。用其下的文件路径检查，已存在的锁交给 _acquire 判断持有者。
+	if not _safe(_lock.path_join("probe")):
+		var link := _first_link(_lock)
+		if not link.is_empty():
+			return _fail("unsafe_path", "发布锁路径经过目录联接/符号链接：%s。AI 制卡安全检查禁止写入经过链接的目录，请先改用真实目录。" % link)
+		return _fail("unsafe_path", "发布锁路径安全检查未通过：%s" % _lock)
 	var owner := _acquire()
 	if owner.is_empty():
 		return _fail("write_conflict", "卡库正在发布，请稍后重试")
@@ -211,6 +217,20 @@ func _copy(source: String, dest: String, digest: String) -> bool:
 
 func _safe(path: String) -> bool:
 	return not path.is_empty() and Paths.resolve(path.get_base_dir(), path.get_file()) == path
+
+func _first_link(path: String) -> String:
+	var norm := path.replace("\\", "/")
+	var drive := "/" if norm.begins_with("/") and not norm.begins_with("//") else (norm.left(3) if norm.length() >= 3 and norm.substr(1, 2) == ":/" else "")
+	if drive.is_empty(): return ""
+	var parent := drive
+	for part in norm.trim_prefix(drive).split("/"):
+		if part.is_empty(): continue
+		var dir := DirAccess.open(parent)
+		if dir == null: return ""
+		parent = parent.path_join(part)
+		if dir.is_link(part): return parent
+		if not dir.dir_exists(part): return ""
+	return ""
 
 func _matches(path: String, digest: String) -> bool:
 	return _safe(path) and not digest.is_empty() and FileAccess.file_exists(path) and FileAccess.get_sha256(path) == digest

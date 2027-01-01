@@ -124,8 +124,11 @@ func _build_column_header() -> Control:
 		row.add_child(lbl)
 	return panel
 
-func sync_visibility(server_mode: bool, in_room: bool) -> void:
-	var should_show: bool = server_mode and not in_room
+func sync_visibility(server_mode: bool, in_room: bool, browsing: bool = false) -> void:
+	var should_show: bool = server_mode and (not in_room or browsing)
+	if _join_btn.visible == browsing:
+		_join_btn.visible = not browsing
+		if should_show: _rebuild_list()
 	var became_visible: bool = should_show and not visible
 	visible = should_show
 	if not should_show:
@@ -269,7 +272,7 @@ func _rebuild_list() -> void:
 	if not still_present:
 		_selected_code = ""
 		_selected_failed = false
-		if matched_items.size() == 1:
+		if _join_btn.visible and matched_items.size() == 1:
 			var only: Dictionary = matched_items[0]
 			_selected_code = str(only.get("code", only.get("id", ""))).strip_edges()
 			_selected_failed = bool(only.get("failed", false))
@@ -282,18 +285,18 @@ func _rebuild_list() -> void:
 	_join_btn.disabled = _selected_code.is_empty() or _selected_failed
 	if _rooms.is_empty():
 		var empty := Label.new()
-		empty.text = "当前服务器暂无公开房间。可在右侧直接「创建服务器房间」。"
+		empty.text = "当前服务器暂无公开房间。"
 		empty.add_theme_font_size_override("font_size", 15)
 		empty.add_theme_color_override("font_color", Style.MUTED)
 		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty.custom_minimum_size = Vector2(0, 88)
 		empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_rows.add_child(empty)
-		_hint_label.text = "暂无房间：右侧创建新房间，或稍后点击「刷新」。"
+		_hint_label.text = "暂无房间，稍后点击「刷新」。"
 	elif shown == 0:
 		_hint_label.text = "没有匹配「%s」的房间（共 %d 个）。" % [_search_input.text.strip_edges(), _rooms.size()]
 	else:
-		_hint_label.text = "共 %d 个房间：单击选中填入房间码，双击直接加入。" % shown
+		_hint_label.text = ("共 %d 个房间，当前仅可浏览。" if not _join_btn.visible else "共 %d 个房间：单击选中填入房间码，双击直接加入。") % shown
 
 func _build_room_row(item: Dictionary) -> PanelContainer:
 	var code: String = str(item.get("code", "")).strip_edges()
@@ -314,9 +317,10 @@ func _build_room_row(item: Dictionary) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.custom_minimum_size = Vector2(0, 62)
-	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	if _join_btn.visible: card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	card.add_theme_stylebox_override("panel", Style.card_style(code == _selected_code, failed))
 	card.gui_input.connect(func(ev: InputEvent):
+		if not _join_btn.visible: return
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			_selected_code = code
 			_selected_failed = failed

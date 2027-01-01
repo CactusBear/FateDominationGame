@@ -22,8 +22,10 @@ static func resolve(current_scene: Node) -> Dictionary:
 	var file_name := String(current_scene.scene_file_path).get_file()
 	if file_name == SCENE_OPENING or current_scene.name == "OpeningBackground":
 		return {"slot": "opening", "in_match": false, "match_key": 0}
-	if file_name == SCENE_MAIN_MENU or file_name == SCENE_EDITOR:
+	if file_name == SCENE_MAIN_MENU:
 		return {"slot": "main_menu", "in_match": false, "match_key": 0}
+	if file_name == SCENE_EDITOR:
+		return {"slot": "", "in_match": false, "match_key": 0, "fade_out": true}
 	if file_name == SCENE_SELECTION:
 		return {"slot": "selection", "in_match": false, "match_key": 0}
 	if file_name == SCENE_LOBBY:

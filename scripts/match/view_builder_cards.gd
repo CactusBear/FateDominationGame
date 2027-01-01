@@ -191,3 +191,37 @@ static func public_description(object) -> String:
 			if not rel_desc.is_empty():
 				lines.append(rel_desc)
 	return "\n".join(lines)
+
+## 仅透传已识别、公开可见且自带独立卡图的特殊令咒卡面；普通令咒或未配图时留空，由客户端回退御主卡图。
+static func special_spell_image(ids, entry: Dictionary, actor: int) -> String:
+	var obj = entry.get("object")
+	if not (obj is BaseEffect):
+		return ""
+	var spell_card = obj.get_from()
+	if not (spell_card is BaseCard) or spell_card._name == LoadCommandSpell.NORMAL_NAME:
+		return ""
+	var pdata: Dictionary = GameDataManager.find_player_data(actor)
+	var in_pool: bool = LoadCommandSpell.get_command_spell(spell_card._name) != null
+	var in_owner_spells: bool = (pdata.get("out_of_game", {}).get("command_spell", []) as Array).has(spell_card)
+	if not in_pool and not in_owner_spells:
+		return ""
+	var img := str(spell_card._card_img)
+	if img.is_empty() or not bool(card_view(ids, spell_card, false).get("visible", false)):
+		return ""
+	return img
+
+## BUFF 只展示获准公开的来源；未解放从者的状态不暴露名称或图片。
+static func buff_views(ids, source: Array, own: bool) -> Array:
+	var result: Array = []
+	for buff in source:
+		if not buff is BaseBuff or (not own and not publicly_identifiable(buff)):
+			continue
+		var detail: Dictionary = identity(ids, buff, "_buff_img", own)
+		if own:
+			# 与单人 BUFF 完整说明一致；只有所属方允许读取关联效果与层数。
+			detail["description"] = CardDescFormatter.token_desc(buff)
+		var entry := {"card": detail, "active": bool(buff._is_active)}
+		if buff is DefeatBuff:
+			entry["defeat"] = true
+		result.append(entry)
+	return result

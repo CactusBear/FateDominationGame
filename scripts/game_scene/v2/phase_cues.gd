@@ -204,7 +204,13 @@ func sync(view: Dictionary, actions: Dictionary, available: bool) -> void:
 	_required_spell = actions.get("requires_spell", false)
 	var actor: int = int(view.get("current_player", -1))
 	visible = available and actor >= 0 and actor == int(view.get("observer", -1)) and not bool(view.get("game_over", false)) \
-		and bool(actions.get("regular_play_completed", false)) and bool(actions.get("can_end", false)) and actions.get("effects", []).is_empty()
+		and bool(actions.get("regular_play_completed", false)) and bool(actions.get("can_end", false))
+	if visible and not actions.get("effects", []).is_empty():
+		var spell_effect_ids := preload("res://scripts/game_scene/v2/effect_affordances.gd").declared_card_effect_ids(view, actor, true)
+		for effect in actions.effects:
+			if not spell_effect_ids.has(effect.get("id")):
+				visible = false
+				break
 	set_process(visible or _time_urgent)
 	if not visible:
 		return

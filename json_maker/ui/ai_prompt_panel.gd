@@ -23,6 +23,7 @@ var _request := TextEdit.new()
 var _prompt := TextEdit.new()
 var _response := TextEdit.new()
 var _report := TextEdit.new()
+var _clarify := preload("res://json_maker/ui/ai_prompt_clarification.gd").new()
 var _id := LineEdit.new()
 var _apply_button:Button
 var _undo_button:Button
@@ -39,6 +40,7 @@ static func attach(editor) -> Window:
 	Authoring.Catalog.configure_library(editor.maker)
 	var recovery := Review.Transaction.new().recover()
 	var toggle := Button.new()
+	toggle.name = "AiPromptButton"
 	toggle.text = "AI 提示词制卡"
 	toggle.tooltip_text = "用 AI 制作卡牌、地图、规则集或对局模式"
 	editor.get_node("%TutorialButton").get_parent().add_child(toggle)
@@ -59,18 +61,17 @@ static func attach(editor) -> Window:
 	scroll.add_child(margin)
 	toggle.pressed.connect(func():
 		if not recovery.ok:
-			var retry := Review.Transaction.new().recover()
-			if not retry.ok:
-				OS.alert(retry.message, "制卡发布恢复")
-				return
-			recovery.ok = true
-			editor.files = editor.maker.list_files(editor.kind_id)
-			editor.widgets.fill_file_list()
+			recovery.merge(Review.Transaction.new().recover(), true)
+			if recovery.ok:
+				editor.files = editor.maker.list_files(editor.kind_id)
+				editor.widgets.fill_file_list()
 		if editor.ai_prompt_panel == null:
 			editor.ai_prompt_panel = JsonMakerAiPromptPanel.new()
 			margin.add_child(editor.ai_prompt_panel)
 			editor.ai_prompt_panel.setup(editor, dialog)
-		editor.ai_prompt_panel.open_panel())
+		editor.ai_prompt_panel.open_panel()
+		if not recovery.ok:
+			editor.ai_prompt_panel._report.text = "仍可生成提示词。发布前需解决以下问题。\n" + recovery.message)
 	return dialog
 
 func setup(editor, dialog:Window) -> void:
@@ -94,7 +95,8 @@ func setup(editor, dialog:Window) -> void:
 	bar.add_child(_id)
 	_button(bar, "新草稿", _new_draft)
 	_button(bar, "恢复草稿", _resume)
-	_add_text(_request, "制作需求", "修改或另存时，请从下拉框选择地图、规则集或模式。卡牌沿用编辑器当前打开的卡或子牌。", 74)
+	_add_text(_request, "制作需求", "一句想法就行，例如「做个越打越强的从者」。AI 会补齐细节，有关键歧义时再问你。", 74)
+	add_child(_clarify)
 	var actions := HFlowContainer.new()
 	add_child(actions)
 	_button(actions, "生成提示词", _generate)
@@ -115,12 +117,12 @@ func setup(editor, dialog:Window) -> void:
 	_undo_button = _button(buttons, "撤销应用", _undo)
 	_undo_button.disabled = true
 	_add_text(_report, "校验结果与原生差异", "尚未检查。应用到编辑器不会写入正式卡库。", 245, false)
-	_response.text_changed.connect(_invalidate)
-	_request.text_changed.connect(_invalidate)
-	_id.text_changed.connect(func(_value): _invalidate())
+	_response.text_changed.connect(func(): _invalidate(); _clarify.reset())
+	_request.text_changed.connect(func(): _invalidate(); _prompt.clear())
+	_id.text_changed.connect(func(_value): _reset_prompt())
 	_kind.item_selected.connect(func(_i): _target_changed())
 	_mode.item_selected.connect(func(_i): _target_changed(_selected_base().get("id", "")))
-	_source.item_selected.connect(func(_i): _invalidate(); _prompt.clear())
+	_source.item_selected.connect(func(_i): _reset_prompt())
 	_new_draft()
 
 func _is_definition() -> bool:
@@ -130,9 +132,13 @@ func _selected_base() -> Dictionary:
 	if not _source.visible or _source.selected <= 0: return {}
 	return _source.get_selected_metadata()
 
-func _target_changed(source_id := "") -> void:
+func _reset_prompt() -> void:
 	_invalidate()
+	_clarify.reset()
 	_prompt.clear()
+
+func _target_changed(source_id := "") -> void:
+	_reset_prompt()
 	_source.clear()
 	_source.visible = _is_definition() and _mode.selected > 0
 	_apply_button.visible = not _is_definition()
@@ -225,6 +231,17 @@ func open_panel() -> void:
 	if _response.text.is_empty(): _refresh()
 	_dialog.popup_centered_clamped(Vector2i(850, 870), 0.94)
 
+func resume_draft(draft_id:String) -> void:
+	if _api == null: _refresh()
+	_id.text = draft_id.strip_edges()
+	_resume()
+
+static func open_with_draft(editor, draft_id:String) -> void:
+	var btn := editor.get_node("%TutorialButton").get_parent().get_node_or_null("AiPromptButton") as Button
+	if btn != null: btn.pressed.emit()
+	if editor.ai_prompt_panel != null:
+		editor.ai_prompt_panel.resume_draft(draft_id)
+
 func _input_template() -> Dictionary:
 	var mode:String = ["create", "modify", "save_as"][_mode.selected]
 	var kind:String = _kind.get_item_metadata(_kind.selected)
@@ -255,9 +272,22 @@ func _generate() -> void:
 	var input := _input_template()
 	_prompt.text = ""
 	if input.is_empty(): return
+	if _clarify.visible:
+		if _clarify.answer.text.strip_edges().is_empty() and _result.get("code") == "clarification":
+			_report.text = "请补充回答，或直接写「按建议来」。"
+			_clarify.answer.grab_focus()
+			return
+		input.request = _clarify.merged_request(_request.text)
 	var text:String = _builder.build(input)
-	if text.begins_with("unknown："): _report.text = text
-	else: _prompt.text = text
+	if text.begins_with("unknown："):
+		_report.text = text
+		return
+	if _clarify.visible:
+		_reset_prompt()
+		_request.text = input.request
+		_response.text = ""
+		_report.text = "请复制新提示词发给网页 AI，再把返回的 JSON 粘回来导入。"
+	_prompt.text = text
 
 func _submit() -> void:
 	_invalidate()
@@ -269,6 +299,10 @@ func _submit() -> void:
 		return
 	var reply:Dictionary = parsed.input
 	var result := _api.submit(reply, _revisions.get(reply.draft_id))
+	if result.code == "stale_environment" and reply.kind == "material_request":
+		# 只用当前目标重新查询，不保存旧版本的回复，也不沿用其中的资源和假设。
+		_supplement(input, reply.content, "版本不符，未保存旧回复。已按当前资料重新查询。")
+		return
 	if result.draft.has("revision"): _revisions[reply.draft_id] = result.draft.revision
 	_present(result)
 
@@ -300,8 +334,18 @@ func _present(result:Dictionary) -> void:
 	_invalidate_review()
 	_apply_button.disabled = not result.ok or result.preview.is_empty()
 	_report.text = Templates.describe(result)
+	_clarify.reset()
+	if result.code == "clarification":
+		_prompt.text = ""
+		_clarify.present(result.draft.content)
 	if result.code == "material_request":
-		_prompt.text = _builder.build(result.draft.metadata, result.draft.content)
+		_supplement(result.draft.metadata, result.draft.content, _report.text)
+
+func _supplement(input:Dictionary, content:Dictionary, message:String) -> void:
+	var text := _builder.build(input, content)
+	var failed := text.begins_with("unknown：")
+	_prompt.text = "" if failed else text
+	_report.text = text if failed else message + "\n请将更新后的提示词发给 AI，继续生成草稿。"
 
 func _begin_review(publish := false) -> void:
 	if publish and not _publish_button.visible: return

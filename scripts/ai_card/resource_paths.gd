@@ -1,5 +1,17 @@
 extends RefCounted
 
+## Windows 开发环境可能将整个 user:// 联接到另一块盘。只解析引擎指定的
+## 用户目录本身，固定真实根目录。其父目录、目标和所有制卡子路径仍禁止链接。
+static func authoring_root() -> String:
+	var user := ProjectSettings.globalize_path("user://").trim_suffix("/")
+	if OS.get_name() == "Windows" and not resolve(user.get_base_dir(), "probe").is_empty():
+		var parent := DirAccess.open(user.get_base_dir())
+		if parent != null and parent.is_link(user.get_file()):
+			var target := parent.read_link(user.get_file()).replace("\\", "/")
+			if not resolve(target, "probe").is_empty() and DirAccess.dir_exists_absolute(target):
+				user = target
+	return user.path_join("ai_card_authoring")
+
 ## root 必须来自本地授权，不从卡面、模型或资源清单取值。
 ## 可返回尚不存在的发布目标。调用方应在锁内、每次读写前重新解析。
 static func resolve(root: String, relative: String) -> String:

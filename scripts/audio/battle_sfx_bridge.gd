@@ -14,6 +14,7 @@ const META_HAND_HOVER_BOUND := &"_sfx_hand_hover_bound"
 const ANIM_ALIGNED_SFX := [
 	SfxIds.CARD_PLAY_SLAM, SfxIds.CARD_SET_HIDDEN,
 	SfxIds.PIECE_DEPLOY, SfxIds.PIECE_MOVE,
+	SfxIds.COMMAND_SPELL,
 ]
 
 var _board: Control = null

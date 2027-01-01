@@ -41,8 +41,8 @@ func attach(screen) -> void:
 			browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		browser.configure(
 			screen,
-			screen.get_node_or_null("%Connection/Address") as LineEdit,
-			screen.get_node_or_null("%Connection/Port") as SpinBox,
+			screen.get_node("%Address"),
+			screen.get_node("%Port"),
 			screen.get_node_or_null("%Protocol/RoomID") as LineEdit
 		)
 		browser.join_room_requested.connect(func(code: String):
@@ -70,8 +70,8 @@ func clear_server_connecting() -> void:
 	_server_connect_target = ""
 
 func start_server_request(screen, room_id: String, room_name: String, settings: Dictionary, spectator: bool) -> void:
-	var srv_host: String = screen.get_node("%Connection/Address").text.strip_edges()
-	var srv_port: int = int(screen.get_node("%Connection/Port").value)
+	var srv_host: String = screen.get_node("%Address").text.strip_edges()
+	var srv_port: int = int(screen.get_node("%Port").value)
 	if srv_host.is_empty() or srv_port < 1 or srv_port > 65535:
 		screen.status.text = "当前未配置有效的服务器地址或端口，请先搜索或填写独立服务端地址"
 		return
@@ -93,7 +93,7 @@ func poll(screen) -> void:
 		workbench._sync_nav_mode_ui(screen, _last_synced_mode)
 	var in_room: bool = not s.view.is_empty() or s.authority_host != null or s.transport.is_connected_to_host() or s.transport.is_connecting()
 	if browser != null and net_mode != null:
-		browser.sync_visibility(net_mode.selected == 1, in_room)
+		browser.sync_visibility(workbench.shows_server(net_mode.selected), in_room, workbench.browsing)
 	# 服务器模式连接超时检测：ENet 无服务端时会一直处于 STATE_CONNECTING，
 	# 超过 4.5 秒主动断开并给出清晰提示，而不是永久卡在「正在服务端创建房间 / 正在连接」。
 	if _server_connecting_since_msec > 0:
@@ -114,14 +114,12 @@ func poll(screen) -> void:
 				browser.request_refresh()
 			screen._refresh()
 	var host_btn := screen.get_node_or_null("%Host") as Button
-	var server_host_btn := screen.get_node_or_null("%ServerHostBtn") as Button
-	var server_join_btn := screen.get_node_or_null("%ServerJoinBtn") as Button
 	var booting_local_worker: bool = s.authority_host != null and s.view.is_empty() and s.error.is_empty()
+	if booting_local_worker and s.authority_host.diagnostics().worker_crash_waiting:
+		booting_local_worker = false
+		screen.status.text = "本机房间进程启动失败，请检查房间日志后重新创建。"
 	var connecting_server: bool = _server_connecting_since_msec > 0
-	if server_host_btn != null:
-		server_host_btn.disabled = connecting_server
-	if server_join_btn != null:
-		server_join_btn.disabled = connecting_server
+	screen.get_node("%ServerCodeJoinButton").disabled = connecting_server
 	if booting_local_worker or connecting_server:
 		if booting_local_worker and _hosting_since_msec <= 0:
 			_hosting_since_msec = Time.get_ticks_msec()

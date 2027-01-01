@@ -21,7 +21,8 @@ run/main_scene="res://assets/scenes/main_menu/opening_background.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="FateDomination"
 config/features=PackedStringArray("4.7", "Mobile")
-config/icon="res://icon.svg"
+config/icon="res://assets/fate-icon.svg"
+config/windows_native_icon="res://assets/fate-icon.ico"
 run/main_scene.fate_server="res://server/scenes/server_bootstrap.tscn"
 run/flush_stdout_on_print.fate_server=true
 

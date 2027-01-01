@@ -238,6 +238,15 @@ func tutorial_check(check:Dictionary, data, state:Dictionary) -> bool:
 	var value = state if str(check.get("from", "data")) == "state" else data
 	for part in check.get("path", []):
 		value = _step_into(value, part)
+	if check.has("counts"):
+		if not value is Array:
+			return false
+		var counts := {}
+		for item in value:
+			if not item is String:
+				return false
+			counts[item] = counts.get(item, 0) + 1
+		return counts.size() == check.counts.size() and value_has(counts, check.counts)
 	if check.has("has"):
 		return value_has(value, check.has)
 	if bool(check.get("not_empty", false)):

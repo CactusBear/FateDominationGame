@@ -179,6 +179,8 @@ static func remember_identity_inputs(screen) -> void:
 
 static func username_changed(screen, value:String) -> void:
 	var reason:String = username_error(value)
+	if screen.status.text == screen.get_node("%Identity/Hint").text:
+		screen.status.text = reason
 	screen.get_node("%Identity/Hint").text = reason if not reason.is_empty() else "格式正确，用户名区分大小写，是否重复须由服务端核对"
 
 static func validate_username(screen) -> bool:
@@ -186,7 +188,10 @@ static func validate_username(screen) -> bool:
 	var reason:String = username_error(username_box.text)
 	if not reason.is_empty():
 		screen.status.text = reason
-		username_box.grab_focus()
+		username_changed(screen, username_box.text)
+		if not screen.get_node("%IdentityDialog").visible:
+			screen.get_node("%IdentityPill").pressed.emit()
+		username_box.grab_focus.call_deferred()
 		return false
 	return true
 
@@ -201,6 +206,10 @@ static func reset_idle_session_for_host(screen) -> void:
 		screen._p2p.close()
 
 static func format_rejection(reason:String) -> String:
+	if reason == "用户名已被使用":
+		return "用户名已绑定其他密钥。请使用原客户端或原测试槽位登录，或换一个新用户名。"
+	if reason.begins_with("程序版本不一致"):
+		return reason + "。请确认服务器地址，并让房主、客户端和服务端使用同一版本。"
 	if reason == "该认证身份已在房间在线":
 		return "该认证身份已在房间在线（同一台电脑双开请使用不同测试目录，避免共用同一本地密钥）"
 	return reason

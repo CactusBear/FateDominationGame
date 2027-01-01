@@ -114,7 +114,7 @@ func _ready() -> void:
 	%P2P/Buttons/Copy.pressed.connect(func(): if not %P2P/Output.text.is_empty(): DisplayServer.clipboard_set(%P2P/Output.text))
 	game_modes.setup(self)
 	add_child(_service_picker)
-	_service_picker.setup(%P2P/Signaling/Server,%P2P/Signaling/Room,%Connection/Address,%Connection/Port)
+	_service_picker.setup(%P2P/Signaling/Server,%P2P/Signaling/Room,%Address,%Port)
 	_service_picker.connection_approved.connect(func(j:bool): if %Protocol/NetworkMode.selected==3: (_join() if j else _host()))
 	_service_picker.renew_requested.connect(func(): if _signal.renew_code()!=OK: status.text="无法更换房间码，联机服务未连接")
 	_signal.code_expired.connect(func(): _service_picker.expired(); status.text="邀请已过期，可以更换房间码。已连接的玩家不受影响。")
@@ -165,8 +165,6 @@ func _network_mode_changed(index: int) -> void:
 	%Protocol/RoomID.visible = server
 	%Settings/BindLabel.visible = not server and not p2p
 	%Settings/BindAddress.visible = not server and not p2p
-	%Connection/Address.visible = not p2p
-	%Connection/Port.visible = not p2p
 	%P2P.visible = p2p
 	%P2P/Signaling.visible = signaling
 	_service_picker.on_mode_changed(server, signaling)
@@ -300,6 +298,7 @@ func _validate_username() -> bool:
 	return Forms.validate_username(self)
 
 func _host() -> void:
+	if not session.view.is_empty(): return
 	if not _validate_username(): return
 	if %Protocol/NetworkMode.selected == 3 and not _service_picker.prepare(false):
 		status.text = _service_picker.last_error
@@ -318,7 +317,6 @@ func _host() -> void:
 	if settings.is_empty(): return
 	settings["runtime_guard"] = budget.config
 	settings.merge(simulation.config)
-	# 本机部署必须先于 LAN/P2P 主机创建；切模式重开前先释放旧大厅连接。
 	Forms.reset_idle_session_for_host(self)
 	if %Protocol/NetworkMode.selected != 1 and not session.configure_deployment_broadcast_confirmation(true):
 		status.text = "部署播报确认能力配置失败，未创建房间；请检查会话状态"
@@ -349,7 +347,7 @@ func _host() -> void:
 	if %Protocol/NetworkMode.selected == 1:
 		_ext.start_server_request(self, "", %Protocol/RoomName.text, settings, false)
 		return
-	var result: Error = session.host_authority(int(%Connection/Port.value), %Connection/Name.text, settings, %Settings/BindAddress.text)
+	var result: Error = %ModeLanPane.host_room(settings)
 	_owner = result == OK
 	if _owner:
 		_ext.mark_host_starting()
@@ -386,6 +384,7 @@ func _restore_archive(source:String, selected:Dictionary) -> void:
 	await _server_archives.submit_selected(source,selected)
 
 func _join() -> void:
+	if not session.view.is_empty(): return
 	var network_mode:int = %Protocol/NetworkMode.selected
 	if (network_mode == 1 and %Protocol/RoomID.text.strip_edges().is_empty()) or (network_mode == 3 and %P2P/Signaling/Room.text.strip_edges().is_empty()):
 		status.text = "请输入房间码"
@@ -429,7 +428,7 @@ func _join() -> void:
 		_ext.start_server_request(self, id, "", {}, %Connection/Spectator.button_pressed)
 		return
 	else:
-		result = session.join(%Connection/Address.text, int(%Connection/Port.value), %Connection/Name.text, %Connection/Spectator.button_pressed)
+		result = session.join(%LanAddressInput.text.strip_edges(), int(%LanPortInput.value), %Connection/Name.text, %Connection/Spectator.button_pressed)
 	status.text = "正在连接" if result == OK else "连接失败：" + error_string(result)
 
 func _ready_clicked() -> void:

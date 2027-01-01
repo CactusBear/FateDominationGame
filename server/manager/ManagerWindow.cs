@@ -41,6 +41,7 @@ namespace FateServerManager {
             b.Click+=delegate {try {action();} catch(Exception e) {Message(e.Message);}};return b;
         }
         public ManagerWindow(string directory) {
+            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             home=directory;cfg=Path.Combine(home,"server.cfg");gateway=new ManagedGateway(home);
             Text="Fate Domination · 本机服务端";MinimumSize=new Size(780,580);Size=new Size(920,690);StartPosition=FormStartPosition.CenterScreen;Font=new Font("Microsoft YaHei UI",9);
             Controls.Add(tabs);Controls.Add(report);Controls.Add(toolbar);tabs.TabPages.Add(settings);tabs.TabPages.Add(online);

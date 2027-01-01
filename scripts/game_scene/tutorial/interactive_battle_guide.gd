@@ -302,8 +302,8 @@ func _handle_turn_actions(view: Dictionary, zoom_kind: String) -> void:
 			pass_list.append(_overlay.rect_in_overlay(end_button, 6.0))
 		_commit_step("move", {
 			"badge": "第 %d 回合 · 移动" % turn,
-			"title": "点卷轴移动，或点「结束阶段」留在原地" if can_end else "点卷轴查看移动选项",
-			"body": "括号里是移动所需的魔力。%s。移动后不获得新席位的地利。" % First.destinations(view, move_targets, move_costs),
+			"title": First.MOVE_TITLE,
+			"body": First.MOVE_ROUTE + "\n点卷轴查看移动选项。括号内为魔力费用。%s。移动后不获得新席位的地利。" % First.destinations(view, move_targets, move_costs) + ("也可点「结束阶段」留在原地。" if can_end else ""),
 			"focus_rects": move_info.focus, "pass_rects": Targets.with_browse_controls(board, _overlay, pass_list),
 			"dim": false, "show_help": false, "help_active": _help_open, "anchor": "bottom",
 		}, false)

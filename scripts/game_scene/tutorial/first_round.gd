@@ -2,6 +2,8 @@ extends RefCounted
 
 ## 只解释客户端收到的动作和选牌预览，不代替规则校验。
 const LOOK := ["先认一张牌", "按住 {zoom_key} 划过下方手牌，或停留 1 秒打开大图。大图打开后直接滚轮缩放。移到大图上右键看说明。用快捷键打开时，请继续按住 {zoom_key}。右键点手牌本身会翻面。"]
+const MOVE_TITLE := "常规移动只能向前"
+const MOVE_ROUTE := "出牌前，常规移动只能沿魔术工房 → 深山町 → 新都 → 侦察前进，不能逆向。"
 const FACE_RULE := "交战时通常至少明置一张，未交战可两张都暗置。"
 
 static func destinations(view: Dictionary, ids: Array, costs: Dictionary = {}) -> String:
@@ -33,7 +35,7 @@ static func hint(view: Dictionary, actions: Dictionary, group: Dictionary) -> Ar
 		if not actions.get("cards", []).is_empty() or not preview.get("candidates", []).is_empty():
 			var moves: Array = actions.get("move_areas", [])
 			var lead := "交战时通常不能常规移动。" if moves.is_empty() else "出牌前可移动到%s，括号内为魔力消耗。" % destinations(view, moves, actions.get("move_costs", {}))
-			return ["行动  /  左键选牌", lead + "通常选两张，选中会抬高。" + FACE_RULE + "点右下「出牌」。"]
+			return [MOVE_TITLE, MOVE_ROUTE + "\n" + lead + "左键选牌，通常选两张。" + FACE_RULE + "点右下「出牌」。"]
 	if actions.get("can_end", false):
 		return ["完成本阶段", "先看有无想发动的能力。操作完点右下「结束阶段」。没有其他操作时游戏会自动推进。"]
 	var reason: String = actions.get("end_block_reason", "")

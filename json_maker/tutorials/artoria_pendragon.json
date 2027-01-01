@@ -1,19 +1,19 @@
 {
-	"title": "新手教程：做完从者阿尔托莉雅",
+	"title": "制卡练习 · 阿尔托莉雅",
 	"order": 1,
-	"intro": "跟着卡面一步步做出完整的阿尔托莉雅：从者本体、牌库和三张技能牌风王结界、对魔力、誓约胜利之剑。这是独立练习副本，只在内存中：保存、另存、打包均被禁止，不会向 data 写入练习 JSON。教程前的原稿，包括未保存修改，可在卡面顶部恢复。每一步目标完成后会自动打勾。",
+	"intro": "先建从者和牌库，再给三张技能牌搭效果。顶部下拉框可以跳步，标题栏可以拖动。关掉教程后再点「新手教程」，可以接着练。练习不能保存或打包。",
 	"steps": [
 		{
-			"title": "自己新建一个从者",
+			"title": "新建从者",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_cd.png",
-			"body": "这一步由你自己动手：先在左边顶上的「卡牌种类」里选「从者」，再点「新建一张」。\n\n教程不会替你建卡。建出来的从者只在内存里，练习期间「保存」「另存」「打包」都不可用；卡面顶部随时能把教程前的原稿，包括未保存的修改，恢复回来。\n\n卡面信息里带 * 的必须填。",
+			"body": "在顶部「卡牌种类」选[color=#edc880]从者[/color]，点「新建一张」。看到空白的「卡面信息」就可以继续。\n\n先做本体和牌库，再给风王结界、对魔力、誓约胜利之剑搭效果。下方的圆圈会随操作变成勾。\n\n[color=#edc880]练习不能保存或打包。[/color]点 ✕ 暂停，重新点「新手教程」可以续看。要退出练习，点卡面顶部的「恢复教程前原稿」，未保存的修改也会恢复。",
 			"highlight": [
 				"KindButton",
 				"NewButton"
 			],
 			"checks": [
 				{
-					"text": "自己新建了一张从者",
+					"text": "新建从者",
 					"from": "state",
 					"path": [
 						"kind"
@@ -23,49 +23,49 @@
 			]
 		},
 		{
-			"title": "牌名与职阶",
+			"title": "本体 · 牌名和职阶",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_cd.png",
-			"body": "照着从者卡填：\n• 牌名：阿尔托莉雅·潘德拉贡\n• 职阶：saber，可点 ▾ 搜索常见职阶，也可直接输入新职阶。\n\n牌名是给玩家看的中文；职阶用英文小写。",
+			"body": "在「卡面信息」里填下面两项。可以选中教程里的文字复制。\n\n牌名　[color=#edc880]阿尔托莉雅·潘德拉贡[/color]\n职阶　[color=#edc880]saber[/color]\n\n牌名中间是间隔号「·」。职阶可以从下拉列表选，也可以输入英文小写。",
 			"highlight": [
 				"CardBox"
 			],
 			"checks": [
 				{
-					"text": "填好牌名",
+					"text": "牌名为阿尔托莉雅·潘德拉贡",
 					"path": [
 						"shown_servant_name"
 					],
-					"not_empty": true
+					"has": "阿尔托莉雅·潘德拉贡"
 				},
 				{
-					"text": "填好职阶",
+					"text": "职阶为 saber",
 					"path": [
 						"servant_class"
 					],
-					"not_empty": true
+					"has": "saber"
 				}
 			]
 		},
 		{
-			"title": "内部名",
-			"body": "展开卡面信息里的「程序用的名字」，填内部名。\n\n内部名只用小写英文字母、数字和下划线，例如 artoria_practice。练习不会保存为 JSON，不会覆盖已有从者。",
+			"title": "本体 · 内部名",
+			"body": "展开「程序用的名字」，把下面这行复制到「内部名」。\n\n[color=#edc880]artoria_practice[/color]\n\n玩家看到的是刚才填的中文牌名。其他卡引用这名从者时会用到内部名。这里用小写字母和下划线，稍后做标签时还要用它。",
 			"highlight": [
 				"CardBox"
 			],
 			"checks": [
 				{
-					"text": "填好内部名",
+					"text": "内部名为 artoria_practice",
 					"path": [
 						"servant_name"
 					],
-					"not_empty": true
+					"has": "artoria_practice"
 				}
 			]
 		},
 		{
-			"title": "从者卡图",
+			"title": "本体 · 找到示例卡图",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_cd.png",
-			"body": "在「从者卡图」那一行点「选图」，选这个从者的概览卡图片；选择后旁边会显示缩略图。\n\n头像可以不选；练习 JSON 绝不会保存。",
+			"body": "在「从者卡图」旁点「选图」。在上方路径框粘贴下面的目录，按回车。\n\nres://data/servants/00001_artoria_pendragon/\n\n在筛选框输入[color=#edc880]_cd.png[/color]，双击概览图。看到缩略图就选好了，头像可以留空。三张技能牌也在同一目录。",
 			"highlight": [
 				"CardBox"
 			],
@@ -80,8 +80,8 @@
 			]
 		},
 		{
-			"title": "标签",
-			"body": "往下找到「标签」，点「＋ 加一个标签」，填：\n• 标签：和内部名相同\n• 类型：servant_tag\n• 名字列表：一行写内部名\n\n别的卡用「按标签找」时靠它认出这个从者，每个从者都要有这一条。",
+			"title": "本体 · 添加从者标签",
+			"body": "在卡面下方展开「标签」，点「＋ 加一个标签」。表单刷新后，再展开「标签」和新增的那一条。\n\n标签　[color=#edc880]artoria_practice[/color]\n类型　[color=#edc880]servant_tag[/color]\n名字列表　单独一行填[color=#edc880]artoria_practice[/color]\n\n标签和名字列表都用内部名。这样其他卡就能按标签找到这名从者。",
 			"highlight": [
 				"CardBox"
 			],
@@ -98,39 +98,54 @@
 					]
 				},
 				{
-					"text": "这条标签的名字列表不是空的",
+					"text": "同一条标签的标签名和名字列表都含 artoria_practice",
 					"path": [
-						"tags",
-						{
-							"type": "servant_tag"
-						},
-						"name_list"
+						"tags"
 					],
-					"not_empty": true
+					"has": [
+						{
+							"type": "servant_tag",
+							"tag": "artoria_practice",
+							"name_list": [
+								"artoria_practice"
+							]
+						}
+					]
 				}
 			]
 		},
 		{
-			"title": "牌库",
-			"body": "从者概览卡上就印着这名从者的牌库：卡面左下角是属性牌，从上到下三行分别是力量、迅捷、魔术，每行后面跟着各张的威力；右下角是特殊牌。牌库照着卡面填就行。\n\n展开「附带内容」下的「牌库引用」，点「打开攻击牌选牌面板」。面板里每张牌都带卡图、属性、威力和魔力消耗，点「＋ 添加」把它放进牌库，同一张可以重复加；上面「已选」那一栏能逐张移除。\n\n阿尔托莉雅的卡面这样对上，数字的颜色跟卡面那一行一样：\n• [color=#E03407]2、3、4、4、4、5[/color] → 力量 2「迫击」[color=#c9a45c]1[/color] 张、力量 3「强打」[color=#c9a45c]1[/color] 张、力量 4「浑身的一击」[color=#c9a45c]3[/color] 张、力量 5「会心的一击」[color=#c9a45c]1[/color] 张\n• [color=#22A322]3[/color] → 迅捷 3「高速移动」[color=#c9a45c]1[/color] 张\n• [color=#3A8FE0]2、3[/color] → 魔术 2「低位魔术」[color=#c9a45c]1[/color] 张、魔术 3「中位魔术」[color=#c9a45c]1[/color] 张\n• 右下角三条 Surveil、Luck、Luck → 特殊「急行」[color=#c9a45c]1[/color] 张、特殊「幸运」[color=#c9a45c]2[/color] 张\n\n卡面上一共 12 个数，牌库里就是 12 张。练习不会保存 JSON。",
+			"title": "本体 · 选齐 12 张攻击牌",
+			"body": "展开「牌库引用」，点「打开攻击牌选牌面板」。按牌名搜索，每点一次「＋ 添加」就多一张。\n\n[color=#edc880]力量 6 张[/color]　迫击 ×1、强打 ×1、浑身的一击 ×3、会心的一击 ×1\n[color=#edc880]迅捷 1 张[/color]　高速移动 ×1\n[color=#edc880]魔术 2 张[/color]　低位魔术 ×1、中位魔术 ×1\n[color=#edc880]特殊 3 张[/color]　急行 ×1、幸运 ×2\n\n概览图里的三个 4 代表三张威力 4 的牌。若「已选 12 张」仍没打勾，检查每种牌的份数。多选的点「－ 移除一张」，核对后点「关闭」。",
 			"highlight": [
 				"CardBox"
 			],
 			"checks": [
 				{
-					"text": "牌库里写了牌",
+					"text": "12 张牌的种类和份数正确",
 					"path": [
 						"specials",
 						"ATTACKS"
 					],
-					"not_empty": true
+					"counts": {
+						"special:physical_attack_0_2": 1,
+						"special:physical_attack_0_3": 1,
+						"special:physical_attack_0_4": 3,
+						"special:physical_attack_1_5": 1,
+						"special:precision_strike_0_3": 1,
+						"special:magic_blast_0_2": 1,
+						"special:magic_blast_0_3": 1,
+						"special:surveil": 1,
+						"special:luck": 2
+					}
 				}
-			]
+			],
+			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_cd.png"
 		},
 		{
-			"title": "加一张技能牌",
+			"title": "本体 · 新增第一张技能牌",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_wind_barrier.png",
-			"body": "展开「附带内容」下的「技能」，点「＋ 加一个技能牌」。\n\n编辑器会切到这张技能牌自己的一页：左边「子牌」里能看到它，卡面信息和效果积木都换成这张牌的。要回到从者本体，点「← 回到本体」或在「子牌」里点「本体」。\n\n阿尔托莉雅一共三张技能牌：风王结界、对魔力、誓约胜利之剑。先做风王结界，另外两张在后面的步骤里照同样的方法加。",
+			"body": "在本体的「卡面信息」下方展开「技能」，点[color=#edc880]＋ 加一个技能牌[/color]。\n\n编辑器会切到技能牌。接下来填的牌名、威力和效果都属于它。若已经加过，直接在「子牌」里点这张牌，别再新建。\n\n要回从者页，点卡面上方的「← 本体」。",
 			"highlight": [
 				"CardBox",
 				"SubList"
@@ -155,9 +170,9 @@
 			]
 		},
 		{
-			"title": "风王结界的卡面",
+			"title": "风王结界 · 填卡面",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_wind_barrier.png",
-			"body": "照卡面填：\n• 牌名：风王结界\n• 卡图：选这张技能牌的图\n• 属性：点 ＋ 加上魔术和宝具\n• 发动要花：4，也就是卡面上的魔力消耗\n• 威力：4\n• 程序用的名字里的内部名：wind_barrier",
+			"body": "牌名　[color=#edc880]风王结界[/color]\n内部名　[color=#edc880]wind_barrier[/color]\n卡图　筛选 wind_barrier.png\n属性　用 ＋ 分别加魔术、宝具\n发动要花　[color=#edc880]4[/color]　　 威力　[color=#edc880]4[/color]\n\n真名隐藏时只要 2 点魔力。这里先填原始费用 4，下一步再写减费效果。",
 			"highlight": [
 				"CardBox"
 			],
@@ -174,7 +189,7 @@
 					"not_empty": true
 				},
 				{
-					"text": "填好内部名",
+					"text": "内部名为 wind_barrier",
 					"path": [
 						"specials",
 						"SKILLS",
@@ -183,7 +198,7 @@
 						},
 						"skill_name"
 					],
-					"not_empty": true
+					"has": "wind_barrier"
 				},
 				{
 					"text": "选好卡图",
@@ -243,9 +258,9 @@
 			]
 		},
 		{
-			"title": "第一条效果：什么时候算费用",
+			"title": "风王结界 · 何时重算费用",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_wind_barrier.png",
-			"body": "卡面第一行「若你的真名隐藏，此牌的魔力消耗-2」可以换个说法：[color=#c9a45c]真名解放了就是 4，没解放就是 2[/color]。只要在费用可能变化的时候重新定一次就行。\n\n在中间「效果积木」点「＋ 给「风王结界」加一条效果」：\n1. 卡面文字照抄第一行。\n2. 在黄色的「当……时」上点「＋ 时机」，依次加：自己卡牌费用计算完成时、自己真名解放时、自己真名隐藏时。三个时机满足任意一个就会触发。\n3. 展开「发动方式与限制」：勾上「自动发动」，再勾上「只在这张牌自己打出时」，这样别的牌算费用时不会改到它。",
+			"body": "在「效果积木」给风王结界加一条效果。在「照抄卡面上这条效果的原文」里粘贴下面这句。\n\n[color=#edc880]若你的真名隐藏，此牌的魔力消耗-2[/color]\n\n点黄色「当……时」里的「＋ 时机」，依次添加三项。\n• 自己卡牌费用计算完成时\n• 自己真名解放时\n• 自己真名隐藏时\n\n展开「发动方式与限制」，勾「自动发动」和「只在这张牌自己打出时」。三个时机任一发生就要重算，保持「时机要全部同时成立」未勾选。",
 			"highlight": [
 				"ScriptBox"
 			],
@@ -309,8 +324,8 @@
 			]
 		},
 		{
-			"title": "第一条效果：把费用设成 4 或 2",
-			"body": "积木都在左边积木区：上面「取值积木」「执行积木」两页，左侧竖排是分类，也可以直接在搜索框里搜名字。\n1. 「牌的魔力消耗加……」（执行积木 · 改牌）拖到「当……时」下面。点它右边的 … 展开更多空位，会出现「设为」。\n2. 「如果……就是……否则……」（取值积木 · 判断）拖进「设为」那一格。\n3. 「玩家的真名解放了吗」（取值积木 · 历史记录）拖进「如果」后面的条件格；玩家那一格空着，就是发动效果的玩家。\n4. 「就是」那一格点 ▾ 选「效果数字」，填 4；「否则」那一格同样选「效果数字」，填 2。\n\n数字写成效果数字，别的卡改费用时才能改到它。牌那一格空着，就是这张牌自己。",
+			"title": "风王结界 · 把费用设为 4 或 2",
+			"body": "在左侧切换「执行积木」或「取值积木」，用关键词搜索。执行积木放在时机下方，取值积木放进空格里。\n\n1. 拖入执行积木「牌的魔力消耗加……」。点右侧 … 展开[color=#edc880]设为[/color]，保留「牌」的默认值。\n2. 在「设为」放取值积木「如果……就是……否则……」。\n3. 把「玩家的真名解放了吗」放进「如果」，玩家留空。\n4. 点「就是」旁的 ▾，选「效果数字」填[color=#edc880]4[/color]。在「否则」同样填[color=#edc880]2[/color]。\n\n检查方向。已解放时费用为 4，隐藏时为 2。用「设为」可以避免每次触发都再减 2。",
 			"highlight": [
 				"PalettePanel",
 				"ScriptBox"
@@ -410,9 +425,9 @@
 			]
 		},
 		{
-			"title": "第二条效果：每回合只能发动一次",
+			"title": "风王结界 · 设置战斗阶段能力",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_wind_barrier.png",
-			"body": "卡面没写次数，但基础规则写着：[color=#c9a45c]同一张牌上带阶段的能力，每回合只能用一次[/color]。所以这条「战斗阶段：」能力要限次数。\n\n在中间「效果积木」点「＋ 给「风王结界」加一条效果」，卡面文字照抄第二行。然后：\n1. 时机选「自己战斗阶段中」。\n2. 「发动方式与限制」里不勾「自动发动」，勾上「玩家点牌才发动」。「要先激活这张牌」保持打勾，默认跟随自动发动显示为勾上：牌打出后，到了战斗阶段才能点它发动。\n3. 点效果下面的「改成让玩家选一项」。选项文字也照抄卡面第二行，发动时玩家看到的就是这句。\n4. 回到「发动方式与限制」：「最多用几次」填 1，勾上「每回合重新计次」。\n\n以后凡是牌上的阶段能力，都照这四步先搭好架子。",
+			"body": "再加一条效果。把下句填入「卡面文字」，稍后也用作选项文字。\n\n[color=#edc880]战斗阶段：将与你进行战斗对手的力量攻击威力变为0[/color]\n\n1. 时机选「自己战斗阶段中」。\n2. 展开「发动方式与限制」，关闭「自动发动」，勾「玩家点牌才发动」，保留「要先激活这张牌」。\n3. 点「改成让玩家选一项」，填选项文字。\n4. 在限制里把「最多用几次」设为[color=#edc880]1[/color]，勾「每回合重新计次」。",
 			"highlight": [
 				"ScriptBox"
 			],
@@ -510,9 +525,9 @@
 			]
 		},
 		{
-			"title": "第二条效果：对手的力量攻击按 0 算",
+			"title": "风王结界 · 让力量攻击按 0 算",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_wind_barrier.png",
-			"body": "积木放进「选项 1」下面那一串：\n1. 「对……里的每一个」（执行积木 · 控制）拖进选项 1 下面。\n2. 「和玩家在同一战区的玩家」（取值积木 · 地图）拖进「对」后面那一格；玩家那一格空着。\n3. 「玩家带属性的攻击本回合威力按 0 算」（执行积木 · 改玩家数值）拖进「对每一个」的嘴里。它的玩家那一格会自动变成橙色的「↻ 当前这一项」，每一轮代表正在处理的那个对手。\n4. 属性那一格点 ＋ 选力量。\n\n「按 0 算」只影响本回合结算，不会改牌。",
+			"body": "在第二条效果的[color=#edc880]选项 1[/color]下面搭积木。\n\n1. 拖入执行积木「对……里的每一个」。\n2. 在「对」后面的格子里放「和玩家在同一战区的玩家」，玩家留空。\n3. 把「玩家带属性的攻击本回合威力按 0 算」放进循环内部。确认玩家格显示「↻ 当前这一项」。\n4. 属性点 ＋ 选[color=#edc880]力量[/color]。\n\n每次循环处理一名玩家。按 0 算只影响本回合结算。下一张牌可以复用整段循环。",
 			"highlight": [
 				"PalettePanel",
 				"ScriptBox"
@@ -582,9 +597,9 @@
 			]
 		},
 		{
-			"title": "加第二张技能牌：对魔力",
+			"title": "对魔力 · 新增技能牌",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_mana_resistance.png",
-			"body": "点「← 回到本体」，在「技能」里再点「＋ 加一个技能牌」，照卡面填：\n• 牌名：对魔力\n• 卡图：选这张技能牌的图\n• 属性：点 ＋ 加上特殊\n• 发动要花：3\n• 威力：3\n• 程序用的名字里的内部名：mana_resistance",
+			"body": "点「← 本体」，展开「技能」，点「＋ 加一个技能牌」。\n\n牌名　[color=#edc880]对魔力[/color]\n内部名　[color=#edc880]mana_resistance[/color]\n卡图　筛选 mana_resistance.png\n属性　特殊\n发动要花　[color=#edc880]3[/color]　　 威力　[color=#edc880]3[/color]\n\n这张牌有两条能力。先做和风王结界相似的魔术抗性，再做宝具绽放。",
 			"highlight": [
 				"CardBox",
 				"SubList"
@@ -602,7 +617,7 @@
 					"not_empty": true
 				},
 				{
-					"text": "填好内部名",
+					"text": "内部名为 mana_resistance",
 					"path": [
 						"specials",
 						"SKILLS",
@@ -611,7 +626,7 @@
 						},
 						"skill_name"
 					],
-					"not_empty": true
+					"has": "mana_resistance"
 				},
 				{
 					"text": "选好卡图",
@@ -670,9 +685,9 @@
 			]
 		},
 		{
-			"title": "魔术抗性：换一个属性",
+			"title": "对魔力 · 设置魔术抗性",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_mana_resistance.png",
-			"body": "卡面第二段「魔术抗性-战斗阶段：将与你位于同一战场的交战对手控制的魔术属性攻击威力设置为0」，和风王结界的第二条效果几乎一样，只是属性换成魔术。\n\n先照「每回合只能发动一次」那一步搭架子：\n1. 加一条效果，卡面文字照抄，时机选「自己战斗阶段中」。\n2. 「发动方式与限制」里勾「玩家点牌才发动」，「最多用几次」填 1，勾上「每回合重新计次」。\n3. 点「改成让玩家选一项」，选项文字照抄卡面。\n\n再照上一步搭选项 1：「对……里的每一个」（执行积木 · 控制），「对」那格放「和玩家在同一战区的玩家」（取值积木 · 地图），嘴里放「玩家带属性的攻击本回合威力按 0 算」（执行积木 · 改玩家数值），属性选魔术。\n\n小窍门：切回风王结界那一页，在「对……里的每一个」上右键「复制」；回到对魔力，在选项 1 下面的「把积木拖到这里」上右键「粘贴」。里面的「同一战区的玩家」会一起带过来，只要把属性里的力量点 ✕ 去掉，再点 ＋ 选魔术。",
+			"body": "加一条效果，把下面这句填入「卡面文字」。\n\n[color=#edc880]魔术抗性 - 战斗阶段：将与你位于同一战场的交战对手控制的魔术属性攻击威力设置为0[/color]\n\n1. 选「自己战斗阶段中」。\n2. 勾「玩家点牌才发动」，保留「要先激活这张牌」。\n3. 点「改成让玩家选一项」，选项文字填同一句。\n4. 重新展开「发动方式与限制」，「最多用几次」填 1，勾「每回合重新计次」。",
 			"highlight": [
 				"ScriptBox"
 			],
@@ -696,7 +711,7 @@
 					]
 				},
 				{
-					"text": "卡面文字照抄了魔术抗性",
+					"text": "填好魔术抗性的卡面文字",
 					"path": [
 						"specials",
 						"SKILLS",
@@ -707,7 +722,8 @@
 						{
 							"time_points": [
 								"self_battle_phase"
-							]
+							],
+							"need_activate": true
 						},
 						"shown_effect_name"
 					],
@@ -725,7 +741,8 @@
 						{
 							"time_points": [
 								"self_battle_phase"
-							]
+							],
+							"need_activate": true
 						},
 						"is_manual"
 					],
@@ -743,7 +760,8 @@
 						{
 							"time_points": [
 								"self_battle_phase"
-							]
+							],
+							"need_activate": true
 						},
 						"max_total_uses"
 					],
@@ -761,7 +779,8 @@
 						{
 							"time_points": [
 								"self_battle_phase"
-							]
+							],
+							"need_activate": true
 						},
 						"reset_counts_each_round"
 					],
@@ -779,33 +798,47 @@
 						{
 							"time_points": [
 								"self_battle_phase"
-							]
+							],
+							"need_activate": true
 						},
 						"options"
 					],
 					"not_empty": true
-				},
+				}
+			]
+		},
+		{
+			"title": "对魔力 · 复制循环并换属性",
+			"body": "1. 在「子牌」切回风王结界，找到第二条效果。右键最外层的「对……里的每一个」，点「复制」。\n2. 回到对魔力。在魔术抗性的「选项 1」下，右键「把积木拖到这里」，点「粘贴」。\n3. 在循环内部点 ✕ 去掉力量，再点 ＋ 选[color=#edc880]魔术[/color]。\n\n如果只复制了里面的积木，回到「风王结界 · 让力量攻击按 0 算」查看完整结构。",
+			"highlight": [
+				"ScriptBox"
+			],
+			"checks": [
 				{
-					"text": "选项里放了「对……里的每一个」",
+					"text": "对同一战区的每个玩家做一遍",
 					"path": [
 						"specials",
 						"SKILLS",
 						{
 							"shown_skill_name": "对魔力"
 						},
-						"effects"
+						"effects",
+						{
+							"time_points": [
+								"self_battle_phase"
+							],
+							"need_activate": true
+						},
+						"options",
+						0,
+						"funcs"
 					],
 					"has": [
 						{
-							"options": [
-								{
-									"funcs": [
-										{
-											"func_name": "foreach_func"
-										}
-									]
-								}
-							]
+							"func_name": "get_players_in_same_area"
+						},
+						{
+							"func_name": "foreach_func"
 						}
 					]
 				},
@@ -817,30 +850,29 @@
 						{
 							"shown_skill_name": "对魔力"
 						},
-						"effects"
+						"effects",
+						{
+							"time_points": [
+								"self_battle_phase"
+							],
+							"need_activate": true
+						},
+						"options",
+						0,
+						"funcs",
+						{
+							"func_name": "foreach_func"
+						},
+						"parameters",
+						0
 					],
 					"has": [
 						{
-							"options": [
-								{
-									"funcs": [
-										{
-											"func_name": "foreach_func",
-											"parameters": [
-												[
-													{
-														"func_name": "zero_attribute_power",
-														"parameters": [
-															[
-																"magic"
-															]
-														]
-													}
-												]
-											]
-										}
-									]
-								}
+							"func_name": "zero_attribute_power",
+							"parameters": [
+								[
+									"magic"
+								]
 							]
 						}
 					]
@@ -848,9 +880,9 @@
 			]
 		},
 		{
-			"title": "宝具绽放：被动能力与发动条件",
+			"title": "对魔力 · 设置宝具绽放",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_mana_resistance.png",
-			"body": "卡面第一段「宝具绽放-被动/战斗阶段：若你于本回合打出了你战斗中魔力消耗最高的宝具攻击，获得1点战果。若其消耗≥4，你额外获得1点战果。」\n\n「被动/战斗阶段：」也是要玩家点的能力，区别是[color=#c9a45c]牌不用先激活[/color]，放在技能区里就能用。\n\n1. 再加一条效果，卡面文字照抄，时机选「自己战斗阶段中」。\n2. 勾「玩家点牌才发动」，[color=#c9a45c]取消「要先激活这张牌」[/color]。\n3. 「最多用几次」填 1，勾上「每回合重新计次」。\n4. 点「改成让玩家选一项」，选项文字照抄卡面。\n5. 在选项 1 下面展开「发动前必须满足」，点「＋ 加一条前置条件」，「做不到时的提示」填：本回合未打出魔力消耗最高的宝具攻击。\n\n卡面上的 1 和 4 先不用管，后面搭积木时直接填进空位，会自动记成效果数字。条件不满足时，这一项在弹窗里是灰的，玩家点不下去。",
+			"body": "再加一条效果，用下句作卡面和选项文字。\n\n[color=#edc880]宝具绽放 - 被动/战斗阶段：若你于本回合打出了你战斗中魔力消耗最高的宝具攻击，获得1点战果。若其消耗≥4，你额外获得1点战果。[/color]\n\n1. 选「自己战斗阶段中」，勾「玩家点牌才发动」。这条能力在技能区就能用，要[color=#edc880]取消「要先激活这张牌」[/color]。\n2. 点「改成让玩家选一项」，填选项文字。再展开「发动方式与限制」，「最多用几次」填 1，勾「每回合重新计次」。\n3. 在选项 1 展开「发动前必须满足」，点「＋ 加一条前置条件」。「做不到时的提示」填[color=#edc880]本回合未打出魔力消耗最高的宝具攻击[/color]。",
 			"highlight": [
 				"ScriptBox"
 			],
@@ -876,7 +908,7 @@
 					]
 				},
 				{
-					"text": "卡面文字照抄了宝具绽放",
+					"text": "填好宝具绽放的卡面文字",
 					"path": [
 						"specials",
 						"SKILLS",
@@ -962,77 +994,13 @@
 			]
 		},
 		{
-			"title": "宝具绽放：找出最贵的宝具",
-			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_mana_resistance.png",
-			"body": "前置条件的积木搭在「条件 1」下面，思路是：[color=#c9a45c]把自己所有的牌合成一批 → 挑出宝具 → 取魔力消耗最大的那张 → 看它在不在已打出的牌里[/color]。\n\n下面每一块都直接拖进上一块的空位，嵌在一起，不用保存结果。建议从最外面那块开始搭：\n1. 「这一批里有这个吗」（取值积木 · 一批东西）拖进条件 1。「这一批」拖入「玩家的已打出的牌」（取值积木 · 玩家的牌区）。\n2. 「这个」那格拖入「这些里属性名最大的」（取值积木 · 找牌），属性名选魔力消耗。「取最大」默认开着，不用动。\n3. 它的「这些」拖入「从这些牌里挑出带属性的牌」（取值积木 · 找牌），属性点 ＋ 选宝具。\n4. 「这些牌」拖入「把甲乙丙丁合成一批」（取值积木 · 一批东西），甲、乙拖入同在「玩家的牌区」的「玩家的从者技能区」「玩家的御主技能区」，丁空着不用。\n5. 丙那格再拖一块「把甲乙丙丁合成一批」（取值积木 · 一批东西），四格分别拖入「玩家的牌库」「玩家的手牌」「玩家的已打出的牌」「玩家的弃牌堆」。一块最多合四批，所以套两层。\n\n所有玩家格都空着，就是发动效果的玩家。最外面那块算出「是」，这一项才能选。",
+			"title": "宝具绽放 · 判断是否打出宝具",
+			"body": "在[color=#edc880]条件 1[/color]里从外向内搭取值积木。这一步只搭判断，下一步再填候选牌。\n\n1. 放入「这一批里有这个吗」。在「这一批」放「玩家的已打出的牌」。\n2. 在「这个」放「这些里属性名最大的」，属性名选[color=#edc880]魔力消耗[/color]，保持「取最大」开启。\n3. 在「这些」放「从这些牌里挑出带属性的牌」，属性选[color=#edc880]宝具[/color]。暂时留空「这些牌」。\n\n本练习按牌面费用比较，省略正式卡对战场、折扣和明置出牌记录的处理。",
 			"highlight": [
 				"PalettePanel",
 				"ScriptBox"
 			],
 			"checks": [
-				{
-					"text": "把自己各区的牌合成一批",
-					"path": [
-						"specials",
-						"SKILLS",
-						{
-							"shown_skill_name": "对魔力"
-						},
-						"effects",
-						{
-							"need_activate": false
-						},
-						"options",
-						0,
-						"activation_requirements",
-						0,
-						"funcs"
-					],
-					"has": [
-						{
-							"func_name": "merge_arrays"
-						},
-						{
-							"func_name": "get_player_deck"
-						},
-						{
-							"func_name": "get_player_hand_cards"
-						},
-						{
-							"func_name": "get_player_played_cards"
-						},
-						{
-							"func_name": "get_player_discard"
-						}
-					]
-				},
-				{
-					"text": "再加上从者技能区和御主技能区",
-					"path": [
-						"specials",
-						"SKILLS",
-						{
-							"shown_skill_name": "对魔力"
-						},
-						"effects",
-						{
-							"need_activate": false
-						},
-						"options",
-						0,
-						"activation_requirements",
-						0,
-						"funcs"
-					],
-					"has": [
-						{
-							"func_name": "get_player_servant_skills"
-						},
-						{
-							"func_name": "get_player_master_skills"
-						}
-					]
-				},
 				{
 					"text": "挑出宝具",
 					"path": [
@@ -1116,9 +1084,81 @@
 			]
 		},
 		{
-			"title": "宝具绽放：获得战果",
-			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_mana_resistance.png",
-			"body": "条件满足才会走到这里，所以选项 1 下面直接给战果：\n1. 「把玩家的战果设为……再加……」（执行积木 · 改玩家数值）拖进选项 1，点「加上」那格的「默认」，填 1。\n2. 在这块上右键「复制」，在它下面的「把积木拖到这里」右键「粘贴」。副本和原来那块共用同一个效果数字 1。\n3. 在副本上右键「加一个「仅当」条件」。下面的积木都直接嵌进空位，不用保存结果：\n4. 「仅当」那格拖入「值落在列表里吗」（取值积木 · 判断），列表填 [0, 1]。\n5. 「值」那格拖入「甲和乙比大小」（取值积木 · 判断），乙点 ▾ 选「效果数字」，填 4。比出来 0 是等于、1 是大于，合起来就是「≥ 4」。\n6. 「甲」那格拖入「对象的属性名」（取值积木 · 找牌），属性名选魔力消耗。\n7. 「对象」那格照上一步的做法取最贵的宝具：放「这些里属性名最大的」选魔力消耗，它的「这些」放「从这些牌里挑出带属性的牌」选宝具，那块的「这些牌」放「玩家的已打出的牌」。条件已保证最贵的宝具打出过，只在已打出的牌里找就够了。",
+			"title": "宝具绽放 · 合并六个牌区",
+			"body": "接着填筛选宝具的[color=#edc880]这些牌[/color]。每块「把甲乙丙丁合成一批」只有四格，所以要套两层。\n\n外层放第一块。\n甲　玩家的从者技能区\n乙　玩家的御主技能区\n丙　再放一块「把甲乙丙丁合成一批」\n丁　留空\n\n内层四格依次放[color=#edc880]玩家的牌库、玩家的手牌、玩家的已打出的牌、玩家的弃牌堆[/color]。玩家格都留空。\n\n现在可以从六个牌区挑出费用最高的宝具，再检查它是否在已打出的牌里。",
+			"highlight": [
+				"PalettePanel",
+				"ScriptBox"
+			],
+			"checks": [
+				{
+					"text": "把自己各区的牌合成一批",
+					"path": [
+						"specials",
+						"SKILLS",
+						{
+							"shown_skill_name": "对魔力"
+						},
+						"effects",
+						{
+							"need_activate": false
+						},
+						"options",
+						0,
+						"activation_requirements",
+						0,
+						"funcs"
+					],
+					"has": [
+						{
+							"func_name": "merge_arrays"
+						},
+						{
+							"func_name": "get_player_deck"
+						},
+						{
+							"func_name": "get_player_hand_cards"
+						},
+						{
+							"func_name": "get_player_played_cards"
+						},
+						{
+							"func_name": "get_player_discard"
+						}
+					]
+				},
+				{
+					"text": "再加上从者技能区和御主技能区",
+					"path": [
+						"specials",
+						"SKILLS",
+						{
+							"shown_skill_name": "对魔力"
+						},
+						"effects",
+						{
+							"need_activate": false
+						},
+						"options",
+						0,
+						"activation_requirements",
+						0,
+						"funcs"
+					],
+					"has": [
+						{
+							"func_name": "get_player_servant_skills"
+						},
+						{
+							"func_name": "get_player_master_skills"
+						}
+					]
+				}
+			]
+		},
+		{
+			"title": "宝具绽放 · 先加 1 点战果",
+			"body": "回到[color=#edc880]选项 1[/color]的执行区，别把奖励放进「条件 1」。\n\n1. 拖入「把玩家的战果设为……再加……」。保留「设为」的默认值，点「加上」里的「默认」填[color=#edc880]1[/color]。\n2. 右键复制这块，在下方「把积木拖到这里」右键粘贴。\n3. 只在第二块上右键，选「加一个「仅当」条件」。\n\n第一块给基础战果，第二块给额外战果。接下来给第二块补条件。",
 			"highlight": [
 				"PalettePanel",
 				"ScriptBox"
@@ -1145,7 +1185,17 @@
 							"func_name": "edit_score"
 						}
 					]
-				},
+				}
+			]
+		},
+		{
+			"title": "宝具绽放 · 费用达到 4 再加 1",
+			"body": "在[color=#edc880]第二块的「仅当」[/color]里，从外向内填。\n\n1. 放「值落在列表里吗」，列表填 [0, 1]。\n2. 在「值」放「甲和乙比大小」，乙选「效果数字」填[color=#edc880]4[/color]。比较结果 0 表示相等，1 表示大于。\n3. 甲放「对象的属性名」，属性名选魔力消耗。\n4. 对象放「这些里属性名最大的」，也选魔力消耗。\n5. 在「这些」放「从这些牌里挑出带属性的牌」，选宝具。「这些牌」放「玩家的已打出的牌」。\n\n前置条件满足时，费用 3 应得 1 点战果，费用 4 应得 2 点。",
+			"highlight": [
+				"PalettePanel",
+				"ScriptBox"
+			],
+			"checks": [
 				{
 					"text": "取到最贵宝具的魔力消耗",
 					"path": [
@@ -1197,7 +1247,7 @@
 					]
 				},
 				{
-					"text": "比出来 ≥ 0",
+					"text": "列表包含 0 和 1",
 					"path": [
 						"specials",
 						"SKILLS",
@@ -1273,9 +1323,9 @@
 			]
 		},
 		{
-			"title": "加第三张技能牌：誓约胜利之剑",
+			"title": "誓约胜利之剑 · 勾选真名解放",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_excalibur.png",
-			"body": "回到本体再加一张技能牌，照卡面填：\n• 牌名：誓约胜利之剑\n• 卡图：选这张技能牌的图\n• 属性：力量、宝具\n• 发动要花：8\n• 威力：12\n• 程序用的名字里的内部名：excalibur\n• 词条：一行写 true_name_release\n\n卡面顶上的【真名解放】是词条：这张牌明置打出后，你的真名就解放了。风王结界第一条效果里「真名解放了吗」判断的正是这个状态。",
+			"body": "点「← 本体」，在「技能」里再加一张技能牌。\n\n牌名　[color=#edc880]誓约胜利之剑[/color]\n内部名　[color=#edc880]excalibur[/color]\n卡图　筛选 excalibur.png\n属性　力量、宝具\n发动要花　[color=#edc880]8[/color]　　 威力　[color=#edc880]12[/color]\n\n找到「词条」，勾选内置的[color=#edc880]真名解放（true_name_release）[/color]。明置打出这张牌后，风王结界就会按真名已解放的费用计算。",
 			"highlight": [
 				"CardBox",
 				"SubList"
@@ -1293,7 +1343,7 @@
 					"not_empty": true
 				},
 				{
-					"text": "填好内部名",
+					"text": "内部名为 excalibur",
 					"path": [
 						"specials",
 						"SKILLS",
@@ -1302,7 +1352,7 @@
 						},
 						"skill_name"
 					],
-					"not_empty": true
+					"has": "excalibur"
 				},
 				{
 					"text": "选好卡图",
@@ -1376,9 +1426,9 @@
 			]
 		},
 		{
-			"title": "高潮回合时，合计威力+4",
+			"title": "誓约胜利之剑 · 合计威力加 4",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_excalibur.png",
-			"body": "卡面「战斗阶段：高潮回合时，合计威力+4」要[color=#c9a45c]两个时机同时成立[/color]：\n1. 加一条效果，卡面文字照抄。时机加「自己战斗阶段中」和「自己高潮时」。\n2. 「发动方式与限制」勾「时机要全部同时成立」，不然任意一个成立就能发动。\n3. 照前面的做法：勾「玩家点牌才发动」，「最多用几次」填 1，勾「每回合重新计次」，再点「改成让玩家选一项」。\n4. 选项 1 下面放「把玩家的合计威力设为……再加……」（执行积木 · 改玩家数值），点「加上」那格的「默认」，填 4。\n\n卡面加的是[color=#c9a45c]合计威力[/color]，不是这张牌的威力：别用「牌的威力加……」，那会把牌面的 12 永久改大。合计威力的加成回合结束会自动清掉。",
+			"body": "加一条效果，卡面和选项文字用下句。\n\n[color=#edc880]战斗阶段：高潮回合时，合计威力+4[/color]\n\n1. 添加「自己战斗阶段中」和「自己高潮时」，勾[color=#edc880]时机要全部同时成立[/color]。漏勾会让任一时机都能触发。\n2. 勾「玩家点牌才发动」，保留激活要求。点「改成让玩家选一项」，填选项文字。\n3. 再展开「发动方式与限制」，「最多用几次」填 1，勾「每回合重新计次」。\n4. 在选项 1 放「把玩家的合计威力设为……再加……」，在「加上」填[color=#edc880]4[/color]。\n\n这里改玩家的合计威力，牌面威力仍是 12。",
 			"highlight": [
 				"ScriptBox"
 			],
@@ -1548,9 +1598,9 @@
 			]
 		},
 		{
-			"title": "赢得第 11 回合的战斗就获胜",
+			"title": "誓约胜利之剑 · 第 11 回合获胜",
 			"image": "res://data/servants/00001_artoria_pendragon/00001_artoria_pendragon_excalibur.png",
-			"body": "卡面最后一句「若你赢得第11回合的战斗，获得游戏胜利」：\n1. 加一条效果，卡面文字照抄，时机选「自己赢得战斗时」。\n2. 勾「自动发动」，同时[color=#c9a45c]手动勾上「要先激活这张牌」[/color]：自动发动默认不要求激活，不勾的话这张牌没打出也会判你获胜。\n3. 「把玩家的项目改成值」（执行积木 · 改玩家数值）拖到「当……时」下面，项目选胜利判定覆盖，值选是。\n4. 在它上面右键「加一个「仅当」条件」，「仅当」那格拖入「值等于值吗」（取值积木 · 判断）。\n5. 左边那格拖入「现在是第几回合」（取值积木 · 玩家信息），右边点 ▾ 选「效果数字」，填 11。",
+			"body": "再加一条效果，卡面文字填下面这句。\n\n[color=#edc880]若你赢得第11回合的战斗，获得游戏胜利[/color]\n\n1. 选「自己赢得战斗时」。勾「自动发动」后再勾[color=#edc880]要先激活这张牌[/color]，避免没打出就触发。\n2. 在时机下放「把玩家的项目改成值」。项目选「胜利判定覆盖」，值选「是」。\n3. 右键这块，选「加一个「仅当」条件」。在「仅当」里放「值等于值吗」。\n4. 左边放「现在是第几回合」，右边选「效果数字」填[color=#edc880]11[/color]。",
 			"highlight": [
 				"PalettePanel",
 				"ScriptBox"
@@ -1686,21 +1736,22 @@
 			]
 		},
 		{
-			"title": "在内存中检查练习",
-			"body": "看右边「还要修的地方」：清空即完成内存中的练习，阿尔托莉雅的三张技能牌就都做好了。不必保存，也不能保存或打包；即使关闭教程面板，练习副本仍禁止写入 JSON。卡面顶部可恢复教程前的原稿。",
+			"title": "复查练习并恢复原稿",
+			"body": "若上方提示漏做，点[color=#edc880]回到遗漏处[/color]。步骤目录只切换说明，请在「子牌」里切到对应的卡。补完后从目录跳回最后一步。\n\n拖开教程标题栏，查看「还要修的地方」。先处理错误，警告可逐条核对。勾选结果只检查练习中的关键字段，不能替代实战测试。\n\n[color=#edc880]完成[/color]会收起说明，练习仍不能保存。点卡面顶部「恢复教程前原稿」退出练习。若原稿有未保存的修改，请先恢复再新建或打开其他卡。",
 			"highlight": [
 				"IssueList"
 			],
 			"checks": [
 				{
-					"text": "内存中的卡已通过问题检查（不保存）",
+					"text": "没有阻止制卡的错误",
 					"from": "state",
 					"path": [
 						"ready"
 					],
 					"has": true
 				}
-			]
+			],
+			"review": true
 		}
 	]
 }

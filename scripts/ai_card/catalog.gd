@@ -14,7 +14,7 @@ var _versions := {}
 var _enums := {}
 var _operations := {}
 
-const SANDBOX := "user://ai_card_authoring/sandbox"
+const Paths = preload("res://scripts/ai_card/resource_paths.gd")
 
 static func isolated() -> bool:
 	var args := OS.get_cmdline_user_args()
@@ -22,8 +22,9 @@ static func isolated() -> bool:
 
 static func configure_library(editor:Maker) -> void:
 	if not isolated(): return
+	var sandbox := Paths.authoring_root().path_join("sandbox")
 	for root in editor.file_kinds():
-		var local := ProjectSettings.globalize_path(SANDBOX).path_join(str(editor.kind_spec(root.id).root))
+		var local := sandbox.path_join(str(editor.kind_spec(root.id).root))
 		editor.schema.export_overrides[root.id] = {"root":local}
 
 func _init() -> void:
@@ -51,7 +52,8 @@ func versions() -> Dictionary:
 	return _versions.duplicate()
 
 static func data_root() -> String:
-	return ProjectSettings.globalize_path(SANDBOX.path_join("data") if isolated() else LoadHelper.resolve_path("data"))
+	if isolated(): return Paths.authoring_root().path_join("sandbox/data")
+	return ProjectSettings.globalize_path(LoadHelper.resolve_path("data"))
 
 func file_kinds() -> Array:
 	return maker.file_kinds() + Definitions.KINDS.values().duplicate(true)

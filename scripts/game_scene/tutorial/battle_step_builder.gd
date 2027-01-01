@@ -159,11 +159,14 @@ static func build_deploy(board: Control, overlay, view: Dictionary, deploy: Arra
 		body = "侦察不能直接部署。行动阶段可尝试移动进入，结算时通常得 2 战果。\n先选%s。" % dest_text
 	elif main_deployable and area.has("score"):
 		body = "事件牌右上桂冠是战果。交战获胜通常另得 %s 战果。直接部署到地利席还能增加威力。" % BaseNumber.display_text(area.score)
-		body += "\n新都的暗置事件要到行动阶段才揭晓。" if area.name == "新都" else "\n可切到魔术工房补魔力，或去新都争战果。"
+		if area.get("area_key") != "shinto":
+			body += "\n可切到魔术工房补魔力，或去新都争战果。"
 	elif main_deployable and area.get("name") == "魔术工房":
 		body = Lessons.workshop_seats(area) + "留在工房不参加战斗。想争战果，可选能部署的战场抢地利。"
 	else:
 		body += "工房补魔力，战场争战果。"
+	if turn == 1 or area.get("area_key") == "shinto":
+		body = Lessons.SHINTO_REVEAL_RULE + "\n" + body
 	return _step("deploy", turn == 1, {
 		"badge": "第 %d 回合 · 前哨部署" % turn, "title": title, "body": body,
 		"focus_rects": strip_info.focus, "pass_rects": Targets.with_browse_controls(board, overlay, strip_info.pass_rects),
@@ -210,11 +213,16 @@ static func build_cards(board: Control, overlay, view: Dictionary, actions: Dict
 			body = Diagrams.FACE if Lessons.my_area(view).has("score") else "这里不比威力。通常可以把两张手牌都暗置，省下魔力，但这两张牌的效果也不会发动。"
 	else:
 		focus = card_rects.duplicate()
-		title = "左键选牌，通常同时打出 2 张"
-		body = Diagrams.SKILL + "\n" + Diagrams.FACE if Lessons.my_area(view).has("score") else Diagrams.SKILL
+		title = First.MOVE_TITLE + " · 左键选牌" if turn == 1 else "左键选牌，通常同时打出 2 张"
+		body = First.MOVE_ROUTE + "\n" if turn == 1 else ""
 		var event_tip := Lessons.shinto_revealed(view)
 		if not event_tip.is_empty():
-			body += "\n" + event_tip
+			body += event_tip + "\n"
+		if turn == 1:
+			body += "通常同时打出 2 张。"
+		body += Diagrams.SKILL
+		if Lessons.my_area(view).has("score"):
+			body += "\n" + Diagrams.FACE
 		if not move_targets.is_empty():
 			body += "\n出牌前可点卷轴移动，括号内是魔力费用。" + First.destinations(view, move_targets, move_costs) + "。"
 		elif Lessons.my_area(view).has("score"):

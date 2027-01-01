@@ -178,7 +178,7 @@ text = "重新扫描积木"
 [node name="TutorialButton" type="Button" parent="VBoxContainer/PanelContainer/HBoxContainer"]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "以从者阿尔托莉雅和技能牌风王结界为例，一步步从空白写出一个能进游戏的从者。"
+tooltip_text = "从空白从者开始，练习组牌和三张技能牌的效果。练习不能保存，关闭面板后可继续。"
 text = "新手教程"
 
 [node name="Status" type="Label" parent="VBoxContainer/PanelContainer/HBoxContainer" unique_id=2056667185]
@@ -574,9 +574,9 @@ anchors_preset = 11
 anchor_left = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -440.0
+offset_left = -516.0
 offset_top = 64.0
-offset_right = -12.0
+offset_right = -88.0
 offset_bottom = -12.0
 grow_horizontal = 0
 grow_vertical = 2
@@ -613,6 +613,13 @@ tooltip_text = "关闭教程。已经做的修改都留着，之后可以再点�
 theme_override_colors/font_color = Color(0.9372549, 0.9019608, 0.8235294, 1)
 text = "✕"
 flat = true
+
+[node name="TutorialDirectory" type="OptionButton" parent="TutorialPanel/VBoxContainer"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "跳到指定步骤。只切换说明，保留当前编辑的卡牌。"
+fit_to_longest_item = false
+clip_text = true
 
 [node name="TutorialStep" type="Label" parent="TutorialPanel/VBoxContainer"]
 unique_name_in_owner = true
@@ -671,6 +678,12 @@ text = "上一步"
 [node name="Control" type="Control" parent="TutorialPanel/VBoxContainer/HBoxContainer"]
 layout_mode = 2
 size_flags_horizontal = 3
+
+[node name="TutorialReview" type="Button" parent="TutorialPanel/VBoxContainer/HBoxContainer"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+text = "回到遗漏处"
 
 [node name="TutorialNext" type="Button" parent="TutorialPanel/VBoxContainer/HBoxContainer"]
 unique_name_in_owner = true

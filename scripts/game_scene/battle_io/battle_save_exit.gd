@@ -89,6 +89,8 @@ func configure(board:Control, session, menu:Control) -> void:
 	_force_leave = vote_ui.force_leave
 	_force_prompt_ui = Modals.create_confirm_modal(_overlay_layer, board, "ForcePrompt", "取消", _force_leave_now)
 	_force_prompt = _force_prompt_ui.root
+	# 断线遮罩（135）应挡住投票层，但断线后打开的退出确认必须能接收输入。
+	_force_prompt.visibility_changed.connect(func(): _overlay_layer.layer = 140 if _force_prompt.visible else 120)
 	var wait_row := board.get_node_or_null("NetworkChoices/ConnectionWait/Margin/Row")
 	if wait_row != null:
 		var leave_button := _button(wait_row, "返回主菜单", _ask_leave.bind(false))
@@ -324,6 +326,8 @@ func _process(delta:float) -> void:
 	var board = _board.get_ref()
 	if session == null or board == null: return
 	_owner_force.sync_button_state()
+	if _leave_prompt.visible and _lost(session):
+		_confirm_force(_prompt_quit, "连接已中断，无法确认对局状态。")
 	if not session.local_solo and not has_confirmed_unsaved_leave() and session.view.get("phase") == "lobby" and session.read_match().is_empty():
 		_set_overlay_visible(false)
 		return

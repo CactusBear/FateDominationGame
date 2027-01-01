@@ -49,6 +49,7 @@ func build(observer: int = -1, after_serial: int = -1) -> Dictionary:
 			player[key] = bool(data.get(key, false))
 		var master = data.get("master")
 		player["avatar"] = str(master.get("_header_img")) if master != null else ""
+		player["master_command_spell_image"] = str(master.get("_command_spell_img")) if master != null else ""
 		var breakdown: Dictionary = GetPlayerTotalPower.breakdown(pid)
 		# 只传显式数值分量，不传来源对象、效果名或预览的隐藏牌。
 		player["power_breakdown"] = {}
@@ -104,7 +105,8 @@ func build(observer: int = -1, after_serial: int = -1) -> Dictionary:
 		areas.append(region)
 	var situation := card_view(MapData.active_situation, false)
 	var uses := []
-	var view := {"v": 1, "seq": sequence, "observer": observer, "round": GameProgress.current_round, "phase": str(GameProgress.get_current_phase().get("name", "")), "current_player": GameProgress.current_player_id, "game_over": GameProgress.is_game_over, "players": players, "areas": areas, "map_images": MapData.map_images.duplicate(), "situation": situation, "public_log": public_log(uses), "command_spell_uses": uses, "event_discard": cards(MapData.event_discard, false), "event_discard_by_source": event_discard_by_source(), "situation_discard": cards(MapData.situation_discard, false), "battle_result": public_battle_result(), "state": timeline_state(), "notifications": notifications, "battle_broadcast": broadcast_view()}
+	var use_images := []
+	var view := {"v": 1, "seq": sequence, "observer": observer, "round": GameProgress.current_round, "phase": str(GameProgress.get_current_phase().get("name", "")), "current_player": GameProgress.current_player_id, "game_over": GameProgress.is_game_over, "players": players, "areas": areas, "map_images": MapData.map_images.duplicate(), "situation": situation, "public_log": public_log(uses, use_images), "command_spell_uses": uses, "command_spell_use_images": use_images, "event_discard": cards(MapData.event_discard, false), "event_discard_by_source": event_discard_by_source(), "situation_discard": cards(MapData.situation_discard, false), "battle_result": public_battle_result(), "state": timeline_state(), "notifications": notifications, "battle_broadcast": broadcast_view()}
 	if situation.get("visible", false) and not situation.get("concealed", true):
 		view["situation_magic"] = number(MapData.active_situation._magic)
 	return view
@@ -249,7 +251,7 @@ func held_cards(data: Dictionary, pid: int, observer: int = -1) -> Array:
 	return result
 
 ## 公开战报与令咒使用者序列共享同一过滤。
-func public_log(uses: Array = []) -> Array:
+func public_log(uses: Array = [], use_images: Array = []) -> Array:
 	var result: Array = []
 	var labels := MapView.labels(MapData.areas)
 	var allowed := ["deploy", "move", "command_spell_used", "draw", "refill_hand", "reshuffle_discard", "magic_add", "magic_decrease", "score_add", "score_decrease", "eliminated", "true_name_release", "true_name_hidden", "game_end", "play", "regular_play", "battle", "effect"]
@@ -277,6 +279,7 @@ func public_log(uses: Array = []) -> Array:
 			public_entry.data = {"concealed": bool(facts.get("concealed", false))}
 		elif entry.type == "command_spell_used" and GameDataManager.is_independent(public_entry.actor):
 			uses.append(public_entry.actor)
+			use_images.append(CardsHelper.special_spell_image(ids, entry, public_entry.actor))
 		var line: String = LogFormatter.line(public_entry)
 		if not line.is_empty():
 			result.append(line)
@@ -291,19 +294,7 @@ static func public_phase(value: String) -> String:
 
 ## BUFF 只展示获准公开的来源；未解放从者的状态不暴露名称或图片。
 func buff_views(source: Array, own: bool) -> Array:
-	var result: Array = []
-	for buff in source:
-		if not buff is BaseBuff or (not own and not publicly_identifiable(buff)):
-			continue
-		var detail: Dictionary = identity(buff, "_buff_img", own)
-		if own:
-			# 与单人 BUFF 完整说明一致；只有所属方允许读取关联效果与层数。
-			detail["description"] = CardDescFormatter.token_desc(buff)
-		var entry := {"card": detail, "active": bool(buff._is_active)}
-		if buff is DefeatBuff:
-			entry["defeat"] = true
-		result.append(entry)
-	return result
+	return CardsHelper.buff_views(ids, source, own)
 
 ## E01 serial + 显式生命周期；构造失败拒绝整份 view，不消耗消息或补号。
 func notifications_for(observer: int, after_serial: int = -1) -> Array:

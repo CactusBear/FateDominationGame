@@ -9,13 +9,14 @@ const Proxies = preload("res://scripts/net/ui/lobby_workbench_proxies.gd")
 const RoomView = preload("res://scripts/net/ui/lobby_workbench_room.gd")
 
 const NAV_IDS := {
-	"server": 1,
-	"signal": 3,
-	"lan": 0,
-	"p2p": 2,
+	"%NavServer": 1,
+	"%NavSignal": 3,
+	"%NavLan": 0,
+	"%NavP2p": 2,
 }
 
 var _room = RoomView.new()
+var browsing := false
 
 func setup(screen) -> void:
 	# 顶部身份胶囊打开编辑弹窗
@@ -55,7 +56,7 @@ func setup(screen) -> void:
 
 	# 左导览：连接方式切换（直接复用隐藏的 %Protocol/NetworkMode）
 	for key in NAV_IDS.keys():
-		var nav_btn := screen.get_node_or_null("%Nav" + key.capitalize()) as Button
+		var nav_btn := screen.get_node_or_null(key) as Button
 		if nav_btn != null:
 			var mode_idx: int = int(NAV_IDS[key])
 			nav_btn.pressed.connect(func(): _select_nav_mode(screen, mode_idx))
@@ -69,6 +70,10 @@ func setup(screen) -> void:
 			_select_nav_mode(screen, 2)
 		)
 
+	screen.get_node("%RoomNavigation").pressed.connect(func():
+		browsing = not browsing
+		refresh(screen)
+	)
 	# 顶部离开房间按钮转发到 %Leave
 	var leave_header := screen.get_node_or_null("%LeaveHeader") as Button
 	if leave_header != null:
@@ -187,17 +192,20 @@ func _run_quick_action(screen) -> void:
 			screen._show_identity_inheritance()
 
 func _sync_nav_mode_ui(screen, mode_idx: int) -> void:
+	var displayed := 1 if shows_server(mode_idx) else mode_idx
 	for key in NAV_IDS.keys():
-		var btn := screen.get_node_or_null("%Nav" + key.capitalize()) as Button
-		Style.set_nav_active(btn, int(NAV_IDS[key]) == mode_idx)
+		var btn := screen.get_node(key) as Button
+		btn.disabled = browsing
+		Style.set_nav_active(btn, int(NAV_IDS[key]) == displayed)
 	var server_pane := screen.get_node_or_null("%ModeServerPane") as Control
 	var signal_pane := screen.get_node_or_null("%ModeSignalPane") as Control
 	var lan_pane := screen.get_node_or_null("%ModeLanPane") as Control
 	var p2p_pane := screen.get_node_or_null("%ModeP2pPane") as Control
-	if server_pane != null: server_pane.visible = mode_idx == 1
-	if signal_pane != null: signal_pane.visible = mode_idx == 3
-	if lan_pane != null: lan_pane.visible = mode_idx == 0
-	if p2p_pane != null: p2p_pane.visible = mode_idx == 2
+	if server_pane != null: server_pane.visible = displayed == 1
+	if signal_pane != null: signal_pane.visible = displayed == 3
+	if lan_pane != null: lan_pane.visible = displayed == 0
+	if p2p_pane != null: p2p_pane.visible = displayed == 2
+	lan_pane.get_node("LanJoinCard").visible = not browsing
 
 	# 将共用的 P2P/STUN 区块在对应模式下归位到弹窗或工作台容器
 	var p2p_box := screen.get_node_or_null("%P2P") as Control
@@ -215,7 +223,7 @@ func _sync_nav_mode_ui(screen, mode_idx: int) -> void:
 		p2p_help.text = "使用联机服务直连；STUN 用于辅助穿透，对局流量不走中转。" if mode_idx == 3 else "房主发送邀请码，客机回传应答码。每位客机使用独立邀请码，对局流量只走直连。"
 	var host_name_wrap := screen.get_node_or_null("%QuickRoomNameWrap") as Control
 	if host_name_wrap != null:
-		host_name_wrap.visible = mode_idx == 1
+		host_name_wrap.visible = mode_idx in [0, 1]
 	var lan_host_hint := screen.get_node_or_null("%QuickLanHint") as Control
 	if lan_host_hint != null:
 		lan_host_hint.visible = mode_idx == 0
@@ -260,6 +268,8 @@ func sync_identity_pill(screen) -> void:
 func refresh(screen) -> void:
 	var view: Dictionary = screen.session.view
 	var in_room: bool = not view.is_empty()
+	var can_browse: bool = view.get("phase") == "lobby"
+	browsing = browsing and can_browse
 	var net_mode := screen.get_node_or_null("%Protocol/NetworkMode") as OptionButton
 	var mode_idx: int = net_mode.selected if net_mode != null else 1
 	_sync_nav_mode_ui(screen, mode_idx)
@@ -269,8 +279,17 @@ func refresh(screen) -> void:
 	var room_view := screen.get_node_or_null("%RoomView") as Control
 	var back_btn := screen.get_node_or_null("%BackToMainMenu") as Button
 	var leave_btn := screen.get_node_or_null("%LeaveHeader") as Button
-	if hall_view != null: hall_view.visible = not in_room
-	if room_view != null: room_view.visible = in_room
+	if hall_view != null: hall_view.visible = not in_room or browsing
+	if room_view != null: room_view.visible = in_room and not browsing
+	var nav: Button = screen.get_node("%RoomNavigation")
+	nav.visible = can_browse
+	nav.text = "返回房间" if browsing else "返回大厅"
+	nav.tooltip_text = "回到当前房间" if browsing else "保留房间和座位，浏览联机大厅"
+	screen.get_node("%RetainedRoom").visible = browsing
+	screen.get_node("%QuickHostCard").visible = not browsing
+	screen.get_node("%ServerDirectCodeCard").visible = not browsing
+	# 保留原连接方式，浏览器独立查询公开房间，不把大厅操作发给当前房间。
+	screen._service_picker.set_server_mode_visible(shows_server(mode_idx) and (browsing or not in_room))
 	if back_btn != null: back_btn.visible = not in_room
 	if leave_btn != null:
 		leave_btn.visible = in_room
@@ -285,17 +304,26 @@ func refresh(screen) -> void:
 		mode_badge.visible = in_room
 	if in_room:
 		var rname := str(screen.session.view.get("name", ""))
+		if mode_idx == 0: rname = screen.get_node("%ModeLanPane").current_title()
 		if rname.is_empty():
 			rname = str(screen.get_node("%Protocol/RoomName").text).strip_edges()
 		if rname.is_empty():
 			rname = "圣杯战争房间"
-		if title_lbl != null: title_lbl.text = rname
+		if title_lbl != null: title_lbl.text = rname.left(32) if mode_idx == 0 else rname
 		var mode_names := ["局域网直连", "服务器房间", "手动邀请直连", "房间码直连"]
 		if mode_badge_lbl != null:
 			mode_badge_lbl.text = mode_names[clampi(mode_idx, 0, 3)]
 		if sub_lbl != null:
 			var sel_name: String = screen.get_node("%RoomModeText").text
 			sub_lbl.text = sel_name if not sel_name.is_empty() else "WAITING ROOM"
+		if mode_idx == 0: sub_lbl.text += "  ·  端口 %d" % int(screen.get_node("%LanPortInput").value)
+		if browsing:
+			title_lbl.text = "联机大厅"
+			mode_badge.hide()
+			sub_lbl.text = "MULTIPLAYER  /  FATE DOMINATION"
+			var exit_action := "解散房间" if screen._owner else "离开房间"
+			var port := "\n端口 %d" % int(screen.get_node("%LanPortInput").value) if mode_idx == 0 else ""
+			screen.get_node("%RetainedRoom/Summary").text = "当前房间 · %s%s\n\n座位已保留。点「返回房间」继续。\n换房前请先%s。" % [rname, port, exit_action]
 
 	# 选人进行中最小化回看大厅时提供“回到选人仪式”横幅
 	var sel_banner := screen.get_node_or_null("%SelectionResumeCard") as Control
@@ -317,6 +345,9 @@ func refresh(screen) -> void:
 		return
 
 	_room.refresh(screen)
+
+func shows_server(mode_idx: int) -> bool:
+	return mode_idx == 1 or (browsing and mode_idx != 0)
 
 func poll(screen) -> void:
 	var srv_code_view := screen.get_node_or_null("%ServerRoomCodeInput") as LineEdit

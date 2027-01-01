@@ -4,10 +4,18 @@ extends RefCounted
 ## 新手教程状态机、练习副本管理与控件闪烁引导（100% 兼容 artoria_pendragon.json）。
 
 var ui
+var _lesson_path := ""
+var _review_index := -1
+var _directory:OptionButton
+var _review:Button
 
 
 func _init(owner_ui) -> void:
 	ui = owner_ui
+	_directory = ui.get_node("%TutorialDirectory")
+	_directory.item_selected.connect(go_tutorial_step)
+	_review = ui.get_node("%TutorialReview")
+	_review.pressed.connect(func(): go_tutorial_step(_review_index))
 
 
 func practice_save_blocked() -> bool:
@@ -21,6 +29,7 @@ func leave_practice() -> void:
 	if ui.tutorial_practice:
 		close_tutorial()
 		ui.tutorial_practice = false
+		_lesson_path = ""
 		ui.tutorial_previous.clear()
 
 
@@ -60,6 +69,11 @@ func open_tutorial_menu() -> void:
 func start_tutorial(index:int) -> void:
 	if index < 0 or index >= ui.tutorials.size():
 		return
+	var lesson:Dictionary = ui.tutorials[index]
+	var steps:Array = lesson.data.steps
+	if steps.is_empty():
+		return
+	var resume_step:int = ui.tutorial_index if ui.tutorial_practice and _lesson_path == lesson.path else 0
 	if not ui.tutorial_practice:
 		ui._commit()
 		ui.tutorial_previous = {
@@ -82,8 +96,12 @@ func start_tutorial(index:int) -> void:
 		ui._refresh_all()
 		ui.dirty = false
 		ui._reset_history("教程练习副本：还没新建", false)
-	ui.tutorial = ui.tutorials[index].data
-	ui.tutorial_index = 0
+	_lesson_path = lesson.path
+	ui.tutorial = lesson.data
+	ui.tutorial_index = mini(resume_step, steps.size() - 1)
+	_directory.clear()
+	for i in steps.size():
+		_directory.add_item("%02d / %02d   %s" % [i + 1, steps.size(), steps[i].get("title", "")])
 	ui.tutorial_panel.visible = true
 	ui._show_help(str(ui.tutorial.get("title", "新手教程")), str(ui.tutorial.get("intro", "")))
 	paint_tutorial()
@@ -105,6 +123,11 @@ func tutorial_prev() -> void:
 func tutorial_next() -> void:
 	var steps:Array = ui.tutorial.get("steps", [])
 	if ui.tutorial_index >= steps.size() - 1:
+		if steps.is_empty():
+			return
+		if steps.back().get("review", false) and (_review_index >= 0 or not tutorial_results().all(func(r): return r)):
+			ui._set_status("还有未完成的练习或卡牌错误。可点 ✕ 暂停，稍后继续。")
+			return
 		close_tutorial()
 		ui._set_status("✓ 教程结束；练习副本不会写入 JSON，可恢复原稿或普通打开/新建。")
 		return
@@ -146,14 +169,14 @@ func paint_tutorial() -> void:
 		return
 	var step:Dictionary = steps[ui.tutorial_index]
 	ui.tutorial_title.text = str(ui.tutorial.get("title", "新手教程"))
-	ui.tutorial_step_label.text = "第 " + str(ui.tutorial_index + 1) + " / " + str(steps.size()) + " 步：" + str(step.get("title", ""))
+	_directory.select(ui.tutorial_index)
+	ui.get_node("%TutorialScroll").scroll_vertical = 0
 	var image = str(step.get("image", ""))
 	var texture:Texture2D = LoadHelper.load_texture(image) if image != "" else null
 	ui.tutorial_image.texture = texture
 	ui.tutorial_image.visible = texture != null
 	ui.tutorial_body.text = str(step.get("body", ""))
 	ui.tutorial_prev_button.disabled = ui.tutorial_index == 0
-	ui.tutorial_next_button.text = "完成" if ui.tutorial_index == steps.size() - 1 else "下一步 ▶"
 	refresh_tutorial()
 	_blink_tutorial_targets(step.get("highlight", []))
 
@@ -174,7 +197,28 @@ func refresh_tutorial() -> void:
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		line.add_theme_color_override("font_color", ui.C_OK if done else ui.HINT)
 		ui.tutorial_checks.add_child(line)
-	var all_done := results.all(func(r): return r)
+	var last:bool = ui.tutorial_index == steps.size() - 1
+	_review_index = -1
+	if steps[ui.tutorial_index].get("review", false):
+		# 编辑焦点只在教学当步有意义，复查时只看卡牌数据。
+		for i in ui.tutorial_index:
+			for check in steps[i].get("checks", []):
+				if check.get("from", "data") == "state" and check.get("path", []) != ["kind"]:
+					continue
+				if not ui.maker.tutorial_check(check, ui.data, {"kind": ui.card_kind if ui.data != null else ""}):
+					_review_index = i
+					break
+			if _review_index >= 0:
+				break
+	_review.visible = _review_index >= 0
+	var all_done := results.all(func(r): return r) and _review_index < 0
+	ui.tutorial_step_label.text = "本步已完成 %d / %d" % [results.count(true), checks.size()]
+	if _review.visible:
+		ui.tutorial_step_label.text = "请补做第 %d 步 · %s" % [_review_index + 1, steps[_review_index].title]
+	elif not all_done:
+		ui.tutorial_step_label.text += "   ·   待完成「%s」" % checks[results.find(false)].text
+	ui.tutorial_next_button.text = "完成" if last else ("下一步 ▶" if all_done else "先看下一步")
+	ui.tutorial_next_button.disabled = last and steps[ui.tutorial_index].get("review", false) and not all_done
 	ui.tutorial_next_button.modulate = Color(0.75, 1.0, 0.75) if all_done and not checks.is_empty() else Color(1, 1, 1)
 
 

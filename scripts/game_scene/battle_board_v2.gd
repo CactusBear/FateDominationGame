@@ -498,8 +498,9 @@ func _process(delta: float) -> void:
 			_check_effect_prompt()
 		_hold_match_for_presentation(delta)
 		_v2_enhancements.update_process(self, delta)
-		_phase_cues.sync(_source.read_view(), _source.read_actions(), not _is_progress_blocked() and _end_command_available())
-		_phase_cues.update_time(_source.read_view(), network_session.phase_clock.display if network_session.get("phase_clock") != null else {})
+		var cue_view: Dictionary = _source.read_view()
+		_phase_cues.sync(cue_view, _source.read_actions(), not _is_progress_blocked() and _end_command_available())
+		_phase_cues.update_time(cue_view, network_session.phase_clock.display if network_session.get("phase_clock") != null else {})
 		return
 	_update_held_cards(delta)
 	_v2_enhancements.update_process(self, delta)
@@ -2426,24 +2427,8 @@ func _request_held_effect(effect) -> void:
 	if _activation_effect_ids().has(id):
 		_submit_battle_command("activate", {"effect": id})
 
-## 牌面身份来自本人视图。待答可能早于卷轴绑定，不能靠当前帧的按钮可见性判断。
 func _declared_card_effect_ids(spells_only: bool = false) -> Array:
-	var declared: Array = []
-	for player in _source.read_view().get("players", []):
-		if player.get("id") != _battle_command_observer:
-			continue
-		var cards: Array = player.get("command_spells", []).duplicate()
-		if not spells_only:
-			for entry in player.get("held_cards", []):
-				cards.append(entry.card)
-			cards.append_array(player.get("played_cards", []))
-			for entry in player.get("zone_hand_entries", []):
-				cards.append(entry.card)
-		for card in cards:
-			for id in card.get("effects", []):
-				if id is int and id > 0 and not declared.has(id):
-					declared.append(id)
-	return declared
+	return _effect_affordances.declared_card_effect_ids(_source.read_view(), _battle_command_observer, spells_only)
 
 ## 新发动的合法性只来自 actions，重开已有待答不提交新发动命令。
 func _activation_effect_ids(spells_only: bool = false) -> Array:

@@ -1,6 +1,7 @@
 extends Node
 const PREF := "user://last_room_service.cfg"
 const DEFAULT_PORT := 24680
+const Endpoint := preload("res://scripts/net/p2p/room_service_endpoint.gd")
 var server:LineEdit
 var room:LineEdit
 var host_field:LineEdit
@@ -22,6 +23,7 @@ var remembered:=""
 var deadline:=0
 var _reprobe_at:=0
 var _server_mode_visible:=false
+var _server_target_chosen := false
 var _manual_selected:=false
 var invite:=""
 var trusted := ""
@@ -46,7 +48,7 @@ func setup(field:LineEdit, input:LineEdit, address_field:LineEdit=null, port_box
 		_custom_signal_slot = custom_slot
 		custom_slot.add_child(picker)
 		_signal_manual_input = LineEdit.new()
-		_signal_manual_input.placeholder_text = "手动填写信令地址，如 ws://127.0.0.1:24680 或 wss://..."
+		_signal_manual_input.placeholder_text = "信令地址，如 127.0.0.1 或 192.168.1.8:24680"
 		_signal_manual_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_signal_manual_input.visible = false
 		_signal_manual_input.text_changed.connect(func(v: String):
@@ -77,7 +79,7 @@ func setup(field:LineEdit, input:LineEdit, address_field:LineEdit=null, port_box
 	if cfg.load(PREF)==OK:
 		remembered=str(cfg.get_value("connection","url",""))
 		trusted=str(cfg.get_value("connection","confirmed_url",""))
-	server.hide();server.placeholder_text="联机服务地址，如 ws://127.0.0.1:24680 或 wss://..."
+	server.hide();server.placeholder_text="信令地址，如 127.0.0.1 或 192.168.1.8:24680"
 	server.text_changed.connect(func(v: String):
 		if _signal_manual_input != null and _signal_manual_input.text != v:
 			_signal_manual_input.text = v
@@ -114,6 +116,8 @@ func bind_server_target(address_field:LineEdit, port_box:SpinBox) -> void:
 		target_parent.move_child(server_picker,idx);target_parent.move_child(server_rescan_btn,idx+1)
 	server_picker.custom_minimum_size=Vector2(220,0)
 	server_picker.item_selected.connect(_on_server_picker_selected)
+	host_field.text_changed.connect(_mark_server_target)
+	port_field.value_changed.connect(_mark_server_target)
 	server_rescan_btn.text="搜索服务端";server_rescan_btn.pressed.connect(rescan)
 	set_server_mode_visible(false)
 	_sync_server_picker()
@@ -157,6 +161,10 @@ func _on_picker_selected(i:int) -> void:
 	elif server.text in available:
 		server.text=""
 	_set_manual_input_visible(manual, manual)
+
+func _mark_server_target(_value) -> void:
+	_server_target_chosen = true
+	_sync_server_picker()
 
 func _on_server_picker_selected(i:int) -> void:
 	var url:String=str(server_picker.get_item_metadata(i))
@@ -212,7 +220,20 @@ func _close_probes() -> void:
 	probes.clear()
 
 func valid(url:String)->bool:
-	return preload("res://scripts/net/p2p/room_service_endpoint.gd").permitted(url)
+	return Endpoint.permitted(url)
+
+func _connection_url() -> String:
+	var address := server.text.strip_edges()
+	if address.is_empty() or address.contains("://"):
+		return address
+	if address == "::1":
+		address = "[::1]"
+	var local_url := "ws://" + address
+	if not valid(local_url):
+		return "wss://" + address
+	if address.is_valid_ip_address() or address == "[::1]":
+		return "%s:%d" % [local_url, DEFAULT_PORT]
+	return local_url
 
 func probe(url:String):
 	if not valid(url) or checked.has(url) or checked.size()>=24:return
@@ -282,7 +303,7 @@ func _apply_discovered() -> void:
 				picker.disabled = false
 				_set_manual_input_visible(true)
 				if _signal_hint != null:
-					_signal_hint.text = "未扫描到可用信令端：请先启动信令服务后点「重新搜索」，或直接手动填写 ws://IP:端口 / wss://域名。"
+					_signal_hint.text = "未扫描到可用信令端。可重新搜索，或直接输入 IP 或域名。本机和局域网默认端口为 %d。" % DEFAULT_PORT
 		else:
 			picker.hide()
 			if deadline==0:_set_manual_input_visible(true)
@@ -337,7 +358,7 @@ func _sync_server_picker() -> void:
 			matched=i+1
 	if matched>0:
 		server_picker.select(matched)
-	elif _server_mode_visible and host_field!=null and port_field!=null and (cur_host.is_empty() or cur_host=="127.0.0.1"):
+	elif not _server_target_chosen and _server_mode_visible and host_field!=null and port_field!=null and (cur_host.is_empty() or cur_host=="127.0.0.1"):
 		server_picker.select(1)
 		_on_server_picker_selected(1)
 
@@ -354,11 +375,11 @@ func _invalid_url_reason(url:String) -> String:
 			return "发现多个联机服务，请先在下拉框中选择一个，或选「手动填写」输入地址"
 		_set_manual_input_visible(true, true)
 		if deadline > 0:
-			return "正在搜索局域网联机服务，请稍候或直接填写地址（如 ws://127.0.0.1:24680）"
-		return "请先填写联机服务地址（本机/局域网如 ws://127.0.0.1:24680，公网必须使用 wss://）"
+			return "正在搜索局域网联机服务，请稍候或直接填写地址（如 127.0.0.1）"
+		return "请先填写信令服务的 IP 或域名，可指定端口（如 192.168.1.8:24680）"
 	_set_manual_input_visible(true, true)
 	if not url.begins_with("ws://") and not url.begins_with("wss://"):
-		return "联机服务地址须以 ws://（本机/局域网 IP）或 wss://（公网）开头，例如 ws://127.0.0.1:24680"
+		return "请填写 IP 或域名，完整地址仅支持 ws:// 或 wss://"
 	if url.begins_with("ws://"):
 		return "ws:// 仅允许本机或局域网数字 IP（如 ws://127.0.0.1:24680），域名或公网地址必须使用 wss://"
 	return "联机服务地址格式无效，请检查协议、地址和端口"
@@ -374,7 +395,7 @@ func prepare(joining:bool)->bool:
 				return false
 			server.text=parts[0].uri_decode();text=parts[1]
 		room.text = display_code(wire_code(text))
-	var url:=server.text.strip_edges()
+	var url:=_connection_url()
 	if not valid(url):
 		last_error=_invalid_url_reason(url)
 		return false
@@ -389,7 +410,7 @@ func prepare(joining:bool)->bool:
 	return true
 
 func _approved():
-	if server.text.strip_edges()!=_pending_url or (_pending_join and room.text!=_pending_code):return
+	if _connection_url()!=_pending_url or (_pending_join and room.text!=_pending_code):return
 	_once=_pending_url
 	connection_approved.emit(_pending_join)
 	_once=""

@@ -7,7 +7,6 @@ var _board: Control
 var _session
 var _panel: PanelContainer
 var _toggle_btn: Button
-var _badge_unread := 0
 var _scroll: ScrollContainer
 var _msg_list: VBoxContainer
 var _input: LineEdit
@@ -34,7 +33,7 @@ func attach(board: Control, session) -> void:
 			if entry is Dictionary:
 				var history_item: Dictionary = entry.duplicate()
 				history_item["self"] = entry.get("sender", -1) == session.peer_id()
-				_append_entry(history_item, false)
+				_append_entry(history_item)
 	if _msg_list.get_child_count() == 0:
 		_append_system_tip("仅本机可见" if session == null or session.local_solo else "消息将发给房间内所有成员")
 
@@ -159,8 +158,6 @@ func toggle_panel() -> void:
 func set_panel_open(open: bool) -> void:
 	_panel.visible = open
 	if open:
-		_badge_unread = 0
-		_sync_button_label()
 		_scroll_to_bottom.call_deferred()
 
 
@@ -186,7 +183,7 @@ func send_text(raw: String) -> void:
 		return
 	var entry := {"sender_name": "我方", "text": clean, "self": true}
 	_local_fallback_log.append(entry)
-	_append_entry(entry, false)
+	_append_entry(entry)
 
 
 func _on_receipt(seq: int, ok: bool, reason: String) -> void:
@@ -200,14 +197,16 @@ func _on_reset(_generation: int, _reason: String) -> void:
 	_append_system_tip("连接中断，消息是否送达未知。")
 
 func push_demo_message(sender_name: String, text: String, is_self: bool = false) -> void:
-	_append_entry({"sender_name": sender_name, "text": text, "self": is_self}, false)
+	_append_entry({"sender_name": sender_name, "text": text, "self": is_self})
 
 
 func _on_session_chat(entry: Dictionary) -> void:
 	var is_mine := _session != null and int(entry.get("sender", -1)) == int(_session.peer_id())
 	var copy := entry.duplicate()
 	copy["self"] = is_mine
-	_append_entry(copy, not is_mine)
+	_append_entry(copy)
+	if not is_mine and not _panel.visible:
+		set_panel_open(true)
 
 
 func _append_system_tip(text: String) -> void:
@@ -219,7 +218,7 @@ func _append_system_tip(text: String) -> void:
 	_msg_list.add_child(lbl)
 
 
-func _append_entry(entry: Dictionary, count_unread: bool) -> void:
+func _append_entry(entry: Dictionary) -> void:
 	var row := RichTextLabel.new()
 	row.bbcode_enabled = false
 	row.fit_content = true
@@ -236,16 +235,8 @@ func _append_entry(entry: Dictionary, count_unread: bool) -> void:
 		Color(0.95, 0.85, 0.56, 1.0) if is_self else Color(0.88, 0.91, 0.96, 1.0)
 	)
 	_msg_list.add_child(row)
-	if count_unread and (_panel == null or not _panel.visible):
-		_badge_unread += 1
-		_sync_button_label()
-	_scroll_to_bottom.call_deferred()
-
-
-func _sync_button_label() -> void:
-	if _toggle_btn == null:
-		return
-	_toggle_btn.text = "聊天 (%d)" % _badge_unread if _badge_unread > 0 else "聊天"
+	if _panel.visible:
+		_scroll_to_bottom.call_deferred()
 
 
 func _scroll_to_bottom() -> void:

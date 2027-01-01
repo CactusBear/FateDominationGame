@@ -11,6 +11,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 SOURCES = ['ConfigDocument.cs', 'ManagedGateway.cs', 'ManagerWindow.cs', 'ServerEntry.cs']
 GUIDE = 'Windows服务端使用指南.md'
+ICON = HERE.parents[1] / 'assets' / 'fate-icon-red.ico'
 
 
 def assemble(source, expected, destination):
@@ -22,6 +23,7 @@ def assemble(source, expected, destination):
         compiler = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
         for name, flags in [('FateServer.exe', ['/target:winexe']), ('FateServer.console.exe', ['/target:exe', '/define:CONSOLE_ENTRY'])]:
             subprocess.run([str(compiler), '/nologo', '/codepage:65001', '/optimize+', '/platform:x64', *flags,
+                            '/win32icon:' + str(ICON),
                             '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Web.Extensions.dll',
                             '/out:' + str(stage / name), *(str(HERE / f) for f in SOURCES)], check=True)
         with zipfile.ZipFile(src) as original:
