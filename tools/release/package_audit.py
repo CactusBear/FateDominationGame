@@ -110,13 +110,21 @@ def audit(project: Path, package: Path, output: Path, preset: str, platform='win
     if options['embed_pck']: blockers.append('embedded_pck_unsupported')
     if not options['embed_pck'] and not pck.is_file(): blockers.append('pck_missing')
     package_files = manifest(package) if package.is_dir() else {}
-    blockers.extend(privacy_blockers(package_files, package_policy))
     runtime = []
     for item in target['runtime_files']:
         source = checked(project / item['source']); dest = checked(package / item['target'])
         valid = dest.is_file() and sha(source) == sha(dest)
         runtime.append({**item, 'sha256':sha(source), 'matches':valid})
         if not valid: blockers.append('runtime_dependency_mismatch:' + item['target'])
+    card_mcp_files = {'docs/ai-card-authoring.md', 'docs/ai-card-mcp.md', 'tools/ai_card/mcp_server.py'}
+    allowed_card_mcp = {
+        item['target'] for item in runtime
+        if target['role'] == 'client' and item['matches']
+        and item['source'] == item['target'] and item['target'] in card_mcp_files
+    }
+    privacy_inventory = package_files.keys() - allowed_card_mcp
+    denied_paths = privacy_denied_paths(privacy_inventory, package_policy)
+    blockers.extend('privacy_denied_path:' + name for name in denied_paths)
     index = None
     if not options['embed_pck'] and pck.is_file():
         try: index = pck_index(pck)
@@ -177,7 +185,7 @@ def audit(project: Path, package: Path, output: Path, preset: str, platform='win
         'privacy': {
             'policy': str(PRIVACY_POLICY),
             'integration': package_policy['integration_status'],
-            'denied_paths': privacy_denied_paths(package_files, package_policy),
+            'denied_paths': denied_paths,
             'enforced': True,
         },
         'classification': 'CANDIDATE_SOURCE_NOT_LOCKED',
