@@ -23,6 +23,7 @@ sed -i '' '/^\[rendering\]$/a\
 textures/vram_compression/import_s3tc_bptc=true\
 textures/vram_compression/import_etc2_astc=true
 ' "$project/project.godot"
+python3 tools/release/build_date.py "$project/project.godot"
 cp tools/macos/client.cfg "$project/export_presets.cfg"
 cp tools/macos/check.gd.txt "$out/check.gd"
 "$godot" --headless --path "$project" --import

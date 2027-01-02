@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from path_safety import checked, new_output, scratch_root, write_new_json
 from release_contract import NAME, declarations
+from build_date import current_build_date, stamp_project
 
 EXTENSIONS = {'.gd','.uid','.tscn','.tres','.gdshader','.gdshaderinc','.glb','.json','.png','.jpg','.jpeg','.webp','.svg','.ico','.ttf','.otf','.woff','.woff2','.ogv','.ogg','.wav','.mp3','.txt','.md','.csv','.import','.theme','.res','.cfg'}
 DIRECTORIES = ('scripts', 'operations', 'assets', 'data', 'json_maker', 'server/scripts', 'server/scenes')
@@ -133,8 +134,10 @@ def inventory(root, runtime_files=None, role=None, *, cold=False):
     return sorted(result)
 
 
-def transform(source, preset=None, rels=None, role=None):
+def transform(source, preset=None, rels=None, role=None, build_date=None):
     project_text = transform_project(source, role)
+    if build_date is not None:
+        project_text = stamp_project(project_text, build_date)
     blocks = re.split(r'(?m)^(?=\[[^\n]+\]\s*$)', (source / 'export_presets.cfg').read_text(encoding='utf-8-sig'))
     selected = {}
     for block in blocks:
@@ -190,7 +193,7 @@ def verify(project, manifest_path):
     if set(inventory(source, runtime, (value.get('explicit_target') or {}).get('role'))) != set(value['source_files']): raise ValueError('源码资源集合变化')
     if any(checked(source / rel) != source / rel or sha(source / rel) != digest for rel, digest in value['source_files'].items()): raise ValueError('冻结后源码变化')
     expected = dict(value['source_files'])
-    for rel, text in transform(source, value.get('preset'), list(value['source_files']), (value.get('explicit_target') or {}).get('role')).items(): expected[rel] = hashlib.sha256(text.encode('utf-8')).hexdigest()
+    for rel, text in transform(source, value.get('preset'), list(value['source_files']), (value.get('explicit_target') or {}).get('role'), value.get('build_date')).items(): expected[rel] = hashlib.sha256(text.encode('utf-8')).hexdigest()
     if value.get('explicit_target'):
         expected[NAME] = hashlib.sha256(contract_text(value['explicit_target']).encode('utf-8')).hexdigest()
     if expected != actual: raise ValueError('冻结转换不符合源码/project/preset 契约')
@@ -210,7 +213,8 @@ def prepare(source, target, manifest_path, dry_run=False, *, preset=None, role=N
         explicit = {'preset':preset,'platform':'windows','role':role,'executable':executable,'runtime_files':runtime_files}
     rels = inventory(source, runtime_files if explicit else None, role)
     hashes = {rel: sha(source / rel) for rel in rels}
-    transformed = transform(source, preset, rels, role)
+    build_date = current_build_date()
+    transformed = transform(source, preset, rels, role, build_date)
     if explicit: transformed[NAME] = contract_text(explicit)
     for rel in rels:
         if Path(rel).suffix not in {'.gd', '.tscn', '.tres', '.godot'}: continue
@@ -240,6 +244,7 @@ def prepare(source, target, manifest_path, dry_run=False, *, preset=None, role=N
         select(target, preset, 'windows', role)
     report = {'source':str(source),'target':str(target),'prepared':True,'godot_invoked':False,'native_loaded':False,'source_files':hashes,'transformed':sorted(transformed),'files':{rel:sha(target / rel) for rel in rels}, 'classification':'CANDIDATE_SOURCE_NOT_LOCKED','preset':preset,'explicit_target':explicit,'allowed_root':str(checked(allowed_root)) if allowed_root else str(scratch_root())}
     if explicit: report['files'][NAME] = sha(target / NAME)
+    report['build_date'] = build_date
     write_new_json(manifest_path, report)
     verify(target, manifest_path)
     print(json.dumps({'mode':'PREPARED','files':len(rels),'manifest':str(manifest_path),'godot_invoked':False}, ensure_ascii=False))
