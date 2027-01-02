@@ -18,6 +18,7 @@ var _phase_banner = PhaseTransitionBanner.new()
 var _reveal = preload("res://scripts/game_scene/v2/situation_reveal.gd").new()
 var _card_play_anim = CardPlayAnim.new()
 var _command_spell = preload("res://scripts/game_scene/v2/command_spell_anim.gd").new()
+var _true_name_reveal = preload("res://scripts/game_scene/v2/true_name_reveal_anim.gd").new()
 var _card_transfer = preload("res://scripts/game_scene/v2/card_transfer_anim.gd").new()
 
 
@@ -54,7 +55,10 @@ func handle_input(board: Control, event: InputEvent) -> void:
 func update_process(board: Control, delta: float) -> void:
 	var modal_open: bool = board._native_modal_visible()
 	var view: Dictionary = board._source.read_view() if board._source != null else {}
-	_command_spell.sync(board, view, delta)
+	var replay_or_over: bool = (board.network_session != null and board.network_session.get("read_only_replay") == true) or bool(view.get("game_over", false))
+	if not _true_name_reveal.is_busy() or replay_or_over:
+		_command_spell.sync(board, view, delta)
+	_true_name_reveal.sync(board, view, delta, _command_spell.is_busy())
 	_card_transfer.sync(board, view)
 	_reveal.sync(board, view, delta, modal_open or board._is_paused() or _phase_banner.is_visible())
 	_update_situation_drawer(board, delta, modal_open)
@@ -102,7 +106,7 @@ func play_card_takeoff(board: Control, fly_layer: Control, slot: Control, card, 
 
 
 func is_card_play_anim_busy() -> bool:
-	return _card_play_anim.is_busy() or _command_spell.is_busy()
+	return _card_play_anim.is_busy() or _command_spell.is_busy() or _true_name_reveal.is_busy()
 
 
 func card_play_duration() -> float:

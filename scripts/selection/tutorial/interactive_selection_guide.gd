@@ -272,6 +272,8 @@ func _has_popup_window() -> bool:
 	return false
 
 func _input(event: InputEvent) -> void:
+	if (selection_screen.get_node("PauseLayer/PauseMenu") as Control).visible:
+		return
 	if _overlay == null or _last_step_key.is_empty():
 		return
 	if _last_step_key in ["dice_wait", "summon_anim"] or _has_popup_window():

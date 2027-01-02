@@ -47,7 +47,7 @@
 								"funcs": [
 									{
 										"func_name": "get_players_in_same_area",
-										"parameters": [],
+										"parameters": [-1, false, true, true],
 										"var_index": 0
 									},
 									{
@@ -127,12 +127,6 @@
 							{
 								"shown_option_name": "行动阶段：将你的地利变为3倍",
 								"activation_requirements": [
-									{
-										"message": "尚未真名解放",
-										"funcs": [
-											{"func_name": "is_true_name_released", "parameters": [-1], "var_index": 0}
-										]
-									},
 									{
 										"message": "当前不在战场，无法发动",
 										"funcs": [

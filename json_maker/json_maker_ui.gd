@@ -170,6 +170,7 @@ var ai_prompt_host:Window
 
 
 func _ready() -> void:
+	preload("res://scripts/game_scene/v2/pause_menu_layer.gd").attach(self, return_to_main_menu)
 	maker = Maker.new()
 	codec = Codec.new(maker.container_params(), maker.option_params())
 	catalog_sig = maker.catalog_signature()
@@ -211,9 +212,7 @@ func _setup_scene() -> void:
 		palette_dnd.clear_drop_hint()
 		return d is Dictionary and (d.has("new") or d.has("node")), func(_at, _d): pass)
 	%PalettePanel.set_drag_forwarding(Callable(), palette_dnd.palette_can_drop, palette_dnd.palette_drop)
-	for split in splits:
-		split.dragged.connect(func(_o): history_layout.remember_ratio(split))
-		split.resized.connect(func(): history_layout.on_split_resized(split))
+	history_layout.bind_splits()
 	widgets.init_menus()
 	palette_dnd.set_palette_section(palette_section)
 

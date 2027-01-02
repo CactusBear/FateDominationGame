@@ -185,19 +185,12 @@ func setup(view: Dictionary, return_label := "") -> void:
 		_lost,
 		palette,
 		TextShader,
-		dismiss,
-		_set_button_hover
+		dismiss
 	)
 	_title_parts.button.text = "查看战果" if view.get("game_over", false) else "继续观战"
 	if not return_label.is_empty():
-		var back := Button.new()
-		back.name = "Return"
-		back.text = return_label
-		back.theme_type_variation = &"GoldButtonV"
-		back.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-		back.pressed.connect(_return_pressed)
-		add_child(back)
-		back.set_anchors_preset(PRESET_TOP_RIGHT)
+		var back := SettlementUI.build_action(self, _lost, palette, return_label, _return_pressed, true)
+		back.button.name = "Return"
 		_title_parts["back"] = back
 
 	_flash = ColorRect.new()
@@ -225,13 +218,6 @@ func _build_ring_text(servant_class: String, servant_name: String) -> String:
 		parts.append(servant_name.to_upper())
 	parts.append("HOLY GRAIL WAR")
 	return "  *  ".join(parts) + "  *  "
-
-
-func _set_button_hover(value: bool) -> void:
-	var bg: Control = _title_parts.get("button_bg")
-	if bg != null:
-		bg.set("hovered", value)
-		bg.queue_redraw()
 
 
 func _return_pressed() -> void:
@@ -292,11 +278,6 @@ func _layout() -> void:
 
 	SettlementUI.layout_master_seal(_seal_parts, size, unit)
 	SettlementUI.layout_title_block(_title_parts, size, unit)
-	if _title_parts.has("back"):
-		var back: Button = _title_parts.back
-		back.add_theme_font_size_override("font_size", maxi(14, roundi(17 * unit)))
-		back.size = Vector2(148, 44) * unit
-		back.position = Vector2(size.x - back.size.x - 32 * unit, 28 * unit)
 
 
 func _process(delta: float) -> void:
@@ -360,4 +341,7 @@ func _process(delta: float) -> void:
 	if slash != null:
 		slash.modulate.a = smoothstep(0.30, 1.05, _age)
 	(_title_parts["subtitle"] as Control).modulate.a = smoothstep(0.36, 1.02, _age)
-	(_title_parts["button_wrap"] as Control).modulate.a = smoothstep(0.46, 1.12, _age)
+	var actions_alpha := smoothstep(0.46, 1.12, _age)
+	(_title_parts["button_wrap"] as Control).modulate.a = actions_alpha
+	if _title_parts.has("back"):
+		(_title_parts.back.wrap as Control).modulate.a = actions_alpha

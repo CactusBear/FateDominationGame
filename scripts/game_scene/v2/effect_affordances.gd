@@ -3,6 +3,42 @@ extends RefCounted
 
 const CardStyles = preload("res://scripts/game_scene/v2/master_skill_tags.gd")
 
+var _played_state: Array = []
+
+## 选牌回执与局面可分帧到达。只更新发动入口，不重建卡位或重播飞牌。
+func sync_played(board: Control, observer: int, rebound: bool) -> void:
+	if observer < 0:
+		return
+	var ready: bool = board._held_input_available()
+	var actions: Dictionary = board._source.read_actions() if ready else {}
+	var state := [ready, actions.get("effects", [])]
+	if not rebound and state == _played_state:
+		return
+	_played_state = state.duplicate(true)
+	if rebound:
+		return
+	var rows: Array = []
+	for group in board._play_group_nodes():
+		if group.get_meta("player_id") == observer:
+			rows.append(group.get_node("Cards/Row"))
+	var residue := board.get_node_or_null("LocalResiduePile/Cards/Row")
+	if residue != null:
+		rows.append(residue)
+	for row in rows:
+		for slot in row.get_children():
+			var effects: Array = board._manual_effects_of(slot.get_meta("card"), actions)
+			bind_played_button(board, slot, effects, ready)
+
+func bind_played_button(board: Control, slot: Control, effects: Array, ready: bool) -> void:
+	slot.set_meta("manual_effects", effects)
+	var available: bool = board._can_resume_effect_from(slot) or (ready and not effects.is_empty())
+	board._sync_manual_affordance_frame(slot, available)
+	var button := slot.get_node("EffectButton") as Button
+	button.visible = available
+	button.disabled = not available
+	if not available:
+		(button.get_node("Effects") as PopupMenu).hide()
+
 static func matches_source(card: Dictionary, effect: Dictionary) -> bool:
 	var card_id: int = int(card.get("id", 0))
 	return card_id > 0 and bool(card.get("visible", false)) and not bool(card.get("concealed", true)) \

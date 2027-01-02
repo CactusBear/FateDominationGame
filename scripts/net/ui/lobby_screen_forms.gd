@@ -21,6 +21,13 @@ static func load_identity_preferences(screen) -> void:
 	if not current_user.is_empty():
 		username_changed(screen, current_user)
 
+static func bind_server_admin(screen) -> void:
+	var command = screen.get_node("%ServerAdmin/Command")
+	screen.get_node("%ServerAdmin/Send").pressed.connect(func():
+		screen.session.request("server_admin_command", {"command":command.text}))
+	screen.session.server_admin_result_received.connect(func(response:Dictionary):
+		screen.status.text = JSON.stringify(response))
+
 static func bind_identity_inputs(screen) -> void:
 	var username_box = screen.get_node("%Identity/Username")
 	var nickname_box = screen.get_node("%Connection/Name")
@@ -204,6 +211,15 @@ static func reset_idle_session_for_host(screen) -> void:
 		s.close()
 		screen._signal.close()
 		screen._p2p.close()
+
+static func server_connect_error(host: String, port: int, result: Error) -> String:
+	match result:
+		ERR_CANT_RESOLVE:
+			return "无法解析服务器地址 %s，请检查域名、IP 地址或 DNS 设置。" % host
+		ERR_CANT_CREATE:
+			return "无法创建到服务器 %s:%d 的本机 UDP 连接，请检查本机网络。" % [host, port]
+		_:
+			return "无法连接到服务器 %s:%d（%s）" % [host, port, error_string(result)]
 
 static func format_rejection(reason:String) -> String:
 	if reason == "用户名已被使用":

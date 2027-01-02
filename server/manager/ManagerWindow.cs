@@ -24,6 +24,8 @@ namespace FateServerManager {
         readonly Label state = new Label {Text="未启动",AutoSize=true,Margin=new Padding(14,8,0,0)};
         readonly TextBox report = new TextBox {ReadOnly=true,Multiline=true,Dock=DockStyle.Bottom,Height=64,ScrollBars=ScrollBars.Vertical};
         readonly FlowLayoutPanel toolbar = Bar(), commands = Bar();
+        readonly ContextMenuStrip roomMenu = new ContextMenuStrip();
+        bool confirmingRoom;
         readonly TabControl tabs = new TabControl {Dock=DockStyle.Fill};
         readonly TabPage settings = new TabPage("服务配置"), online = new TabPage("在线管理");
         readonly Timer tick = new Timer {Interval=400};
@@ -55,7 +57,22 @@ namespace FateServerManager {
             var tables = new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=3};
             foreach(var v in new[]{direct,rooms,clients}){tables.RowStyles.Add(new RowStyle(SizeType.Percent,33.33f));tables.Controls.Add(v,0,tables.Controls.Count);}
             online.Controls.Add(tables);online.Controls.Add(totals);online.Controls.Add(commands);
-            ButtonOn(commands,"刷新房间和玩家",RefreshOnline);ButtonOn(commands,"房间详情",delegate {RoomCommand("info",false);});ButtonOn(commands,"保存并关房",delegate {RoomCommand("close",true);});
+            ButtonOn(commands,"刷新房间和玩家",RefreshOnline);
+            AddRoomAction("info","房间详情");
+            AddRoomAction("pause","暂停对局");
+            AddRoomAction("resume","恢复对局");
+            AddRoomAction("save","保存对局");
+            roomMenu.Items.Add(new ToolStripSeparator());
+            AddRoomAction("close","保存并关闭此房间");
+            rooms.MouseUp += delegate(object sender, MouseEventArgs e) {
+                if (e.Button != MouseButtons.Right) return;
+                var target = rooms.GetItemAt(e.X,e.Y);
+                if (target == null || !commands.Enabled || busy) return;
+                target.Selected = target.Focused = true;
+                roomMenu.Tag = target;
+                roomMenu.Show(rooms,e.Location);
+            };
+            Disposed += delegate { roomMenu.Dispose(); };
             ButtonOn(commands,"移除所选连接",delegate {if(clients.SelectedItems.Count==0)throw new InvalidOperationException("请先选择在线连接");int id;if(!Int32.TryParse(clients.SelectedItems[0].Text,out id)||id<2)return;if(Confirm("断开所选连接 "+id+"？"))Run("kick "+id);});
             ButtonOn(commands,"短码服务状态",delegate {Run("relay status");});
             FormClosing+=delegate(object sender,FormClosingEventArgs e){
@@ -117,10 +134,71 @@ namespace FateServerManager {
         }
         void Message(string text){report.Text=text;}
         bool Confirm(string t){return MessageBox.Show(this,t,"确认管理操作",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
-        void RoomCommand(string verb,bool sensitive){if(rooms.SelectedItems.Count==0)throw new InvalidOperationException("请先选择房间");string id=rooms.SelectedItems[0].SubItems[1].Text;Guid g;if(!Guid.TryParseExact(id,"N",out g))throw new InvalidDataException("房间 ID 无效");if(!sensitive||Confirm("正常关闭所选房间 "+rooms.SelectedItems[0].Text+"？"))Run("room "+id+" "+verb);}
+        void AddRoomAction(string verb,string label) {
+            ButtonOn(commands,label,delegate {
+                RoomCommand(rooms.SelectedItems.Count==1 ? rooms.SelectedItems[0] : null,verb,label);
+            });
+            roomMenu.Items.Add(label,null,delegate {
+                try { RoomCommand(roomMenu.Tag as ListViewItem,verb,label); }
+                catch(Exception e) { Message(e.Message); }
+            });
+        }
+        void RoomCommand(ListViewItem room,string verb,string label) {
+            if (busy || stopWanted || !gateway.Ready) { Message("服务未就绪或正在处理请求，请稍后重试。"); return; }
+            if (room == null || room.ListView != rooms) throw new InvalidOperationException("请重新选择房间");
+            string id = room.SubItems[1].Text;
+            Guid parsedId;
+            if (!Guid.TryParseExact(id,"N",out parsedId)) throw new InvalidDataException("房间 ID 无效");
+            if (verb == "info") {
+                Run("room "+id+" info");
+                return;
+            }
+            if (verb == "close") {
+                confirmingRoom = true;
+                try {
+                    if (!Confirm("保存并关闭房间「"+room.Text+"」？\n房间 ID："+id+"\n\n该房间的玩家将断开，其他房间不受影响。")) return;
+                } finally { confirmingRoom = false; }
+                if (room.ListView != rooms || !gateway.Ready || busy || stopWanted) { Message("房间状态已变化，请刷新后重试。"); return; }
+            }
+            ApplyRoomCommand(id,verb,label);
+        }
+        async void ApplyRoomCommand(string room,string verb,string label) {
+            busy = true;
+            UpdateState();
+            string requestId = null;
+            try {
+                Message(label+"：正在提交请求…");
+                var submitted = await gateway.Request("room "+room+" "+verb);
+                var pending = submitted["result"] as Dictionary<string,object>;
+                object value;
+                Guid parsedId;
+                if (pending == null || !pending.TryGetValue("request_id",out value) || !Guid.TryParseExact(value as string,"N",out parsedId))
+                    throw new InvalidDataException("房间管理请求编号无效");
+                requestId = (string)value;
+                Message(label+"：已提交，正在等待房间回执…");
+                var timer = Stopwatch.StartNew();
+                do {
+                    var reply = await gateway.Request("room "+room+" result "+requestId);
+                    var result = reply["result"] as Dictionary<string,object>;
+                    if (result == null) throw new InvalidDataException("房间回执格式无效");
+                    if (!result.TryGetValue("status",out value) || !Object.Equals(value,"pending")) {
+                        Message(label+"：房间已确认。"+Environment.NewLine+json.Serialize(result));
+                        return;
+                    }
+                    await Task.Delay(400);
+                } while (timer.ElapsedMilliseconds < 15000);
+                Message(label+"：等待回执超时，操作结果尚未确认。请求编号 "+requestId);
+            } catch (Exception e) {
+                Message(label+"："+e.Message+(requestId == null ? "" : "（请求编号 "+requestId+"）"));
+            } finally {
+                nextRefresh = DateTime.MinValue;
+                busy = false;
+                UpdateState();
+            }
+        }
         async void Run(string cmd){if(busy)return;busy=true;try{var reply=await gateway.Request(cmd);Message(json.Serialize(reply));}catch(Exception e){Message(e.Message);}finally{busy=false;UpdateState();}}
         async void RefreshOnline(){
-            if(busy||!gateway.Ready)return;busy=true;
+            if(busy||!gateway.Ready||roomMenu.Visible||confirmingRoom)return;busy=true;
             try{
                 var rr=await gateway.Request("rooms");var cc=await gateway.Request("list");var relay=await gateway.Request("relay status");
                 Fill(rooms,rr,new[]{"name","id","ready"},1);Fill(clients,cc,new[]{"connection","room","attached"},0);

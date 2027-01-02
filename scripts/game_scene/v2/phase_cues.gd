@@ -11,7 +11,7 @@ var _time_dot: ColorRect
 var _time: Label
 var _time_status: Label
 var _time_bar_fill: ColorRect
-var _time_style: StyleBoxFlat
+var _sparks: ColorRect
 var _time_max_key: Array = []
 var _time_max_secs: int = 1
 var _time_urgent: bool = false
@@ -21,9 +21,6 @@ const COL_NORMAL := Color(0.95, 0.85, 0.56, 1.0)
 const COL_WARN := Color(1.0, 0.72, 0.34, 1.0)
 const COL_URGENT := Color(1.0, 0.44, 0.36, 1.0)
 const COL_PAUSED := Color(0.72, 0.78, 0.88, 1.0)
-const BORDER_NORMAL := Color(0.79, 0.64, 0.36, 0.72)
-const BORDER_WARN := Color(0.95, 0.64, 0.25, 0.85)
-const BORDER_URGENT := Color(0.95, 0.36, 0.30, 0.95)
 
 
 func attach(button: Button) -> void:
@@ -43,24 +40,19 @@ func attach(button: Button) -> void:
 	set_process(false)
 
 
-func attach_time(top_bar: Control) -> void:
-	if top_bar == null:
-		return
+func attach_time(top_center: HBoxContainer) -> void:
 	_time_badge = PanelContainer.new()
 	_time_badge.name = "PhaseTime"
+	_time_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_time_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_time_badge.hide()
 
-	_time_style = StyleBoxFlat.new()
-	_time_style.bg_color = Color(0.032, 0.044, 0.072, 0.92)
-	_time_style.border_color = BORDER_NORMAL
-	_time_style.set_border_width_all(1)
-	_time_style.set_corner_radius_all(2)
-	_time_style.content_margin_left = 10.0
-	_time_style.content_margin_right = 10.0
-	_time_style.content_margin_top = 2.0
-	_time_style.content_margin_bottom = 3.0
-	_time_badge.add_theme_stylebox_override("panel", _time_style)
+	var inset := StyleBoxEmpty.new()
+	inset.content_margin_left = 12.0
+	inset.content_margin_right = 12.0
+	inset.content_margin_top = 2.0
+	inset.content_margin_bottom = 4.0
+	_time_badge.add_theme_stylebox_override("panel", inset)
 
 	var vbox := VBoxContainer.new()
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -104,6 +96,7 @@ func attach_time(top_bar: Control) -> void:
 	bar_bg.color = Color(0.79, 0.64, 0.36, 0.16)
 	bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(bar_bg)
+	bar_bg.draw.connect(_draw_track_ends.bind(bar_bg))
 
 	_time_bar_fill = ColorRect.new()
 	_time_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -112,23 +105,40 @@ func attach_time(top_bar: Control) -> void:
 	_time_bar_fill.anchor_bottom = 1.0
 	_time_bar_fill.anchor_right = 1.0
 	_time_bar_fill.color = COL_NORMAL
+	var shine := Shader.new()
+	shine.code = """shader_type canvas_item;
+void fragment() {
+	float sweep = fract(TIME * 0.43) * 1.46 - 0.23;
+	float glow = 1.0 - smoothstep(0.0, 0.20, abs(UV.x - sweep));
+	COLOR.rgb = mix(COLOR.rgb * 0.68, vec3(1.0, 0.98, 0.85), glow * 0.92);
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shine
+	_time_bar_fill.material = material
 	bar_bg.add_child(_time_bar_fill)
+	_sparks = ColorRect.new()
+	_sparks.name = "TimerSparks"
+	_sparks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_time_bar_fill.add_child(_sparks)
+	_sparks.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_sparks.offset_left = -27.0
+	_sparks.offset_right = 27.0
+	_sparks.offset_top = -20.0
+	_sparks.offset_bottom = 6.0
+	var sparks_material := ShaderMaterial.new()
+	sparks_material.shader = preload("res://scripts/game_scene/v2/timer_sparks.gdshader")
+	_sparks.material = sparks_material
 
-	if top_bar is HBoxContainer:
-		top_bar.add_child(_time_badge)
-	else:
-		# 固定在顶栏右侧、聊天按钮(x=1526)左侧，避免被回合圆点挤出屏幕
-		_time_badge.layout_mode = 0
-		_time_badge.anchor_left = 1.0
-		_time_badge.anchor_right = 1.0
-		_time_badge.anchor_top = 0.0
-		_time_badge.anchor_bottom = 0.0
-		_time_badge.offset_left = -410.0
-		_time_badge.offset_right = -410.0
-		_time_badge.offset_top = 7.0
-		_time_badge.offset_bottom = 39.0
-		_time_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		top_bar.add_child(_time_badge)
+	top_center.add_child(_time_badge)
+
+
+func _draw_track_ends(track: ColorRect) -> void:
+	for x in [-5.0, track.size.x + 5.0]:
+		var p := Vector2(x, track.size.y * 0.5)
+		var a := Vector2(3, 0)
+		var b := Vector2(0, 3)
+		track.draw_polyline(PackedVector2Array([p-a, p-b, p+a, p+b, p-a]), Color("c9a463"), 1.0, true)
 
 
 func update_time(view: Dictionary, state: Dictionary) -> void:
@@ -189,13 +199,16 @@ func update_time(view: Dictionary, state: Dictionary) -> void:
 	_time_status.visible = not status_text.is_empty()
 	_time_bar_fill.anchor_right = ratio if current else 1.0
 	_time_bar_fill.get_parent().visible = current
+	_sparks.visible = current and not paused and ratio > 0.0
+	var heat := clampf((11.0 - float(state.get("seconds", 0))) / 10.0, 0.0, 1.0)
+	var spark_material := _sparks.material as ShaderMaterial
+	spark_material.set_shader_parameter("heat", heat)
+	spark_material.set_shader_parameter("edge_bias", clampf((0.08 - ratio) / 0.08, 0.0, 1.0) - clampf((ratio - 0.92) / 0.08, 0.0, 1.0))
 
 	var fg := COL_URGENT if urgent else (COL_WARN if warn else (COL_PAUSED if paused else COL_NORMAL))
-	var bd := BORDER_URGENT if urgent else (BORDER_WARN if warn else BORDER_NORMAL)
 	_time.add_theme_color_override("font_color", fg)
 	_time_dot.color = fg
 	_time_bar_fill.color = fg
-	_time_style.border_color = bd
 	_time_urgent = urgent
 	set_process(visible or _time_urgent)
 

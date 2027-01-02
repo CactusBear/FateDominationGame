@@ -36,7 +36,8 @@ static func fit_confirmation_panel(board: Control, panel: Control) -> void:
 	var inner_w := maxf(0.0, target_w - inset_x)
 	for child in box.get_children():
 		if child is Control and child.visible:
-			(child as Control).size.x = inner_w
+			if not box is Container or (child.size_flags_horizontal & Control.SIZE_FILL) != 0:
+				(child as Control).size.x = inner_w
 			if child is Container:
 				(child as Container).queue_sort()
 	_sync_options_scroll_height(panel, box, max_h - inset_y)

@@ -84,8 +84,8 @@ func _ready() -> void:
 		_fail("heartbeat_publication 必须显式声明合法的正整数毫秒预算")
 		return
 	gateway.manager.data_settings = data.duplicate(true)
-	if not gateway.manager.configure_deployment_broadcast_confirmation(configuration.get("broadcast_confirmation_capable",false)):
-		_fail("broadcast_confirmation_capable 必须是本机显式布尔声明")
+	if not gateway.manager.configure_deployment_broadcast_confirmation(DeploymentValidation.broadcast_confirmation_setting(configuration)):
+		_fail("broadcast_confirmation_capable 必须是布尔值")
 		return
 	if not configuration.get("relay",{}) is Dictionary or not signaling.configure(configuration.get("relay",{})):
 		_fail("信令配置无效：" + signaling.error)

@@ -24,6 +24,7 @@ var _syncing_slider := false
 var _dragging_slider := false
 
 func _ready() -> void:
+	preload("res://scripts/game_scene/v2/pause_menu_layer.gd").attach(self, _go_back)
 	%Open.pressed.connect(open_picker)
 	%EmptyOpen.pressed.connect(open_picker)
 	%Back.pressed.connect(_go_back)

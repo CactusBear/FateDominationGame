@@ -2174,7 +2174,7 @@
     },
     "get_players_in_same_area": {
       "say": "和 {player_id} 在同一战区的玩家",
-      "help": "勾「包含自己」时连自己也算上。",
+      "help": "勾「包含自己」时连自己也算上。默认按代表玩家去重。按战场单位结算威力时可开启 return_board_ids，使分身和本体分别返回。",
       "result": "Array[player]"
     },
     "get_players_in_map_area": {

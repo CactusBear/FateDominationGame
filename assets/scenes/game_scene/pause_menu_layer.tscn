@@ -1,0 +1,77 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/game_scene/v2/pause_menu_layer.gd" id="pause_layer"]
+[ext_resource type="Theme" path="res://assets/scenes/main_menu/lobby_theme.tres" id="menu_theme"]
+
+[node name="PauseLayer" type="CanvasLayer"]
+layer = 115
+script = ExtResource("pause_layer")
+
+[node name="InputShield" type="Control" parent="."]
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="PauseMenu" type="Panel" parent="." unique_id=665294929]
+visible = false
+layout_mode = 0
+offset_left = 760.0
+offset_top = 360.0
+offset_right = 1160.0
+offset_bottom = 600.0
+theme = ExtResource("menu_theme")
+theme_type_variation = &"GoldPanel"
+
+[node name="Title" type="Label" parent="PauseMenu" unique_id=1909445684]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 20.0
+offset_right = 180.0
+offset_bottom = 64.0
+theme_type_variation = &"Gold"
+theme_override_font_sizes/font_size = 22
+text = "暂停"
+vertical_alignment = 1
+
+[node name="Box" type="VBoxContainer" parent="PauseMenu" unique_id=160728172]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = 20.0
+offset_right = -24.0
+offset_bottom = -20.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 12
+
+[node name="BtnMainMenu" type="Button" parent="PauseMenu/Box" unique_id=134029911]
+custom_minimum_size = Vector2(144, 44)
+layout_mode = 2
+size_flags_horizontal = 8
+theme_type_variation = &"GhostButton"
+theme_override_font_sizes/font_size = 18
+text = "返回主菜单"
+
+[node name="Hint" type="Label" parent="PauseMenu/Box" unique_id=1641416402]
+layout_mode = 2
+theme_type_variation = &"Gold2"
+theme_override_font_sizes/font_size = 15
+text = "返回主菜单会作废本局全部进度"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="BtnResume" type="Button" parent="PauseMenu/Box" unique_id=459518980]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_type_variation = &"GoldButtonV"
+theme_override_font_sizes/font_size = 18
+text = "继续"
+
+[node name="BtnQuit" type="Button" parent="PauseMenu/Box" unique_id=1817592829]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_type_variation = &"GhostButton"
+theme_override_font_sizes/font_size = 18
+text = "退出游戏"

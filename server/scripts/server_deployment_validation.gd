@@ -6,8 +6,11 @@ const Bootstrap = preload("res://server/scripts/server_bootstrap.gd")
 const Paths = preload("res://server/scripts/recovery_path_safety.gd")
 const CleanupPolicy = preload("res://server/scripts/temporary_cleanup_policy.gd")
 
+static func broadcast_confirmation_setting(configuration:Dictionary) -> Variant:
+	return configuration.get("broadcast_confirmation_capable", true)
+
 static func configuration_error(configuration:Dictionary) -> String:
-	if not configuration.get("broadcast_confirmation_capable",false) is bool: return "broadcast_confirmation_capable 必须是本机显式布尔声明"
+	if not broadcast_confirmation_setting(configuration) is bool: return "broadcast_confirmation_capable 必须是布尔值"
 	if heartbeat_config(configuration.get("heartbeat_publication",{})) == null: return "heartbeat_publication 配置无效"
 	if cleanup_config(configuration.get("temporary_cleanup",{})) == null: return "temporary_cleanup 配置无效"
 	# 仅剔除本机已校验字段；共享字段/角色门保持原次序和完整错误。

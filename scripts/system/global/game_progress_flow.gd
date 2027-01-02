@@ -356,7 +356,8 @@ static func end_phase(gp, source_context:Variant = null) -> void:
 	if gp.is_game_over or gp._effects_block_progress():
 		return
 	gp._phase_end_pending = false
-	if phase.get("resolve_battle", false) and gp._battle_result_state == BattleResolver.ResultState.SEALED and not gp.is_game_over and gp.battle_broadcast_requires_confirm:
+	if phase.get("resolve_battle", false) and gp._battle_result_state == BattleResolver.ResultState.SEALED \
+			and gp.battle_broadcast_requires_confirm and not gp.battle_broadcast_confirmers().is_empty():
 		gp._battle_broadcast_pending = true
 		gp._battle_broadcast_confirmed = []
 		gp.renew_battle_broadcast_batch()

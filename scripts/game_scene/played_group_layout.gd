@@ -3,6 +3,28 @@ extends RefCounted
 const FOCUS_SCALE := 1.25
 const FOCUS_MIN_SCALE := 2.0
 
+static func bind_residue(group: Control, row: Control, cards: Array) -> void:
+	var ids := {}
+	for card in cards:
+		if card.has("id"): ids[card.id] = true
+	var stacked := false
+	for slot in row.get_children():
+		var face = slot.get_meta("card")
+		var mark := slot.get_node("ResidueMark") as Label
+		mark.visible = face is Dictionary and face.get("visible", false) and not face.get("concealed", true) and ids.has(face.get("id"))
+		if mark.visible and slot.get_index() < row.get_child_count() - 1:
+			stacked = true
+	group.set_meta("stacked_residue", stacked)
+	_format_marks(row, group.get_meta("expanded", false))
+
+static func _format_marks(row: Control, expanded: bool) -> void:
+	for slot in row.get_children():
+		var mark := slot.get_node("ResidueMark") as Label
+		if not mark.visible: continue
+		var narrow := not expanded and slot.get_index() < row.get_child_count() - 1
+		mark.text = "残\n留" if narrow else "残留"
+		mark.size = Vector2(19, 38) if narrow else Vector2(38, 21)
+
 ## 每个战场独立维护展开与滚动。残留牌的小横排由战板单独处理。
 static func sync_header(group: Control) -> void:
 	var expanded := bool(group.get_meta("expanded", false))
@@ -17,6 +39,7 @@ static func set_expanded(group: Control, expanded: bool) -> void:
 		if open == bool(sibling.get_meta("expanded", false)): continue
 		sibling.set_meta("expanded", open)
 		sync_header(sibling)
+		_format_marks(sibling.get_node("Cards/Row"), open)
 		var cards := sibling.get_node("Cards") as ScrollContainer
 		cards.scroll_horizontal = 0
 		cards.scroll_vertical = 0

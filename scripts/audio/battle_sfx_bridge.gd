@@ -14,7 +14,7 @@ const META_HAND_HOVER_BOUND := &"_sfx_hand_hover_bound"
 const ANIM_ALIGNED_SFX := [
 	SfxIds.CARD_PLAY_SLAM, SfxIds.CARD_SET_HIDDEN,
 	SfxIds.PIECE_DEPLOY, SfxIds.PIECE_MOVE,
-	SfxIds.COMMAND_SPELL,
+	SfxIds.COMMAND_SPELL, SfxIds.TRUE_NAME_REVEAL,
 ]
 
 var _board: Control = null
@@ -360,13 +360,18 @@ func _poll_snapshot() -> void:
 		_adopt_baseline(view)
 		return
 
+	var suppressed: Array = []
+	if _board_handles_landing_sfx():
+		suppressed = ANIM_ALIGNED_SFX.duplicate()
+		if _is_replay():
+			suppressed.erase(SfxIds.TRUE_NAME_REVEAL)
 	var events := Differ.diff_views(
 		_prev_view,
 		view,
 		_seen_notice_ids,
 		_is_replay(),
 		_own_has_manual_interaction(),
-		ANIM_ALIGNED_SFX if _board_handles_landing_sfx() else []
+		suppressed
 	)
 	_schedule_match_events(events)
 	_adopt_baseline(view)

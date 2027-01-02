@@ -173,7 +173,6 @@ var _refresh_accum: float = 0.0
 var _breathing: Array = []
 var _selected_cards: Array = []
 var _submitting := false
-var _portrait_textures: Dictionary = {}
 var _hand_drawer_open := 0.0
 
 @onready var _tpl: Control = $Templates
@@ -188,6 +187,7 @@ var _hand_drawer_open := 0.0
 @onready var _strips: Control = $Strips
 @onready var _hint: Control = $Hint
 @onready var _self: Control = $Self
+var _portrait_textures: Dictionary = {}
 @onready var _master: Control = $Master
 @onready var _hand: Control = $Hand
 @onready var _ops: Control = $Ops
@@ -277,7 +277,7 @@ const EVENT_STACK_GAP := 16.0           ## 事件牌堆与混战区之间保留�
 const ZOOM_PREVIEW_HEIGHT := 460.0
 const ZOOM_PREVIEW_MAX_WIDTH := 760.0
 const ZOOM_KEEPALIVE_SECONDS := 1.2        ## 从源卡移向预览时跨过间隙的保活时间
-const ZOOM_HOVER_DELAY_SECONDS := 1.0      ## 悬浮停留多久才弹放大图，短暂划过不触发
+const ZOOM_HOVER_DELAY_SECONDS := 0.5      ## 悬浮停留多久才弹放大图，短暂划过不触发
 
 
 @onready var _tactical_confirm: Control = $ModalLayer/TacticalConfirm
@@ -301,7 +301,7 @@ func _ready() -> void:
 	_ops.get_node("EndButton").pressed.connect(_on_end_phase_pressed)
 	_phase_cues = PhaseCues.new()
 	_phase_cues.attach(_ops.get_node("EndButton"))
-	_phase_cues.attach_time($Top)
+	_phase_cues.attach_time($Top/Center)
 	_phase_cues.alert.connect(func(): SfxManager.play(SfxIds.UI_NOTIFY, {"ignore_cooldown":true}))
 	CardSelectModalStyle.setup_card_select_panel(self, _card_select_panel)
 	CardSelectModalStyle.setup_simple_choice_modal(self, _effect_modal, "Box/ButtonsRow/BtnConfirm", "Box/ButtonsRow/BtnCancel")
@@ -317,7 +317,6 @@ func _ready() -> void:
 	if oog_btn and not oog_btn.pressed.is_connected(_on_local_out_of_game_pressed):
 		oog_btn.pressed.connect(_on_local_out_of_game_pressed)
 	$CardBrowser/Panel/Close.pressed.connect(_close_card_browser)
-	$LogBrowser/Panel/Close.pressed.connect(func() -> void: $LogBrowser.hide())
 	$CardModificationHistory/Panel/Close.pressed.connect(_close_card_modification_history)
 	var drawer_box := _opponent_drawer.get_node("VBox") as Control
 	drawer_box.set_meta("layout_insets", Vector4(drawer_box.offset_left, drawer_box.offset_top, drawer_box.offset_right, drawer_box.offset_bottom))
@@ -391,25 +390,6 @@ func _exit_tree() -> void:
 		_host_lifecycle = null
 
 
-func _open_game_log() -> void:
-	var lines := PackedStringArray()
-	var battle_res: Dictionary = GameProgress.last_battle_result if GameProgress else {}
-	lines.append_array(_battle_result_lines(battle_res, "══ 本次战斗结算 ══"))
-	if not lines.is_empty():
-		lines.append("")
-	lines.append("══ 对局历史日志 ══")
-	var logs: Array = GameLog.query({}, null, -1)
-	for i in range(logs.size() - 1, -1, -1):
-		var line: String = _format_game_log_line(logs[i])
-		if not line.is_empty():
-			lines.append(line)
-	$LogBrowser/Panel/Entries.text = "\n\n".join(lines)
-	$LogBrowser/Panel/Entries.scroll_to_line(0)
-	$EventDiscardMenu.hide()
-	$LogBrowser.show()
-	_raise_modal($LogBrowser)
-
-
 func _default_area_index() -> int:
 	if network_session != null:
 		return _network_presenter.default_area_index()
@@ -433,7 +413,8 @@ func _capture_final_result() -> void:
 
 func _read_network_lobby_state() -> bool:
 	if _save_exit_ui != null and _save_exit_ui.has_confirmed_unsaved_leave(): return false
-	if _outcome.waiting_for_return(): return false
+	# 房主已完成归档且本机收到重置后，旧终局快照不再阻止成员回房。
+	# 房主自己的请求回执仍由 BattleHostLifecycle 单独校验。
 	return network_session != null and network_session.view.get("phase", "") == "lobby" and network_session.read_match().is_empty()
 
 func _read_finished_lobby_request() -> Dictionary:
@@ -444,8 +425,8 @@ func _read_finished_lobby_request() -> Dictionary:
 		return {}
 	return {"view_seq":state.seq}
 
-func _request_finished_lobby() -> void:
-	_outcome.return_from_match(self, _host_lifecycle)
+func _request_finished_lobby(from_spectating := false) -> void:
+	_outcome.return_from_match(self, _host_lifecycle, from_spectating)
 
 
 func _bind_board_return_controls() -> void:
@@ -984,9 +965,7 @@ func _bind_local_out_of_game_button(player: Dictionary) -> void:
 	var cards: Array = player.get("out_of_game_cards", [])
 	button.visible = not cards.is_empty()
 	button.text = "游戏外 ×%d" % cards.size()
-	var list := _ops.get_node_or_null("BuffBox/List") as Control
-	if list != null:
-		list.offset_bottom = 130.0 if button.visible else 162.0
+	_ops.get_node("BuffBox/Scroll").offset_bottom = 130.0 if button.visible else 162.0
 
 ## 供网络视图刷新同步本方状态区入口；空视图按无牌处理。
 func _bind_out_of_game_button(view: Dictionary) -> void:
@@ -1046,9 +1025,6 @@ func _clear_shared_phase_residue_visuals() -> void:
 func _bind_phase_timeline(cur: int, current: String, state: Dictionary) -> void:
 	var center := _top.get_node("Center")
 	_set_text(center, "RoundLabel", "第 %d 回合" % cur)
-	var climax: Array = state.get("climax_rounds", [])
-	var total: int = int(state.get("total_rounds", 0))
-	_set_text(center, "NightLabel", "高潮回合" if climax.has(cur) else "夜 %d / %d" % [cur, total])
 	preload("res://scripts/game_scene/battle_io/round_timeline_dots.gd").render_timeline(self, center, cur, current, state)
 
 
@@ -1726,6 +1702,8 @@ func _on_play_group_toggle(event: InputEvent, group: Control) -> void:
 func _played_step_ratio(group: Control, count: int, aspect: float) -> float:
 	if bool(group.get_meta("expanded", false)):
 		return aspect + PLAYED_CARD_GAP_RATIO
+	if group.get_meta("stacked_residue", false):
+		return aspect * maxf(0.20, float(group.get_meta("stack_step_ratio")))
 	return aspect * minf(float(group.get_meta("stack_step_ratio")), float(group.get_meta("stack_span_ratio")) / maxf(1.0, count - 1))
 
 
@@ -1742,8 +1720,7 @@ func _notification(what: int) -> void:
 func _input(event: InputEvent) -> void:
 	if is_instance_valid(_match_settlement):
 		if event.is_action_pressed("ui_cancel"):
-			_match_settlement.dismiss()
-			get_viewport().set_input_as_handled()
+			_handle_escape()
 		return
 	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		_peek.release()
@@ -2120,8 +2097,8 @@ func _bind_self() -> void:
 	for other in view.get("players", []):
 		if other.get("score", 0) > player.get("score", 0):
 			rank += 1
-	_set_text(stats, "ScoreRow/Rank", "名次 %d" % rank)
-	stats.get_node("MagicSigil").set_value(player.get("magic", 0), player.get("magic_limit", 0))
+	_set_text(stats, "ScoreRow/Rank", "第 %d 名" % rank)
+	_master.get_node("MagicSigil").set_value(player.get("magic", 0), player.get("magic_limit", 0))
 	var power_label := stats.get_node("PowerRow/Power") as Control
 	_bind_power_hover(power_label, _local_player_id, true)
 	_bind_spell_box(_self.get_node("Spells"), player)
@@ -2166,7 +2143,7 @@ func _apply_master_portrait_crop(portrait: TextureRect, path: String) -> void:
 	portrait.texture = _portrait_textures[path]
 
 
-## ---------- 11 御主下方的手牌抽屉与椭圆两侧的技能卡 ----------
+## ---------- 11 御主下方的手牌抽屉与圆框两侧的技能卡 ----------
 
 func _bind_hand() -> void:
 	_hand.show()
@@ -2812,9 +2789,7 @@ func _bind_ops() -> void:
 	_bind_mana_cost_preview()
 	(_ops.get_node("PlayButton") as Button).disabled = not _can_confirm_held_cards()
 	_update_end_command_button()
-	var list := _ops.get_node("BuffBox/List")
-	var buffs: Array = _projected_buffs(_local_player_id)
-	(list.get_node("None") as Control).visible = _fill_buff_rows(list, buffs, ["None"]) == 0
+	_bind_self_buffs(_projected_buffs(_local_player_id))
 	_bind_out_of_game_button(_source.read_view() if _source != null else {})
 	# 牌堆由 _bind_situation_and_piles 统一消费 source 投影。
 
@@ -2870,34 +2845,42 @@ func _bind_desc_click(node: Control) -> void:
 	)
 
 
-## 铺状态行：本地资源栏与对手抽屉共用同一个 BuffRow 模板与同一套绑定口径。
-## 返回铺出的条数，调用方自己决定"没有状态"时的表现（本地显示占位，抽屉整列收起）；
-## keep 里列出的常驻子节点（如本地占位）保留不动
+func _bind_self_buffs(buffs: Array) -> void:
+	var list := _ops.get_node("BuffBox/Scroll/List")
+	list.get_node("None").visible = _fill_buff_rows(list, buffs, ["None"]) == 0
+
+
+func _bind_buff_info(node: Control, card: Dictionary) -> void:
+	_bind_entry_info(node, card)
+	node.set_meta("buff_row", true)
+	node.set_meta("zoom_img", "")
+	node.set_meta("zoom_title", card.get("name", ""))
+	node.set_meta("zoom_desc", card.get("description", ""))
+	var close := func():
+		if node.get_instance_id() == _desc_source_id:
+			_close_card_desc()
+	node.mouse_exited.connect(close)
+	node.tree_exiting.connect(close)
+
+
 func _fill_buff_rows(row: Node, buffs: Array, keep: Array = []) -> int:
-	if row == null:
-		return 0
 	_clear(row, keep)
 	var count := 0
-	for b in buffs:
-		if not b is Dictionary:
-			continue
-		var card: Dictionary = b.get("card", {})
-		if not card.get("visible", false) or card.get("concealed", true):
-			continue
-		# 未激活的 buff 只是"将来可能激活"的卡面信息，不属于当前状态，不列出（与旧界面口径一致）。
-		if not bool(b.get("active", false)):
-			continue
+	for buff in buffs:
+		if not buff is Dictionary or not buff.get("active", false): continue
+		var card = buff.get("card")
+		if not card is Dictionary or not card.get("visible", false) or card.get("concealed", true): continue
+		count += 1
 		var entry := _spawn("BuffRow", row)
 		_set_variation(entry, "BuffActive")
 		var avatar: Control = entry.get_node("H/Avatar")
 		var image: String = card.get("image", "")
-		avatar.visible = not image.is_empty() and LoadHelper.texture_exists(image)
-		if avatar.visible:
-			_bind_avatar(avatar, image)
-		_bind_entry_info(entry, card)
+		var icon := avatar.get_node("Img") as TextureRect
+		icon.texture = LoadHelper.load_texture(image) if not image.is_empty() and LoadHelper.texture_exists(image) else null
+		avatar.visible = icon.texture != null
+		_bind_buff_info(entry, card)
 		_set_text(entry, "H/Name", card.get("name", ""))
 		entry.get_node("H/Inactive").visible = false
-		count += 1
 	return count
 
 
@@ -4174,6 +4157,10 @@ func _show_desc_for(node: Control) -> bool:
 	var desc := str(node.get_meta("zoom_desc", ""))
 	if title.is_empty() and desc.is_empty():
 		return false
+	var heading := _hover_desc.get_node("VBox/Title") as Label
+	if node.has_meta("buff_row") and heading.get_theme_font("font").get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, heading.get_theme_font_size("font_size")).x > minf(440, get_viewport_rect().size.x - 16) - 58:
+		desc = title + "\n" + desc
+		title = "状态说明"
 	_desc_source_id = node.get_instance_id()
 	_set_text(_hover_desc, "VBox/Title", title)
 	_set_text(_hover_desc, "VBox/Body/Desc", desc)
@@ -4182,15 +4169,20 @@ func _show_desc_for(node: Control) -> bool:
 	var vp := get_viewport_rect().size
 	_hover_desc.size = Vector2(minf(440.0, vp.x - 16.0), minf(320.0 if not desc.is_empty() else 56.0, vp.y - 16.0))
 	var anchor := _hover_zoom.get_global_rect() if _hover_zoom.visible and node == _hover_zoom_source else node.get_global_rect()
-	_position_card_desc(anchor)
+	_position_card_desc(anchor, bool(node.get_meta("desc_above_source", false)))
 	_hover_desc.show()
 	return true
 
 
-func _position_card_desc(anchor: Rect2) -> void:
+func _position_card_desc(anchor: Rect2, prefer_above := false) -> void:
 	var vp := get_viewport_rect().size
 	var extent := _hover_desc.size
-	var candidates := [Vector2(anchor.end.x + 12.0, anchor.position.y), Vector2(anchor.position.x - extent.x - 12.0, anchor.position.y), Vector2(anchor.position.x, anchor.end.y + 12.0), Vector2(anchor.position.x, anchor.position.y - extent.y - 12.0)]
+	var above := Vector2(anchor.position.x, anchor.position.y - extent.y - 12.0)
+	var candidates := [Vector2(anchor.end.x + 12.0, anchor.position.y), Vector2(anchor.position.x - extent.x - 12.0, anchor.position.y), Vector2(anchor.position.x, anchor.end.y + 12.0)]
+	if prefer_above:
+		candidates.push_front(above)
+	else:
+		candidates.append(above)
 	for candidate: Vector2 in candidates:
 		var point := candidate.clamp(Vector2(8, 8), (vp - extent - Vector2(8, 8)).max(Vector2(8, 8)))
 		_hover_desc.global_position = point
@@ -4315,7 +4307,7 @@ func _update_drawer_visuals(opponent: Control) -> void:
 		slot.custom_minimum_size = size
 	for i in [1, 2]:
 		var cards: Array = player.played_cards if i == 1 else sources
-		_fill_card_row_from_list(_drawer_row_cards(rows[i]), cards, false, player.own, i == 2, size)
+		_fill_card_row_from_list(_drawer_row_cards(rows[i]), cards, false, player.own, i == 2, size, i == 2)
 	_set_text(rows[1], "Title", "%s 已打出牌 · 威力 %s" % [area_name, BaseNumber.display_text(player.total_power)])
 	_bind_power_hover(rows[1].get_node("Title"), pid)
 	_fill_card_row_from_list(_drawer_row_cards(spell_row), special_spells, false, player.own, true, size)
@@ -4332,8 +4324,7 @@ func _update_drawer_visuals(opponent: Control) -> void:
 
 func _bind_drawer_buffs(row: Control, buffs: Array) -> void:
 	var list: Control = row.get_node("Scroll/Buffs")
-	_fill_buff_rows(list, buffs)
-	row.visible = not buffs.is_empty()
+	row.visible = _fill_buff_rows(list, buffs) > 0
 	var title: Control = row.get_node("Title")
 	row.get_node("Scroll").custom_minimum_size.y = minf(list.get_combined_minimum_size().y, maxf(0.0, _drawer_row_share(_drawer_rows()) - title.get_combined_minimum_size().y - row.get_theme_constant("separation"))) if row.visible else 0.0
 
@@ -4524,7 +4515,7 @@ func _bind_power_hover(label: Control, player_id: int, include_selected_preview:
 
 
 # --- 通用卡位填充（搬运自旧控制器） ---
-func _fill_card_row_from_list(row: Control, cards: Array, clickable: bool, owned: bool = true, merge_repeated: bool = true, card_size := Vector2(DRAWER_CARD_WIDTH, DRAWER_CARD_HEIGHT)) -> void:
+func _fill_card_row_from_list(row: Control, cards: Array, clickable: bool, owned: bool = true, merge_repeated: bool = true, card_size := Vector2(DRAWER_CARD_WIDTH, DRAWER_CARD_HEIGHT), show_hover_desc := false) -> void:
 	if row == null:
 		return
 	for child in row.get_children():
@@ -4539,6 +4530,8 @@ func _fill_card_row_from_list(row: Control, cards: Array, clickable: bool, owned
 		slot.mouse_filter = Control.MOUSE_FILTER_STOP
 		var card = entry.get("card") if entry is Dictionary else entry
 		_render_card_face(slot, card, owned, "skill", true, null, true)
+		if show_hover_desc:
+			slot.set_meta("show_hover_desc", true)
 		row.add_child(slot)
 		var count: int = int(entry.get("count", 1)) if entry is Dictionary else 1
 		if count > 1:
@@ -4584,11 +4577,6 @@ func _group_repeated_cards(cards: Array) -> Array:
 		else:
 			out.append({"card": card, "count": 1})
 	return out
-
-
-# --- 共用独立日志文本模块（供战报 / 日志弹窗复用） ---
-static func _format_game_log_line(e: Dictionary) -> String:
-	return GameLogText.line(e)
 
 
 # --- 战区点击（消费位置等待 / 部署 / 移动） ---
@@ -4956,7 +4944,8 @@ func _layout_residue_pile(pile: Control) -> void:
 	var original_top: float = (_tpl.get_node("ResiduePile/Cards") as Control).offset_top
 	box.offset_top = original_top - button_padding
 	card_size *= minf(1.0, maxf(1.0, pile.size.y - original_top) / card_size.y)
-	var step := card_size.x + float(pile.get_meta("card_gap")) if expanded else minf(card_size.x * float(pile.get_meta("stack_step_ratio")), maxf(0.0, pile.size.x - card_size.x) / maxi(1, row.get_child_count() - 1))
+	var available_width := pile.size.x + box.offset_right - box.offset_left
+	var step := card_size.x + float(pile.get_meta("card_gap")) if expanded else minf(card_size.x * float(pile.get_meta("stack_step_ratio")), maxf(0.0, available_width - card_size.x) / maxi(1, row.get_child_count() - 1))
 	row.custom_minimum_size = Vector2(card_size.x + maxi(0, row.get_child_count() - 1) * step, card_size.y + button_padding)
 	for i in range(row.get_child_count()):
 		var slot := row.get_child(i) as Control
@@ -5060,6 +5049,7 @@ func _bind_player_row(grp: Control, pid: int) -> void:
 	var cards_box := grp.get_node("Cards") as Control
 	var cards_row := cards_box.get_node("Row") as Control
 	_bind_played_cards_row(cards_row, played, pid, true)
+	PlayedLayout.bind_residue(grp, cards_row, player.get("residue_cards", []))
 
 
 ## 同一绑定供中央出牌与残留小牌堆复用，朝向、说明和点击权限不分叉。
@@ -5088,20 +5078,14 @@ func _bind_played_cards_row(cards_row: Control, played: Array, pid: int, animate
 		slot.set_meta("card", card)
 		slot.set_meta("card_owner", pid)
 		var effects: Array = _manual_effects_of(card) if pid == _local_player_id else []
-		slot.set_meta("manual_effects", effects)
-		var available := _can_resume_effect_from(slot) or (not effects.is_empty() and _held_input_available())
-		_sync_manual_affordance_frame(slot, available)
+		_effect_affordances.bind_played_button(self, slot, effects, not effects.is_empty() and _held_input_available())
 		var button := slot.get_node("EffectButton") as Button
 		button.text = "发动效果"
 		button.tooltip_text = "发动效果"
-		button.visible = available
-		button.disabled = not available
 		# 沿用技能牌的卡顶间距，布局另留空间，不放开滚动裁切。
 		button.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 		button.offset_bottom = -float(button.get_meta("card_gap"))
 		button.offset_top = button.offset_bottom - button.get_combined_minimum_size().y
-		if not available:
-			(button.get_node("Effects") as PopupMenu).hide()
 		_sync_card_modification_badge(slot, input_card, pid == _local_player_id, "played_cards")
 		slot.visible = true
 		if not (card is BaseCard or card is Dictionary):

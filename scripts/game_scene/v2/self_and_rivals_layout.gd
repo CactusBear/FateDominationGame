@@ -7,31 +7,36 @@ static func place(node: Control, x: float, y: float, w: float, h: float) -> void
 	node.size = Vector2(w, h)
 
 static func setup_layout(board: Control) -> void:
-	var portrait := board.get_node("Master") as Control
-	portrait.hide()
-	var portrait_size := Vector2(182, 257)
-	portrait.offset_left = -portrait_size.x * 0.5
-	portrait.offset_right = portrait_size.x * 0.5
-	portrait.offset_bottom = -47.0
-	portrait.offset_top = portrait.offset_bottom - portrait_size.y
-	portrait.get_node("Frame").size = portrait_size
-	var image := portrait.get_node("Frame/Img") as TextureRect
-	var ring := portrait.get_node("OvalFrame") as TextureRect
-	# 按 SVG 内孔的近似椭圆等比对齐头像。
-	var svg_hole_center := Vector2(508.0, 400.5)
-	var svg_hole_size := Vector2(508.0, 700.0)
-	var img_h := portrait_size.y - 20.0
-	var ring_scale := img_h / svg_hole_size.y
-	var img_size := svg_hole_size * ring_scale
-	var inset := (portrait_size - img_size) * 0.5
-	image.offset_left = inset.x
-	image.offset_right = -inset.x
-	image.offset_top = inset.y
-	image.offset_bottom = -inset.y
-	ring.size = ring.texture.get_size() * ring_scale
-	ring.position = portrait_size * 0.5 - svg_hole_center * ring_scale
-	portrait.get_node("Latin").hide()
-	portrait.get_node("Name").hide()
+	var master_circle := board.get_node("Master") as Control
+	master_circle.hide()
+	master_circle.offset_left = -128
+	# 按 1024px 边框 SVG 的精确内孔换算到 256px（0.25x）：椭圆孔中心(128,126.5)尺寸(127,175)，圆孔中心(215.375,167.625)内径46。
+	place(master_circle.get_node("Frame"), 64.5, 39.0, 127.0, 175.0)
+	var mana_center := Vector2(215.375, 167.625)
+	if master_circle.get_node_or_null("ManaBackdrop") == null:
+		var backdrop := Panel.new()
+		backdrop.name = "ManaBackdrop"
+		backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var b_sb := StyleBoxFlat.new()
+		b_sb.bg_color = Color(0.025, 0.032, 0.055, 0.90)
+		b_sb.set_corner_radius_all(24)
+		backdrop.add_theme_stylebox_override("panel", b_sb)
+		master_circle.add_child(backdrop)
+		var circle_frame := master_circle.get_node_or_null("CircleFrame")
+		if circle_frame != null:
+			master_circle.move_child(backdrop, circle_frame.get_index())
+	var mana_bg := master_circle.get_node("ManaBackdrop") as Control
+	place(mana_bg, mana_center.x - 23.5, mana_center.y - 23.5, 47.0, 47.0)
+	# 魔力 SVG 主外环直径占画布 354/512，设为 66px 可让主环贴满 46px 圆孔内壁，四角星压在金环上。
+	var mana_size := 66.0
+	place(master_circle.get_node("MagicSigil"), mana_center.x - mana_size * 0.5, mana_center.y - mana_size * 0.5, mana_size, mana_size)
+	master_circle.offset_right = 128
+	master_circle.offset_top = -303
+	master_circle.offset_bottom = -47
+	# 以椭圆下半部为支点放大，顶部靠近战区卷轴底缘。
+	master_circle.pivot_offset = Vector2(128, 175)
+	master_circle.scale = Vector2.ONE * 1.2
+	(master_circle.get_node("CircleFrame") as TextureRect).self_modulate = Color(0.92, 0.90, 0.87)
 	var info: Control = board.get_node("Self")
 	var ops: Control = board.get_node("Ops")
 	# 左下角 Self 收紧为双栏(312×280：放大叠牌 + 数值)，零空留白；
@@ -113,19 +118,32 @@ static func setup_layout(board: Control) -> void:
 	place(info.get_node("Divider"), 208, 16, 1, 218)
 	var stats := info.get_node("Stats") as Control
 	place(stats, 216, 12, 86, 224)
-	# 紧凑三段分布，严格落在底栏细线之上。
-	var magic_k := stats.get_node_or_null("MagicK") as Control
-	if magic_k != null:
-		magic_k.position.y = 64.0
-	var magic_sigil := stats.get_node_or_null("MagicSigil") as Control
-	if magic_sigil != null:
-		place(magic_sigil, 5, 82, 74, 74)
+	# 右栏两段对称居中排布（战果 / 暗金细线 / 合计威力），消除顶部留白并统一轴线。
+	var score_label := stats.get_node("ScoreK") as Label
+	place(score_label, 0, 12, 86, 18)
+	score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	score_label.add_theme_color_override("font_color", Color(0.84, 0.75, 0.55, 0.90))
+	var score_row := stats.get_node("ScoreRow") as Control
+	place(score_row, 0, 24, 86, 80)
+	var rank_label := stats.get_node_or_null("ScoreRow/Rank") as Label
+	if rank_label != null:
+		rank_label.remove_theme_stylebox_override("normal")
+		rank_label.add_theme_color_override("font_color", Color(0.74, 0.65, 0.48, 0.86))
+	if stats.get_node_or_null("StatsDivider") == null:
+		var sdiv := ColorRect.new()
+		sdiv.name = "StatsDivider"
+		sdiv.color = Color(0.7882, 0.6431, 0.3608, 0.24)
+		sdiv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		stats.add_child(sdiv)
+	place(stats.get_node("StatsDivider"), 18, 114, 50, 1)
 	var power_k := stats.get_node_or_null("PowerK") as Control
 	if power_k != null:
-		power_k.position.y = 162.0
+		place(power_k, 0, 126, 86, 18)
+		if power_k is Label:
+			(power_k as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var power_row := stats.get_node_or_null("PowerRow") as Control
 	if power_row != null:
-		power_row.position.y = 180.0
+		place(power_row, 0, 142, 86, 82)
 
 	# ---- 右下角超紧凑 Ops（218×280：放大令咒 92×129 + 牌库/弃牌 72×100）----
 	var column := ops.position - info.position + Vector2(12, 0)
@@ -209,16 +227,13 @@ static func setup_layout(board: Control) -> void:
 		div.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ops.add_child(div)
 
-	var buffs: Control = ops.get_node("BuffBox")
-	buffs.position = Vector2(1688, 58) - ops.position
-	buffs.z_index = 12
-	# 给顶部 BUFF 区加上深色典籍底板与 1px 暗金细框，与周围卷轴/面板视觉一致且读数清晰。
-	var buff_sb := StyleBoxFlat.new()
-	buff_sb.bg_color = Color(0.028, 0.039, 0.068, 0.92)
-	buff_sb.border_color = Color(0.7882, 0.6431, 0.3608, 0.56)
-	buff_sb.set_border_width_all(1)
-	buff_sb.set_corner_radius_all(0)
-	buffs.add_theme_stylebox_override("panel", buff_sb)
+	var box := ops.get_node("BuffBox") as Panel
+	box.position = Vector2(1688, 58) - ops.position
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.028, 0.039, 0.068, 0.92)
+	style.border_color = Color(0.7882, 0.6431, 0.3608, 0.56)
+	style.set_border_width_all(1)
+	box.add_theme_stylebox_override("panel", style)
 
 	for pile_spec in [["Deck", 22.0], ["Discard", 150.0]]:
 		var pile := ops.get_node(str(pile_spec[0])) as Control
@@ -274,23 +289,23 @@ static func setup_layout(board: Control) -> void:
 
 
 static func sync_self_master_and_skills(board: Control, current_view: Variant = null) -> void:
-	var master_oval := board.get_node_or_null("Master") as Control
+	var master_circle := board.get_node_or_null("Master") as Control
 	var self_panel := board.get_node_or_null("Self") as Control
 	if self_panel == null or not self_panel.visible:
-		master_oval.hide()
+		master_circle.hide()
 		return
 	var view: Dictionary = current_view if current_view is Dictionary else (board._source.read_view() if board._source != null else {})
 	var observer := int(view.get("observer", -1))
 	var player: Dictionary = board._view_player_in(view, observer)
 	var master: Dictionary = player.get("master", {})
-	master_oval.visible = not master.is_empty()
-	if master_oval.visible:
+	master_circle.visible = not master.is_empty()
+	if master_circle.visible:
 		var face := str(master.get("image", ""))
-		if not master_oval.has_meta("portrait_path") or master_oval.get_meta("portrait_path") != face:
-			var frame := master_oval.get_node("Frame") as Control
+		if not master_circle.has_meta("portrait_path") or master_circle.get_meta("portrait_path") != face:
+			var frame := master_circle.get_node("Frame") as Control
 			board._bind_card(frame, face)
 			board._apply_master_portrait_crop(frame.get_node("Img"), face)
-			master_oval.set_meta("portrait_path", face)
+			master_circle.set_meta("portrait_path", face)
 	var mc := self_panel.get_node_or_null("MasterCard") as Control
 	if mc != null:
 		mc.visible = not master.is_empty()

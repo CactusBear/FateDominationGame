@@ -28,8 +28,7 @@ func _init(target: Control, source) -> void:
 	board.get_node("Self").hide()
 	board.get_node("Master").hide()
 	board.get_node("Top/Center/Dots").hide()
-	board.get_node("Top/Center/NightLabel").text = "等待主机视图"
-	board.get_node("Top/Center/RoundLabel").text = ""
+	board.get_node("Top/Center/RoundLabel").text = "等待主机视图"
 	board._clear(board.get_node("Top/Center/Phases"))
 	board.get_node("Ops/PlayButton").pressed.connect(board._confirm_held_cards)
 
@@ -41,23 +40,17 @@ func _init(target: Control, source) -> void:
 	session.server_notice_received.connect(_server_notice)
 	selection.bind_session(session)
 	selection.changed.connect(_selection_changed)
-	board.get_node("Top/LogButton").pressed.connect(open_log)
+	board.get_node("LogBrowser").requested.connect(open_log)
 	board.get_node("Top/BoardButton").pressed.connect(board._toggle_scoreboard)
 
 
 func open_log() -> void:
+	if board == null or board._is_paused(): return
 	var snapshot: Dictionary = session.read_match()
-	var lines: Array = snapshot.get("public_log", []).duplicate()
-	lines.reverse()
-	var battle_lines := SharedViewSections.public_battle_result_lines(snapshot.get("battle_result", {}), snapshot.get("players", []))
-	if not battle_lines.is_empty():
-		lines = battle_lines + [""] + lines
-	var entries: RichTextLabel = board.get_node("LogBrowser/Panel/Entries")
-	entries.bbcode_enabled = false
-	entries.text = "══ 公共对局日志 ══\n\n" + "\n\n".join(PackedStringArray(lines))
-	entries.scroll_to_line(0)
-	board.get_node("LogBrowser").show()
-	board._raise_modal(board.get_node("LogBrowser"))
+	if snapshot.is_empty(): return
+	var drawer := board.get_node("LogBrowser")
+	board._raise_modal(drawer)
+	drawer.open_snapshot(snapshot)
 
 ## 联机终局只消费权威快照，保留战果榜供玩家选择去向。
 ## 战斗摘要由玩家手动打开公共日志查看，不在客户端重新计算胜负。
@@ -78,6 +71,8 @@ func browse_input(event: InputEvent) -> bool:
 			continue
 		if event is InputEventMouseButton and event.pressed:
 			var panel: Control = reader.get_node("Panel")
+			if path == "LogBrowser" and board.get_node("Top/LogButton").get_global_rect().has_point(event.position):
+				return false
 			if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT] and not panel.get_global_rect().has_point(event.position):
 				reader.hide()
 				board._hide_event_zoom()
@@ -180,6 +175,7 @@ func refresh() -> void:
 	board.get_node("Piles").visible = not view.is_empty()
 
 	if view.is_empty():
+		board._bind_self_buffs([])
 		board._fly_armed = false
 		_game_over_presented = false
 		board._check_game_over()
@@ -193,6 +189,7 @@ func refresh() -> void:
 		_refresh_selection_feedback()
 		return
 	if view.seq == _sequence:
+		board._effect_affordances.sync_played(board, observer, false)
 		if _hand_dirty:
 			_bind_hand()
 		_refresh_selection_feedback()
@@ -208,14 +205,14 @@ func refresh() -> void:
 	board._bind_rivals()
 	board._bind_residue_piles()
 	_mine = mine
-	var buff_list: Control = board.get_node("Ops/BuffBox/List")
-	buff_list.get_node("None").visible = board._fill_buff_rows(buff_list, mine.get("buffs", []), ["None"]) == 0
+	board._bind_self_buffs(mine.get("buffs", []))
 	if board.get_node("Board").visible:
 		board._bind_board()
 	if board._opponent_drawer.visible:
 		update_drawer()
 	board._bind_situation_and_piles()
 	board._bind_strips()
+	board._effect_affordances.sync_played(board, observer, true)
 	if mine.is_empty():
 		board.get_node("Self").hide()
 		board.get_node("Master").hide()

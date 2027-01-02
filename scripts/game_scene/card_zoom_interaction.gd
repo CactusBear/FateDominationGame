@@ -151,6 +151,8 @@ static func _advance_hover_zoom(board, delta: float, hover_delay: float, keepali
 			# 同一张展示位被二次悬浮时也要重新打开（上次可能是被别处关掉的）
 			if not board._hover_zoom.visible or board._hover_zoom_source != candidate:
 				board._show_zoom_for(candidate)
+				if bool(candidate.get_meta("show_hover_desc", false)) and board._desc_source_id != candidate.get_instance_id():
+					board._show_desc_for(candidate)
 			board._hover_zoom.set_meta("opened_by_zoom_key", instant)
 			board._zoom_hide_remaining = -1.0
 			return null

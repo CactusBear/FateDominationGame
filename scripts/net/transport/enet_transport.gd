@@ -54,8 +54,12 @@ func connect_to(address: String, port: int) -> Error:
 	close()
 	if address.is_empty() or port < 1 or port > 65535:
 		return ERR_INVALID_PARAMETER
+	# ENet would otherwise report DNS and local UDP setup failures as ERR_CANT_CREATE.
+	var endpoint := address if address.is_valid_ip_address() else IP.resolve_hostname(address)
+	if endpoint.is_empty():
+		return ERR_CANT_RESOLVE
 	_create_peer()
-	var result := (_peer as ENetMultiplayerPeer).create_client(address, port, 3)
+	var result := (_peer as ENetMultiplayerPeer).create_client(endpoint, port, 3)
 	if result != OK:
 		close()
 	return result

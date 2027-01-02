@@ -9,6 +9,7 @@ const ServerBrowser = preload("res://scripts/net/ui/server_room_browser.gd")
 const ReconnectOverlay = preload("res://scripts/net/ui/disconnect_reconnect_overlay.gd")
 const RefreshLogic = preload("res://scripts/net/ui/lobby_screen_refresh.gd")
 const WorkbenchUI = preload("res://scripts/net/ui/lobby_workbench_ui.gd")
+const Forms = preload("res://scripts/net/ui/lobby_screen_forms.gd")
 
 var browser: VBoxContainer = null
 var reconnect_overlay: CanvasLayer = null
@@ -83,7 +84,7 @@ func start_server_request(screen, room_id: String, room_name: String, settings: 
 		screen.status.text = ("正在连接服务器 %s:%d 创建房间…" if creating else "正在连接服务器 %s:%d 加入房间…") % [srv_host, srv_port]
 		screen._refresh()
 	else:
-		screen.status.text = "服务端连接失败：" + error_string(result)
+		screen.status.text = Forms.server_connect_error(srv_host, srv_port, result)
 
 func poll(screen) -> void:
 	var s = screen.session

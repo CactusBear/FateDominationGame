@@ -10,6 +10,12 @@ func _init(owner_ui) -> void:
 	ui = owner_ui
 
 
+func bind_splits() -> void:
+	for split in ui.splits:
+		split.dragged.connect(remember_ratio.bind(split).unbind(1))
+		split.resized.connect(on_split_resized.bind(split))
+
+
 func on_split_resized(split:SplitContainer) -> void:
 	var total := _split_length(split)
 	var previous_total = float(split.get_meta("layout_length", -1.0))

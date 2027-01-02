@@ -4,6 +4,7 @@ extends RefCounted
 const Settlement = preload("res://scripts/game_scene/v2/match_settlement.gd")
 var panel: Control
 var _eliminated := -1
+var _spectating := false
 var _finished := -1
 var _final: Dictionary = {}
 var _returning := false
@@ -37,25 +38,30 @@ func sync(board, view: Dictionary) -> void:
 			player = row
 			break
 	if player.is_empty(): return
+	if player.get("is_out", false) and session.get_meta("resume_spectating", -1) == observer:
+		session.remove_meta("resume_spectating")
+		_eliminated = observer
+		_spectating = true
 	var ended: bool = view.get("game_over", false)
 	if ended:
 		if _finished == observer: return
 		_finished = observer
 		_clear_panel()
-		# 已经选择观战的玩家直接查看全局战果，避免再次播放自己的战败。
-		if _eliminated == observer and not player.get("is_victory", false): return
+		if _eliminated == observer and _spectating and not player.get("is_victory", false):
+			if not session.local_solo:
+				board._request_finished_lobby.call_deferred(true)
+			return
 	else:
 		_finished = -1
 		if not player.get("is_out", false):
 			_eliminated = -1
+			_spectating = false
 			_clear_panel()
 			return
 		if _eliminated == observer: return
 		_eliminated = observer
+		_spectating = false
 		_clear_panel()
-		if session.get_meta("resume_spectating", -1) == observer:
-			session.remove_meta("resume_spectating")
-			return
 	var layer := CanvasLayer.new()
 	layer.name = "MatchOutcome"
 	layer.layer = 110
@@ -63,6 +69,8 @@ func sync(board, view: Dictionary) -> void:
 	panel = Settlement.new()
 	layer.add_child(panel)
 	panel.continued.connect(layer.queue_free)
+	if not ended:
+		panel.continued.connect(func(): _spectating = true)
 	panel.return_requested.connect(board._request_finished_lobby)
 	panel.setup(view, "返回主菜单" if session.local_solo else "返回房间")
 
@@ -84,13 +92,13 @@ func refresh_buttons(scores: Control, session, lifecycle, ended: bool) -> void:
 	lobby.disabled = leaving or unknown or session.read_actions().get("management_paused", false)
 	lobby.text = "执行结果未知" if unknown else ("正在返回房间…" if leaving else "返回房间")
 
-func return_from_match(board, lifecycle) -> void:
+func return_from_match(board, lifecycle, from_spectating := false) -> void:
 	var session = board.network_session
 	if session == null or session.local_solo:
 		board._return_to_main_menu.call_deferred()
 	elif lifecycle != null:
 		_returning = true
-		if session.view.get("phase") == "playing" and session.view.get("owner") == session.peer_id() and session.read_match().get("game_over", false):
+		if not from_spectating and session.view.get("phase") == "playing" and session.view.get("owner") == session.peer_id() and session.read_match().get("game_over", false):
 			lifecycle.request_lobby()
 			if not lifecycle.pending(): _returning = false
 		else:

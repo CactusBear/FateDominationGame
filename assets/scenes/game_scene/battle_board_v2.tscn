@@ -5,13 +5,15 @@
 [ext_resource type="FontFile" uid="uid://5f0hgqvkjpek" path="res://assets/fonts/Cinzel-Bold.ttf" id="4_cinzelb"]
 [ext_resource type="Script" path="res://scripts/game_scene/mana_cost_preview.gd" id="cost_preview"]
 [ext_resource type="Script" path="res://scripts/game_scene/turn_order_badge.gd" id="turn_order_badge"]
+[ext_resource type="Script" path="res://scripts/game_scene/v2/score_button.gd" id="score_button"]
+[ext_resource type="Script" path="res://scripts/game_scene/v2/log_drawer.gd" id="log_drawer"]
 [ext_resource type="Shader" uid="uid://gqidg2wcbhu5" path="res://assets/shaders/ui_mask.gdshader" id="5_mask"]
 [ext_resource type="Texture2D" uid="uid://drw7psqfct2vv" path="res://assets/images/main_menu/command_sigil.svg" id="6_sigil"]
 [ext_resource type="Script" uid="uid://d0b27v2vpg4hb" path="res://scripts/game_scene/seat_ring.gd" id="7_seatring"]
 [ext_resource type="Texture2D" uid="uid://dg3hbpcekqkru" path="res://assets/images/game_scene/v2/ui/right_click_hint.svg" id="8_rc_hint"]
 [ext_resource type="Script" uid="uid://dw8gm575ooi4x" path="res://scripts/game_scene/held_card_hit_area.gd" id="9_held_hit"]
 [ext_resource type="Shader" uid="uid://du3lu4a0hq4o7" path="res://assets/shaders/ui_flow_border.gdshader" id="10_flow"]
-[ext_resource type="Texture2D" uid="uid://dhhioh8s08qtq" path="res://assets/images/game_scene/v2/ui/master_oval_frame.svg" id="11_ovalframe"]
+[ext_resource type="Texture2D" path="res://assets/images/game_scene/v2/ui/master_circle_frame.svg" id="11_circle"]
 [ext_resource type="PackedScene" path="res://assets/scenes/game_scene/mana_sigil.tscn" id="12_mana"]
 [ext_resource type="Texture2D" uid="uid://b87lk04tbipgl" path="res://assets/images/game_scene/v2/ui/command_spell_small.svg" id="13_spell_small"]
 [ext_resource type="Texture2D" uid="uid://cs0frjtjia2m5" path="res://assets/images/game_scene/v2/ui/special_command_spell_small.svg" id="14_special_spell_small"]
@@ -20,7 +22,7 @@
 [ext_resource type="PackedScene" path="res://assets/scenes/game_scene/network_choice_panel.tscn" id="17_network_choice"]
 [ext_resource type="PackedScene" path="res://assets/scenes/debug/debug_console.tscn" id="18_debug_console"]
 [ext_resource type="PackedScene" path="res://assets/scenes/main_menu/identity_inheritance_panel.tscn" id="19_identity_inheritance"]
-[ext_resource type="Script" path="res://scripts/game_scene/v2/pause_menu_layer.gd" id="pause_layer"]
+[ext_resource type="PackedScene" path="res://assets/scenes/game_scene/pause_menu_layer.tscn" id="pause_layer"]
 
 [sub_resource type="StyleBoxFlat" id="SB_AvBlood"]
 bg_color = Color(0.0235, 0.0314, 0.051, 1)
@@ -222,10 +224,6 @@ border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
 border_color = Color(1, 0.302, 0.3412, 1)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
 
 [sub_resource type="StyleBoxFlat" id="SB_DotClimaxPending"]
 bg_color = Color(0, 0, 0, 0)
@@ -234,10 +232,6 @@ border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
 border_color = Color(1, 0.302, 0.3412, 1)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
 
 [sub_resource type="StyleBoxFlat" id="SB_DotCurrent"]
 bg_color = Color(0.9098, 0.8039, 0.5255, 1)
@@ -245,11 +239,7 @@ border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.5412, 0.4157, 0.1961, 1)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
+border_color = Color(1, 0.923, 0.71, 1)
 
 [sub_resource type="StyleBoxFlat" id="SB_DotPassed"]
 bg_color = Color(0.5412, 0.4157, 0.1961, 1)
@@ -258,10 +248,6 @@ border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
 border_color = Color(0.5412, 0.4157, 0.1961, 1)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
 
 [sub_resource type="StyleBoxFlat" id="SB_DotPending"]
 bg_color = Color(0, 0, 0, 0)
@@ -270,10 +256,6 @@ border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
 border_color = Color(0.5412, 0.4157, 0.1961, 1)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
 
 [sub_resource type="SystemFont" id="CnSys"]
 font_names = PackedStringArray("Noto Serif SC", "Source Han Serif SC", "SimSun")
@@ -312,6 +294,13 @@ border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
 border_color = Color(0.5412, 0.4157, 0.1961, 1)
+
+[sub_resource type="StyleBoxFlat" id="SB_BoardButton"]
+bg_color = Color(0.112, 0.09, 0.067, 1)
+corner_radius_top_left = 9
+corner_radius_top_right = 9
+corner_radius_bottom_right = 9
+corner_radius_bottom_left = 9
 
 [sub_resource type="SystemFont" id="CnSysB"]
 font_names = PackedStringArray("Noto Serif SC", "Source Han Serif SC", "SimSun")
@@ -1062,12 +1051,11 @@ theme_override_fonts/font = SubResource("CnR3")
 theme_override_font_sizes/font_size = 16
 text = "第 1 回合"
 
-[node name="NightLabel" type="Label" parent="Top/Center" unique_id=1514729218]
+[node name="Dots" type="HBoxContainer" parent="Top/Center" unique_id=944604987]
 layout_mode = 2
-theme_type_variation = &"Dim"
-theme_override_fonts/font = SubResource("CnR1")
-theme_override_font_sizes/font_size = 13
-text = "夜 1 / 11"
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_constants/separation = 4
 
 [node name="Phases" type="HBoxContainer" parent="Top/Center" unique_id=1975306128]
 layout_mode = 2
@@ -1075,28 +1063,31 @@ size_flags_vertical = 4
 mouse_filter = 2
 theme_override_constants/separation = 6
 
-[node name="Dots" type="HBoxContainer" parent="Top/Center" unique_id=944604987]
-layout_mode = 2
-size_flags_vertical = 4
-mouse_filter = 2
-theme_override_constants/separation = 4
-
 [node name="BoardButton" type="Button" parent="Top" unique_id=1102551806]
 layout_mode = 0
-offset_left = 1770.0
-offset_top = 9.0
-offset_right = 1880.0
-offset_bottom = 37.0
+offset_left = 1766.0
+offset_top = 6.0
+offset_right = 1896.0
+offset_bottom = 40.0
 focus_mode = 0
 theme_type_variation = &"GhostButton"
+theme_override_colors/font_color = Color(1, 0.88, 0.62, 1)
+theme_override_colors/font_hover_color = Color(1, 0.95, 0.8, 1)
+theme_override_colors/font_pressed_color = Color(0.91, 0.75, 0.46, 1)
+theme_override_font_sizes/font_size = 15
+theme_override_styles/normal = SubResource("SB_BoardButton")
+theme_override_styles/hover = SubResource("SB_BoardButton")
+theme_override_styles/pressed = SubResource("SB_BoardButton")
+theme_override_styles/disabled = SubResource("SB_BoardButton")
 text = "战果榜"
+script = ExtResource("score_button")
 
 [node name="LogButton" type="Button" parent="Top" unique_id=712475768]
 layout_mode = 0
 offset_left = 1648.0
-offset_top = 9.0
+offset_top = 6.0
 offset_right = 1758.0
-offset_bottom = 37.0
+offset_bottom = 40.0
 focus_mode = 0
 theme_type_variation = &"GhostButton"
 text = "日志"
@@ -1977,46 +1968,34 @@ theme_type_variation = &"Dim"
 theme_override_fonts/font = SubResource("CnR2")
 theme_override_font_sizes/font_size = 12
 text = "战果"
+horizontal_alignment = 1
 
-[node name="ScoreRow" type="HBoxContainer" parent="Self/Stats" unique_id=611838123]
+[node name="ScoreRow" type="VBoxContainer" parent="Self/Stats" unique_id=611838123]
 layout_mode = 0
 offset_top = 20.0
 offset_right = 96.0
 offset_bottom = 56.0
 mouse_filter = 2
-theme_override_constants/separation = 6
+theme_override_constants/separation = 0
 
 [node name="Score" type="Label" parent="Self/Stats/ScoreRow" unique_id=854849552]
+horizontal_alignment = 1
 layout_mode = 2
 theme_type_variation = &"Gold2"
-theme_override_fonts/font = SubResource("LatR0")
-theme_override_font_sizes/font_size = 30
+theme_override_colors/font_color = Color(1, 0.9, 0.57, 1)
+theme_override_colors/font_shadow_color = Color(0.39, 0.23, 0.06, 0.95)
+theme_override_constants/shadow_offset_y = 2
+theme_override_fonts/font = SubResource("LatB2")
+theme_override_font_sizes/font_size = 44
 text = "0"
 
 [node name="Rank" type="Label" parent="Self/Stats/ScoreRow" unique_id=905454325]
+horizontal_alignment = 1
 layout_mode = 2
-size_flags_vertical = 8
-theme_type_variation = &"Dim"
-theme_override_fonts/font = SubResource("CnR1")
-theme_override_font_sizes/font_size = 14
-text = "名次 1"
-
-[node name="MagicK" type="Label" parent="Self/Stats" unique_id=2091409264]
-layout_mode = 0
-offset_top = 109.0
-offset_right = 96.0
-offset_bottom = 125.0
 theme_type_variation = &"Dim"
 theme_override_fonts/font = SubResource("CnR2")
 theme_override_font_sizes/font_size = 12
-text = "魔力"
-
-[node name="MagicSigil" parent="Self/Stats" unique_id=464460076 instance=ExtResource("12_mana")]
-anchors_preset = 0
-offset_left = 8.0
-offset_top = 126.0
-offset_right = 88.0
-offset_bottom = 206.0
+text = "第 1 名"
 
 [node name="PowerK" type="Label" parent="Self/Stats" unique_id=315352757]
 layout_mode = 0
@@ -2027,37 +2006,41 @@ theme_type_variation = &"Dim"
 theme_override_fonts/font = SubResource("CnR2")
 theme_override_font_sizes/font_size = 12
 text = "合计威力"
+horizontal_alignment = 1
 
-[node name="PowerRow" type="HBoxContainer" parent="Self/Stats" unique_id=1723687033]
+[node name="PowerRow" type="VBoxContainer" parent="Self/Stats" unique_id=1723687033]
 layout_mode = 0
 offset_top = 222.0
 offset_right = 96.0
 offset_bottom = 262.0
 mouse_filter = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 2
 
 [node name="Power" type="Label" parent="Self/Stats/PowerRow" unique_id=1187036143]
 layout_mode = 2
 theme_type_variation = &"Title"
 theme_override_fonts/font = SubResource("LatR0")
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 34
 text = "0"
+horizontal_alignment = 1
 
 [node name="BreakScroll" type="ScrollContainer" parent="Self/Stats/PowerRow" unique_id=1906459848]
-custom_minimum_size = Vector2(58, 0)
+custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
 size_flags_horizontal = 3
 horizontal_scroll_mode = 0
 vertical_scroll_mode = 3
 
 [node name="Break" type="Label" parent="Self/Stats/PowerRow/BreakScroll" unique_id=1791738170]
-custom_minimum_size = Vector2(58, 0)
+custom_minimum_size = Vector2(0, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"Dim"
+theme_override_constants/line_spacing = 0
 theme_override_fonts/font = SubResource("CnR1")
-theme_override_font_sizes/font_size = 11
-vertical_alignment = 2
+theme_override_font_sizes/font_size = 10
+horizontal_alignment = 1
+vertical_alignment = 0
 autowrap_mode = 3
 
 [node name="SpellK" type="Label" parent="Self" unique_id=788469168]
@@ -2278,36 +2261,17 @@ grow_vertical = 2
 mouse_filter = 2
 expand_mode = 1
 
-[node name="OvalFrame" type="TextureRect" parent="Master" unique_id=938104112]
-layout_mode = 0
-offset_left = -38.0
-offset_top = -38.0
-offset_right = 204.0
-offset_bottom = 264.0
+[node name="CircleFrame" type="TextureRect" parent="Master" unique_id=938104112]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
 mouse_filter = 2
-texture = ExtResource("11_ovalframe")
+texture = ExtResource("11_circle")
 expand_mode = 1
 
-[node name="Latin" type="Label" parent="Master" unique_id=104565738]
+[node name="MagicSigil" parent="Master" unique_id=464460076 instance=ExtResource("12_mana")]
 layout_mode = 0
-offset_top = 232.0
-offset_right = 166.0
-offset_bottom = 246.0
-theme_type_variation = &"Gold"
-theme_override_fonts/font = SubResource("LatR4")
-theme_override_font_sizes/font_size = 10
-text = "MASTER"
-horizontal_alignment = 1
-
-[node name="Name" type="Label" parent="Master" unique_id=762517992]
-layout_mode = 0
-offset_top = 246.0
-offset_right = 166.0
-offset_bottom = 268.0
-theme_type_variation = &"Title"
-theme_override_fonts/font = SubResource("CnR4")
-theme_override_font_sizes/font_size = 16
-horizontal_alignment = 1
 
 [node name="Ops" type="Panel" parent="." unique_id=1330080819]
 layout_mode = 0
@@ -2388,11 +2352,10 @@ theme_override_font_sizes/font_size = 17
 text = "结束阶段"
 
 [node name="BuffBox" type="Panel" parent="Ops" unique_id=1287672913]
+z_index = 12
 layout_mode = 0
-offset_left = 122.0
-offset_top = 82.0
-offset_right = 294.0
-offset_bottom = 250.0
+offset_right = 172.0
+offset_bottom = 168.0
 mouse_filter = 2
 theme_type_variation = &"Outline"
 
@@ -2407,17 +2370,21 @@ theme_override_font_sizes/font_size = 12
 text = "我方BUFF"
 horizontal_alignment = 1
 
-[node name="List" type="VBoxContainer" parent="Ops/BuffBox" unique_id=118200871]
-clip_contents = true
+[node name="Scroll" type="ScrollContainer" parent="Ops/BuffBox"]
 layout_mode = 0
 offset_left = 8.0
 offset_top = 26.0
 offset_right = 164.0
 offset_bottom = 162.0
+horizontal_scroll_mode = 0
+
+[node name="List" type="VBoxContainer" parent="Ops/BuffBox/Scroll" unique_id=118200871]
+layout_mode = 2
+size_flags_horizontal = 3
 mouse_filter = 2
 theme_override_constants/separation = 5
 
-[node name="None" type="Label" parent="Ops/BuffBox/List" unique_id=422838734]
+[node name="None" type="Label" parent="Ops/BuffBox/Scroll/List" unique_id=422838734]
 layout_mode = 2
 theme_type_variation = &"Dim2"
 theme_override_fonts/font = SubResource("CnR2")
@@ -3104,64 +3071,51 @@ theme_override_constants/separation = 28
 [node name="LogBrowser" type="Control" parent="." unique_id=706258614]
 visible = false
 z_index = 110
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-
-[node name="Shade" type="ColorRect" parent="LogBrowser" unique_id=1109317622]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-color = Color(0.02, 0.03, 0.05, 0.8)
+clip_contents = true
+layout_mode = 0
+mouse_filter = 2
+script = ExtResource("log_drawer")
 
 [node name="Panel" type="Panel" parent="LogBrowser" unique_id=1070926931]
-layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -600.0
-offset_top = -380.0
+layout_mode = 0
 offset_right = 600.0
-offset_bottom = 380.0
-grow_horizontal = 2
-grow_vertical = 2
+offset_bottom = 490.0
+mouse_force_pass_scroll_events = false
 theme_type_variation = &"GoldPanel"
 
 [node name="Title" type="Label" parent="LogBrowser/Panel" unique_id=1641007083]
 layout_mode = 0
-offset_left = 24.0
-offset_top = 18.0
-offset_right = 1060.0
-offset_bottom = 56.0
+offset_left = 18.0
+offset_top = 10.0
+offset_right = 400.0
+offset_bottom = 40.0
 theme_type_variation = &"Gold2"
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "对局日志"
 
 [node name="Close" type="Button" parent="LogBrowser/Panel" unique_id=37839130]
-layout_mode = 0
-offset_left = 1080.0
-offset_top = 16.0
-offset_right = 1180.0
-offset_bottom = 56.0
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -86.0
+offset_top = 11.0
+offset_right = -16.0
+offset_bottom = 39.0
+focus_mode = 0
 theme_type_variation = &"GhostButton"
-text = "关闭"
+text = "收起"
 
 [node name="Entries" type="RichTextLabel" parent="LogBrowser/Panel" unique_id=1950749864]
-layout_mode = 0
-offset_left = 24.0
-offset_top = 82.0
-offset_right = 1176.0
-offset_bottom = 732.0
+layout_mode = 1
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 18.0
+offset_top = 58.0
+offset_right = -14.0
+offset_bottom = -16.0
 focus_mode = 2
-theme_override_font_sizes/normal_font_size = 22
+mouse_force_pass_scroll_events = false
+theme_override_font_sizes/normal_font_size = 17
 selection_enabled = true
 
 [node name="CardModificationHistory" type="Control" parent="."]
@@ -3455,83 +3409,9 @@ theme_override_fonts/font = SubResource("CnR2")
 theme_override_font_sizes/font_size = 18
 text = "取消"
 
-[node name="PauseLayer" type="CanvasLayer" parent="."]
-layer = 110
-script = ExtResource("pause_layer")
-
-[node name="InputShield" type="Control" parent="PauseLayer"]
-visible = false
-anchor_right = 1.0
-anchor_bottom = 1.0
-
-[node name="PauseMenu" type="Panel" parent="PauseLayer" unique_id=665294929]
-visible = false
-layout_mode = 0
-offset_left = 760.0
-offset_top = 360.0
-offset_right = 1160.0
-offset_bottom = 600.0
-theme = SubResource("Theme")
-theme_type_variation = &"GoldPanel"
-
-[node name="Title" type="Label" parent="PauseLayer/PauseMenu" unique_id=1909445684]
-layout_mode = 0
-offset_left = 24.0
-offset_top = 20.0
-offset_right = 180.0
-offset_bottom = 64.0
-theme_type_variation = &"Gold"
-theme_override_fonts/font = SubResource("CnR2")
-theme_override_font_sizes/font_size = 22
-text = "暂停"
-vertical_alignment = 1
-
-[node name="Box" type="VBoxContainer" parent="PauseLayer/PauseMenu" unique_id=160728172]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 24.0
-offset_top = 20.0
-offset_right = -24.0
-offset_bottom = -20.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/separation = 12
-
-[node name="BtnMainMenu" type="Button" parent="PauseLayer/PauseMenu/Box" unique_id=134029911]
-custom_minimum_size = Vector2(144, 44)
-layout_mode = 2
-size_flags_horizontal = 8
-theme_type_variation = &"GhostButton"
-theme_override_fonts/font = SubResource("CnR2")
-theme_override_font_sizes/font_size = 18
-text = "返回主菜单"
-
-[node name="Hint" type="Label" parent="PauseLayer/PauseMenu/Box" unique_id=1641416402]
-layout_mode = 2
-theme_type_variation = &"Gold2"
-theme_override_fonts/font = SubResource("CnR2")
-theme_override_font_sizes/font_size = 15
-text = "返回主菜单会作废本局全部进度"
-horizontal_alignment = 1
-autowrap_mode = 3
-
-[node name="BtnResume" type="Button" parent="PauseLayer/PauseMenu/Box" unique_id=459518980]
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-theme_type_variation = &"GoldButtonV"
-theme_override_fonts/font = SubResource("CnR2")
-theme_override_font_sizes/font_size = 18
-text = "继续"
-
-[node name="BtnQuit" type="Button" parent="PauseLayer/PauseMenu/Box" unique_id=1817592829]
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-theme_type_variation = &"GhostButton"
-theme_override_fonts/font = SubResource("CnR2")
-theme_override_font_sizes/font_size = 18
-text = "退出游戏"
+[node name="PauseLayer" parent="." instance=ExtResource("pause_layer")]
+menu_theme = SubResource("Theme")
+menu_font = SubResource("CnR2")
 
 [node name="EffectChoice" type="Panel" parent="ModalLayer" unique_id=402024552]
 visible = false
@@ -4209,10 +4089,20 @@ theme_type_variation = &"Dim2"
 theme_override_fonts/font = SubResource("CnR3")
 theme_override_font_sizes/font_size = 13
 
-[node name="Dot" type="Panel" parent="Templates" unique_id=390201896]
-custom_minimum_size = Vector2(9, 9)
+[node name="Dot" type="Control" parent="Templates" unique_id=390201896]
+custom_minimum_size = Vector2(10, 12)
 layout_mode = 0
 size_flags_vertical = 4
+mouse_filter = 2
+
+[node name="Diamond" type="Panel" parent="Templates/Dot"]
+layout_mode = 0
+offset_left = 1.0
+offset_top = 2.0
+offset_right = 9.0
+offset_bottom = 10.0
+pivot_offset = Vector2(4, 4)
+rotation = 0.7853982
 mouse_filter = 2
 theme_type_variation = &"DotPending"
 
@@ -5044,6 +4934,22 @@ theme_override_styles/panel = SubResource("ManualEffectOutline")
 metadata/available_outline = SubResource("ManualEffectOutline")
 metadata/selected_outline = SubResource("ManualEffectSelectedOutline")
 
+[node name="ResidueMark" type="Label" parent="Templates/PlayedCard"]
+visible = false
+layout_mode = 0
+offset_left = 2.0
+offset_top = 2.0
+offset_right = 40.0
+offset_bottom = 23.0
+mouse_filter = 2
+theme_override_styles/normal = SubResource("CardModificationTagNormal")
+theme_override_fonts/font = SubResource("CnB0")
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(1, 0.87, 0.56, 1)
+text = "残留"
+horizontal_alignment = 1
+vertical_alignment = 1
+
 [node name="CardModificationBadge" type="Button" parent="Templates/PlayedCard"]
 visible = false
 z_index = 3
@@ -5736,7 +5642,6 @@ mouse_filter = 2
 theme_type_variation = &"AvatarThin"
 
 [node name="Img" type="TextureRect" parent="Templates/BuffRow/H/Avatar" unique_id=1650233602]
-material = SubResource("CircleMask")
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -5754,6 +5659,8 @@ stretch_mode = 6
 [node name="Name" type="Label" parent="Templates/BuffRow/H" unique_id=839145343]
 layout_mode = 2
 size_flags_horizontal = 3
+mouse_filter = 2
+text_overrun_behavior = 3
 theme_type_variation = &"Text"
 theme_override_fonts/font = SubResource("CnR1")
 theme_override_font_sizes/font_size = 12

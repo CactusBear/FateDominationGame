@@ -32,6 +32,7 @@ var _preview_card: Dictionary
 var _preview_tile: TextureRect
 
 func _ready() -> void:
+	preload("res://scripts/game_scene/v2/pause_menu_layer.gd").attach(self, _return_to_main_menu, false)
 	$Back.pressed.connect(_back)
 	$Preview/Close.pressed.connect(_close)
 	$Preview/Art.gui_input.connect(_preview_input)
@@ -416,6 +417,9 @@ func _back() -> void:
 	# 返回列表后同一串双击或连按 Esc 不应直接越过列表退出数据库。
 	if Time.get_ticks_msec() < _back_ready_at:
 		return
+	_return_to_main_menu()
+
+func _return_to_main_menu() -> void:
 	get_tree().change_scene_to_file("res://assets/scenes/main_menu/main_menu.tscn")
 
 func _input(event: InputEvent) -> void:
@@ -426,4 +430,4 @@ func _input(event: InputEvent) -> void:
 		elif _search.has_focus():
 			_search.release_focus()
 		else:
-			_back()
+			$PauseLayer.toggle_menu()

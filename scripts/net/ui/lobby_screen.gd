@@ -47,12 +47,12 @@ func _notification(what:int) -> void:
 		_leave()
 
 func _ready() -> void:
+	preload("res://scripts/game_scene/v2/pause_menu_layer.gd").attach(self, _back_to_main_menu)
 	CloseGuard.acquire(get_tree(), self)
 	session.lobby_dissolved.connect(Forms.room_dissolved.bind(self))
 	Forms.load_identity_preferences(self)
 	Forms.bind_identity_inputs(self)
-	%ServerAdmin/Send.pressed.connect(func(): session.request("server_admin_command",{"command":%ServerAdmin/Command.text}))
-	session.server_admin_result_received.connect(func(response:Dictionary): status.text = JSON.stringify(response))
+	Forms.bind_server_admin(self)
 	%Identity/Apply.pressed.connect(func(): if _prepare_identity(): status.text = "正在登记身份资料" if session.transport.is_connected_to_host() else "身份资料已准备，连接服务端后登记")
 	%RoomPassword/Apply.pressed.connect(func(): session.request("room_password",{"password":%RoomPassword/Input.text}))
 	_signal.room_created.connect(_on_signal_created)

@@ -191,6 +191,7 @@ func capture() -> void:
 		if window.visible: report.windows.append(str(window.get_path()))
 	var session = Context.session_for(scene)
 	report.match = Context.collect(session)
+	report.bgm = BgmManager.playback_snapshot()
 	var image := viewport.get_texture().get_image()
 	if image != null and not image.is_empty():
 		image.convert(Image.FORMAT_RGB8)

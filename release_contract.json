@@ -8,6 +8,18 @@
       "executable": "FateDomination.exe",
       "runtime_files": [
         {
+          "source": "tools/ai_card/mcp_server.py",
+          "target": "tools/ai_card/mcp_server.py"
+        },
+        {
+          "source": "docs/ai-card-mcp.md",
+          "target": "docs/ai-card-mcp.md"
+        },
+        {
+          "source": "docs/ai-card-authoring.md",
+          "target": "docs/ai-card-authoring.md"
+        },
+        {
           "source": "server/native/fate_server_signals/bin/libfate_server_signals.windows.template_release.x86_64.dll",
           "target": "libfate_server_signals.windows.template_release.x86_64.dll"
         },

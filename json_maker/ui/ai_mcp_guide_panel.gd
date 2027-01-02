@@ -167,7 +167,7 @@ func _build_faq() -> void:
 		"• review_in_editor：正常！说明 AI 做好草稿了，回到上面「第 3 步」点「打开审阅」核对并写入。\n"
 		+ "• stale_environment / stale_base：规则或原卡变了，让 AI 重新查规则、读原卡后再改。\n"
 		+ "• stale_revision：草稿已被更新过，让 AI 先调 validate_draft 拿最新版本号再提交。\n"
-		+ "• engine_error / timeout：检查上面 Python、Godot 路径是否正确，且项目已被 Godot 打开导入过。\n"
+		+ "• engine_error / timeout：检查 Python 和 Godot 路径。导出包请选择游戏主程序，源码工程请先用 Godot 导入。\n"
 		+ "• recovery_conflict：上次发布意外中断，先停止编辑，保留 user://ai_card_authoring/transactions-live 联系维护者。",
 		13, Color("d3c8b4")))
 
@@ -198,8 +198,13 @@ func _detect_godot_path() -> String:
 	return exe
 
 
+func _external_path(relative_path:String) -> String:
+	var root := ProjectSettings.globalize_path("res://") if OS.has_feature("editor") else OS.get_executable_path().get_base_dir()
+	return root.path_join(relative_path).replace("\\", "/")
+
+
 func _default_script_path() -> String:
-	return ProjectSettings.globalize_path("res://").path_join(MCP_SERVER_REL).replace("\\", "/")
+	return _external_path(MCP_SERVER_REL)
 
 
 func _detect_python() -> void:
@@ -233,7 +238,7 @@ func _refresh_config() -> void:
 
 	var warnings := PackedStringArray()
 	if not FileAccess.file_exists(script):
-		warnings.append("未找到服务脚本（若你在运行导出包，请改为源码工程里的 tools/ai_card/mcp_server.py 路径）。")
+		warnings.append("未找到服务脚本，请检查文件是否完整：" + script)
 	if godot.is_empty() or not FileAccess.file_exists(godot):
 		warnings.append("Godot 路径不存在，请检查。")
 	if _isolated_check.button_pressed:
@@ -263,12 +268,12 @@ func _copy_starter_prompt() -> void:
 
 
 func _open_doc() -> void:
-	var doc_path := ProjectSettings.globalize_path("res://").path_join(MCP_DOC_REL)
+	var doc_path := _external_path(MCP_DOC_REL)
 	if FileAccess.file_exists(doc_path):
 		OS.shell_open(doc_path)
 		_set_status("已打开完整文档：" + doc_path.replace("\\", "/"))
 	else:
-		_set_status("未找到 docs/ai-card-mcp.md，请确认处于源码工程目录。")
+		_set_status("未找到文档：" + doc_path)
 
 
 func _open_draft_dir() -> void:

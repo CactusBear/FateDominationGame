@@ -4,7 +4,9 @@
 
 ## 启动
 
-准备 Python 3.12 和已经用 Godot 4.7 导入过的项目。Windows 推荐使用 Godot 的控制台可执行文件。将下面示例中的三个路径改为本机的绝对路径，再把配置加入支持 stdio 的客户端。
+准备 Python 3.12，只需标准库。使用 Windows 客户端包时，打开制卡器的 MCP 面板，复制配置到支持 stdio 的客户端。服务脚本位于游戏目录的 `tools/ai_card/mcp_server.py`，`--godot` 指向同一包的 `FateDomination.exe`。移动游戏目录后请重新复制配置。
+
+使用源码时，先用 Godot 4.7 导入项目。Windows 推荐使用 Godot 的控制台可执行文件。将下面示例中的三个路径改为本机的绝对路径，再把配置加入支持 stdio 的客户端。
 
 ```json
 {

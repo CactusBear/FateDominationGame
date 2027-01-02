@@ -521,7 +521,25 @@ func _stop_channel(ch: Dictionary) -> void:
 func _is_active_playing() -> bool:
 	if _channels.is_empty():
 		return false
-	return bool(_channels[_active_index].playing)
+	var channel := _channels[_active_index]
+	var player: AudioStreamPlayer = channel.player
+	# 非自然停止不会发出 finished。下次场景检查时让失去播放实例的曲目恢复。
+	return bool(channel.playing) and (_use_dummy_clock or player.playing or player.stream_paused)
+
+
+func playback_snapshot() -> Dictionary:
+	var result := {"slot":_current_slot, "driver":AudioServer.get_driver_name(),
+		"muted":_muted, "volume":_master_volume, "duck":_duck_gain, "channels":debug_channel_state()}
+	for channel in result.channels:
+		var player: AudioStreamPlayer = _channels[channel.index].player
+		channel.track = str(channel.track).get_file()
+		channel.player_playing = player.playing
+		channel.paused = player.stream_paused
+	for bus in [&"Master", _audio_bus]:
+		var index := AudioServer.get_bus_index(bus)
+		if index >= 0:
+			result[str(bus)] = {"muted":AudioServer.is_bus_mute(index), "db":AudioServer.get_bus_volume_db(index)}
+	return result
 
 
 func _apply_all_channel_volumes() -> void:

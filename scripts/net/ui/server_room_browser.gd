@@ -159,7 +159,7 @@ func request_refresh() -> void:
 	if err != OK:
 		_close_probe()
 		_server_reachable = false
-		_last_probe_error = "无法连接到服务器 %s:%d（%s）" % [host, port, error_string(err)]
+		_last_probe_error = preload("res://scripts/net/ui/lobby_screen_forms.gd").server_connect_error(host, port, err)
 		_rooms.clear()
 		_render_no_server_state(_last_probe_error, "请确认已启动独立服务端（FateServer），或点击上方「搜索服务端」/ 切换到「局域网直连」建房。")
 		return
@@ -179,11 +179,13 @@ func _process(_delta: float) -> void:
 		_query_sent = true
 		_probe.send(1, {"v": 1, "seq": 1, "kind": "server_list", "args": {}}, 0)
 	if Time.get_ticks_msec() >= _deadline_msec:
+		var queried := _query_sent
 		_close_probe()
 		_server_reachable = false
-		_last_probe_error = "未检测到运行中的服务器（%s:%d 无响应）" % [_last_host, _last_port]
+		_last_probe_error = ("服务器 %s:%d 未返回房间列表" if queried else "连接服务器 %s:%d 超时（UDP 无响应）") % [_last_host, _last_port]
 		_rooms.clear()
-		_render_no_server_state(_last_probe_error, "当前地址未启动 FateDomination 独立服务端，或防火墙/端口未开放。\n你可以：启动独立服务端后点「刷新」，点上方「搜索服务端」，或改用左侧「局域网直连 / 房间码直连」。")
+		var detail := "已建立 UDP 连接，请确认对方运行的是兼容版本的 FateDomination 独立服务端。" if queried else "请确认 FateDomination 独立服务端已启动，且 UDP 端口在防火墙中开放。"
+		_render_no_server_state(_last_probe_error, detail)
 
 func _on_probe_message(_sender: int, message: Dictionary) -> void:
 	if message.get("kind") == "server_rooms" and message.get("rooms") is Array:
@@ -198,7 +200,7 @@ func _on_probe_message(_sender: int, message: Dictionary) -> void:
 		_header_label.text = "公开房间（%s）" % banner
 		_close_probe()
 		_rebuild_list()
-	elif message.get("kind") == "rejected":
+	elif message.get("kind") in ["error", "rejected"]:
 		var reason: String = str(message.get("reason", "服务端拒绝查询"))
 		_server_reachable = false
 		_last_probe_error = "服务端拒绝查询：" + reason

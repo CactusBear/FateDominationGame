@@ -44,6 +44,7 @@ var _interactive_guide: Control
 const TUTORIAL_SEATS := 7
 
 func _ready() -> void:
+	preload("res://scripts/game_scene/v2/pause_menu_layer.gd").attach(self, _back)
 	if tutorial:
 		_interactive_guide = InteractiveSelectionGuide.new()
 		add_child(_interactive_guide)

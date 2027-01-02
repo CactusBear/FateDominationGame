@@ -134,8 +134,7 @@ static func build_title_block(
 	lost: bool,
 	palette: Dictionary,
 	text_shader: Shader,
-	on_continue: Callable,
-	on_hover: Callable
+	on_continue: Callable
 ) -> Dictionary:
 	var accent: Color = palette["accent"]
 	var accent_light: Color = palette["accent_light"]
@@ -222,6 +221,23 @@ static func build_title_block(
 	subtitle.add_theme_constant_override("outline_size", 2)
 	title_root.add_child(subtitle)
 
+	var action := build_action(parent, lost, palette, "", on_continue)
+	return {
+		"title_root": title_root,
+		"wing_left": wing_left,
+		"wing_right": wing_right,
+		"title_glow": title_glow,
+		"title_shadow": title_shadow,
+		"title": title,
+		"title_mat": title_mat,
+		"title_slash": title_slash,
+		"subtitle": subtitle,
+		"button_wrap": action.wrap,
+		"button": action.button,
+	}
+
+
+static func build_action(parent: Control, lost: bool, palette: Dictionary, text: String, pressed: Callable, secondary := false) -> Dictionary:
 	var button_wrap := Control.new()
 	button_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(button_wrap)
@@ -229,7 +245,16 @@ static func build_title_block(
 	var button_bg := Layers.HexButtonBg.new()
 	button_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if lost:
+	var accent: Color = palette.accent
+	var accent_light: Color = palette.accent_light
+	var accent_deep: Color = palette.accent_deep
+	if secondary:
+		button_bg.top_col = accent_deep.darkened(0.35)
+		button_bg.mid_col = accent_deep.darkened(0.60)
+		button_bg.bot_col = accent_deep.darkened(0.82)
+		button_bg.border_col = accent_light.darkened(0.25)
+		button_bg.glow_col = accent
+	elif lost:
 		button_bg.top_col = Color("cf3c49")
 		button_bg.mid_col = Color("961d29")
 		button_bg.bot_col = Color("5e0d16")
@@ -244,35 +269,26 @@ static func build_title_block(
 	button_wrap.add_child(button_bg)
 
 	var button := Button.new()
-	button.text = "继  续"
+	button.text = text
 	button.flat = true
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var empty := StyleBoxEmpty.new()
 	for s in ["normal", "hover", "pressed", "focus", "disabled"]:
 		button.add_theme_stylebox_override(s, empty)
-	var txt_col := Color("fff3f4") if lost else Color("171005")
+	var txt_col := Color("fff3f4") if lost or secondary else Color("171005")
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		button.add_theme_color_override(c, txt_col)
-	button.pressed.connect(on_continue)
-	button.mouse_entered.connect(on_hover.bind(true))
-	button.mouse_exited.connect(on_hover.bind(false))
+	button.pressed.connect(pressed)
+	var set_hover := func() -> void:
+		button_bg.hovered = button.is_hovered() or button.has_focus()
+		button_bg.queue_redraw()
+	button.mouse_entered.connect(set_hover)
+	button.mouse_exited.connect(set_hover)
+	button.focus_entered.connect(set_hover)
+	button.focus_exited.connect(set_hover)
 	button_wrap.add_child(button)
-
-	return {
-		"title_root": title_root,
-		"wing_left": wing_left,
-		"wing_right": wing_right,
-		"title_glow": title_glow,
-		"title_shadow": title_shadow,
-		"title": title,
-		"title_mat": title_mat,
-		"title_slash": title_slash,
-		"subtitle": subtitle,
-		"button_wrap": button_wrap,
-		"button_bg": button_bg,
-		"button": button,
-	}
+	return {"wrap": button_wrap, "button": button}
 
 
 static func layout_title_block(parts: Dictionary, view_size: Vector2, unit: float) -> void:
@@ -322,9 +338,14 @@ static func layout_title_block(parts: Dictionary, view_size: Vector2, unit: floa
 	subtitle.size = Vector2(title_w, 32.0 * unit)
 	subtitle.add_theme_font_size_override("font_size", maxi(11, roundi(20.0 * unit)))
 
-	var button_wrap: Control = parts["button_wrap"]
-	button_wrap.size = Vector2(166.0 * unit, 44.0 * unit)
-	button_wrap.position = Vector2((view_size.x - button_wrap.size.x) * 0.5, view_size.y * 0.875)
-
-	var button: Button = parts["button"]
-	button.add_theme_font_size_override("font_size", maxi(11, roundi(15.0 * unit)))
+	var actions := [{"wrap": parts.button_wrap, "button": parts.button}]
+	if parts.has("back"):
+		actions.append(parts.back)
+	var action_size := Vector2(166.0, 44.0) * unit
+	var spacing := 16.0 * unit
+	var group_width := actions.size() * action_size.x + (actions.size() - 1) * spacing
+	for index in actions.size():
+		var action: Dictionary = actions[index]
+		action.wrap.size = action_size
+		action.wrap.position = Vector2((view_size.x - group_width) * 0.5 + index * (action_size.x + spacing), view_size.y * 0.875)
+		action.button.add_theme_font_size_override("font_size", maxi(11, roundi(15.0 * unit)))
